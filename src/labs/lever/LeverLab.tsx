@@ -1,0 +1,394 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Activity, Scale } from 'lucide-react';
+import { LabWorkPanel } from '../../components/common/LabWorkPanel';
+import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
+import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
+import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
+import { computeLever } from '../../physics/lever';
+import { labAudio } from '../../utils/sound';
+import type { LabMode, LabPreset } from '../types';
+
+const LEVER_PRESETS: LabPreset[] = [
+  {
+    id: 'balanced',
+    label: 'Равновесие (1 кг·1 м = 5 кг·0.2 м)',
+    description: 'Оба момента равны 9.81 Н·м — рычаг в горизонтальном равновесии',
+  },
+  {
+    id: 'tilt',
+    label: 'Перекос (сдвиг на 0.4 м)',
+    description: 'Момент справа в 2 раза больше — рычаг наклоняется',
+  },
+];
+
+export const LeverLab: React.FC = () => {
+  const [mode, setMode] = useState<LabMode>('free');
+  const [m1Kg, setM1Kg] = useState<number>(1.0);
+  const [l1M, setL1M] = useState<number>(1.0);
+  const [m2Kg, setM2Kg] = useState<number>(5.0);
+  const [l2M, setL2M] = useState<number>(0.2);
+  const [showVectors, setShowVectors] = useState<boolean>(true);
+
+  const metrics = computeLever({ m1Kg, l1M, m2Kg, l2M });
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const tiltRef = useRef<number>(metrics.targetTiltDeg);
+  const targetRef = useRef({ metrics, m1Kg, l1M, m2Kg, l2M, showVectors });
+
+  useEffect(() => {
+    targetRef.current = { metrics, m1Kg, l1M, m2Kg, l2M, showVectors };
+  }, [metrics, m1Kg, l1M, m2Kg, l2M, showVectors]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let width = container.clientWidth;
+    let height = container.clientHeight;
+    const resize = (): void => {
+      const rect = container.getBoundingClientRect();
+      width = Math.max(280, Math.floor(rect.width));
+      height = Math.max(350, Math.floor(rect.height));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    const obs = new ResizeObserver(resize);
+    obs.observe(container);
+
+    let animId = 0;
+    const render = (): void => {
+      const cur = targetRef.current;
+      tiltRef.current += (cur.metrics.targetTiltDeg - tiltRef.current) * 0.12;
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, width, height);
+
+      const gridStep = 24;
+      ctx.lineWidth = 1;
+      for (let x = 0; x < width; x += gridStep) {
+        ctx.strokeStyle = 'rgba(148,163,184,0.14)';
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, height);
+        ctx.stroke();
+      }
+      for (let y = 0; y < height; y += gridStep) {
+        ctx.strokeStyle = 'rgba(148,163,184,0.14)';
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+        ctx.stroke();
+      }
+
+      const cx = Math.round(width * 0.5);
+      const cy = Math.round(height * 0.44);
+      const armPx = Math.min(200, Math.round(width * 0.36));
+      const tableY = height - 30;
+
+      // Table base + tall fulcrum stand (keeps hanging weights well clear of base)
+      ctx.save();
+      ctx.fillStyle = '#CBD5E1';
+      ctx.fillRect(24, tableY, width - 48, 10);
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx - 20, tableY);
+      ctx.lineTo(cx + 20, tableY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // Rotated beam + calibrated ticks + hanging weights on hooks
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate((tiltRef.current * Math.PI) / 180);
+
+      // Beam
+      ctx.fillStyle = '#E2E8F0';
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-armPx - 14, -9, (armPx + 14) * 2, 18, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Scale ticks every 0.2 m
+      ctx.strokeStyle = '#64748B';
+      ctx.lineWidth = 1.2;
+      for (let f = -1.0; f <= 1.01; f += 0.2) {
+        const tx = f * armPx;
+        ctx.beginPath();
+        ctx.moveTo(tx, -9);
+        ctx.lineTo(tx, -2);
+        ctx.stroke();
+      }
+
+      // Pivot pin
+      ctx.fillStyle = '#0284C7';
+      ctx.beginPath();
+      ctx.arc(0, 0, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Lever arm brackets above beam
+      const x1 = -Math.max(0.18, cur.l1M) * armPx;
+      const x2 = Math.max(0.18, cur.l2M) * armPx;
+
+      ctx.strokeStyle = '#0284C7';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(0, -24);
+      ctx.lineTo(x1, -24);
+      ctx.stroke();
+      ctx.fillStyle = '#0369A1';
+      ctx.font = '700 10.5px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`l₁ = ${cur.l1M.toFixed(1)} м`, x1 / 2, -30);
+
+      ctx.strokeStyle = '#059669';
+      ctx.beginPath();
+      ctx.moveTo(0, -24);
+      ctx.lineTo(x2, -24);
+      ctx.stroke();
+      ctx.fillStyle = '#059669';
+      ctx.fillText(`l₂ = ${cur.l2M.toFixed(1)} м`, x2 / 2, -30);
+
+      const drawHangingWeight = (x: number, m: number, color: string): void => {
+        const hookLen = 28;
+        const size = 28 + m * 4.5;
+        // String/hook hanging straight down in beam frame
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x, 9);
+        ctx.lineTo(x, 9 + hookLen);
+        ctx.stroke();
+
+        ctx.fillStyle = color;
+        ctx.strokeStyle = '#0F172A';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.roundRect(x - size / 2, 9 + hookLen, size, size * 0.85, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '700 10.5px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${m.toFixed(1)}кг`, x, 9 + hookLen + size * 0.48);
+      };
+
+      drawHangingWeight(x1, cur.m1Kg, '#0284C7');
+      drawHangingWeight(x2, cur.m2Kg, '#059669');
+      ctx.restore();
+
+      ctx.fillStyle = cur.metrics.isBalanced ? '#059669' : '#DC2626';
+      ctx.font = '700 12px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(
+        cur.metrics.isBalanced
+          ? 'Рычаг в равновесии (M₁ = M₂)'
+          : `Дисбаланс: ΔM = ${cur.metrics.netMomentNm.toFixed(2)} Н·м`,
+        16,
+        24
+      );
+
+      animId = requestAnimationFrame(render);
+    };
+
+    animId = requestAnimationFrame(render);
+    return () => {
+      cancelAnimationFrame(animId);
+      obs.disconnect();
+    };
+  }, []);
+
+  const handleApplyPreset = (presetId: string): void => {
+    labAudio.playClick();
+    if (presetId === 'balanced') {
+      setM1Kg(1.0);
+      setL1M(1.0);
+      setM2Kg(5.0);
+      setL2M(0.2);
+    } else if (presetId === 'tilt') {
+      setM1Kg(1.0);
+      setL1M(1.0);
+      setM2Kg(5.0);
+      setL2M(0.4);
+    }
+  };
+
+  return (
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
+        <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <LabWorkspaceToolbar
+            gradeLabel="9 класс • Статика"
+            title="6. Равновесие рычага (правило моментов)"
+            mode={mode}
+            onChangeMode={(m) => {
+              labAudio.playClick();
+              setMode(m);
+            }}
+            presets={LEVER_PRESETS}
+            onApplyPreset={handleApplyPreset}
+            showVectors={showVectors}
+            onToggleVectors={() => {
+              labAudio.playClick();
+              setShowVectors((v) => !v);
+            }}
+            onReset={() => handleApplyPreset('balanced')}
+          />
+
+          <div ref={containerRef} className="min-h-[370px] flex-1 lg:min-h-[420px]">
+            <canvas ref={canvasRef} className="block h-full w-full" />
+          </div>
+
+          <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Момент слева M₁</div>
+              <div className="font-mono-tech text-sm font-bold text-sky-700">
+                {metrics.moment1Nm.toFixed(2)} Н·м
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Момент справа M₂</div>
+              <div className="font-mono-tech text-sm font-bold text-emerald-600">
+                {metrics.moment2Nm.toFixed(2)} Н·м
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Реакция опоры N</div>
+              <div className="font-mono-tech text-sm font-bold text-slate-800">
+                {metrics.supportReactionN.toFixed(1)} Н
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Состояние</div>
+              <div className="text-xs font-bold text-slate-800">
+                {metrics.isBalanced ? 'Равновесие' : 'Наклон'}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-2 flex items-center gap-2">
+            <Activity className="h-4 w-4 text-sky-600" />
+            <h3 className="text-xs font-bold tracking-wide text-slate-800 uppercase">
+              Сравнение моментов сил M₁ и M₂
+            </h3>
+          </div>
+          <LiveChartCanvas
+            mode="energy-bars"
+            potentialJ={metrics.moment1Nm}
+            kineticJ={metrics.moment2Nm}
+            totalJ={Math.max(1, metrics.moment1Nm, metrics.moment2Nm)}
+            labels={['M₁ (лево)', 'M₂ (право)', 'Макс. момент']}
+            unit="Н·м"
+          />
+        </section>
+      </div>
+
+      <aside className="flex flex-col gap-4 lg:col-span-5 xl:col-span-4">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h3 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-900">
+            <Scale className="h-4 w-4 text-sky-600" />
+            Грузы и плечи
+          </h3>
+          <div className="space-y-3 text-xs">
+            <div>
+              <div className="mb-1 flex justify-between font-semibold text-sky-700">
+                <span>Слева: m₁ ({m1Kg.toFixed(1)} кг), l₁ ({l1M.toFixed(2)} м)</span>
+              </div>
+              <input
+                type="range"
+                min={0.5}
+                max={5.0}
+                step={0.5}
+                value={m1Kg}
+                onChange={(e) => setM1Kg(Number(e.target.value))}
+                className="w-full accent-sky-600"
+              />
+              <input
+                type="range"
+                min={0.2}
+                max={1.0}
+                step={0.1}
+                value={l1M}
+                onChange={(e) => setL1M(Number(e.target.value))}
+                className="mt-1 w-full accent-sky-600"
+              />
+            </div>
+
+            <div>
+              <div className="mb-1 flex justify-between font-semibold text-emerald-700">
+                <span>Справа: m₂ ({m2Kg.toFixed(1)} кг), l₂ ({l2M.toFixed(2)} м)</span>
+              </div>
+              <input
+                type="range"
+                min={0.5}
+                max={5.0}
+                step={0.5}
+                value={m2Kg}
+                onChange={(e) => setM2Kg(Number(e.target.value))}
+                className="w-full accent-emerald-600"
+              />
+              <input
+                type="range"
+                min={0.2}
+                max={1.0}
+                step={0.1}
+                value={l2M}
+                onChange={(e) => setL2M(Number(e.target.value))}
+                className="mt-1 w-full accent-emerald-600"
+              />
+            </div>
+          </div>
+        </div>
+
+        {mode === 'free' ? (
+          <LiveFormulaCard
+            items={[
+              {
+                label: '1. Левый момент',
+                symbolic: 'M₁ = m₁ · g · l₁',
+                substituted: `${m1Kg.toFixed(1)} · 9.81 · ${l1M.toFixed(2)}`,
+                result: `${metrics.moment1Nm.toFixed(2)} Н·м`,
+                accentClass: 'text-sky-700',
+              },
+              {
+                label: '2. Правый момент',
+                symbolic: 'M₂ = m₂ · g · l₂',
+                substituted: `${m2Kg.toFixed(1)} · 9.81 · ${l2M.toFixed(2)}`,
+                result: `${metrics.moment2Nm.toFixed(2)} Н·м`,
+                accentClass: 'text-emerald-600',
+              },
+            ]}
+          />
+        ) : (
+          <LabWorkPanel
+            goal="Уравновесить рычаг при разных массах и проверить правило моментов M₁ = M₂."
+            steps={[
+              'Установите слева m₁ = 2.0 кг на плече l₁ = 0.6 м.',
+              'Подберите плечо l₂ для груза справа m₂ = 3.0 кг до равновесия.',
+              'Вычислите уравновешивающий момент M₂ и проверьте ответ.',
+            ]}
+            targetLabel="Момент силы M₁ = M₂"
+            targetUnit="Н·м"
+            referenceValue={metrics.moment1Nm}
+            tolerancePercent={5}
+            hintText="Умножьте силу тяжести (m·9.81) на плечо l в метрах."
+          />
+        )}
+      </aside>
+    </div>
+  );
+};
