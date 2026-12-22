@@ -1,0 +1,77 @@
+export type LensType = 'converging' | 'diverging';
+
+export interface OpticsParams {
+  lensType: LensType;
+  /** Absolute focal length in cm (10..50) */
+  focalLengthAbsCm: number;
+  /** Object distance d in cm (5..150) */
+  objectDistanceCm: number;
+  /** Object height h in cm (1..10) */
+  objectHeightCm: number;
+  /** Screen position from lens in cm (10..150) */
+  screenDistanceCm: number;
+}
+
+export interface OpticsResult {
+  /** Signed focal length in cm (+F converging, -F diverging) */
+  focalLengthCm: number;
+  /** Optical power D in diopters (1 / F_meters) */
+  opticalPowerD: number;
+  /** True when converging lens has object right at focus (|d - F| < 0.1 cm) */
+  isAtFocus: boolean;
+  /** Image distance b in cm (positive = real, negative = virtual, null = infinity) */
+  imageDistanceCm: number | null;
+  /** Linear magnification M = -b / d */
+  magnification: number | null;
+  /** Signed image height h' in cm (negative = inverted) */
+  imageHeightCm: number | null;
+  isReal: boolean;
+  isInverted: boolean;
+  /** True only when image is real and screen is close to b */
+  isFocusedOnScreen: boolean;
+}
+
+/**
+ * Computes thin lens image properties analytically: 1/F = 1/d + 1/b.
+ * Never produces NaN at d = F.
+ */
+export function computeOptics(params: OpticsParams): OpticsResult {
+  const fAbs = Math.max(1, params.focalLengthAbsCm);
+  const fCm = params.lensType === 'converging' ? fAbs : -fAbs;
+  const dCm = Math.max(0.5, params.objectDistanceCm);
+  const opticalPowerD = 1 / (fCm / 100);
+
+  if (params.lensType === 'converging' && Math.abs(dCm - fCm) < 0.15) {
+    return {
+      focalLengthCm: fCm,
+      opticalPowerD,
+      isAtFocus: true,
+      imageDistanceCm: null,
+      magnification: null,
+      imageHeightCm: null,
+      isReal: false,
+      isInverted: false,
+      isFocusedOnScreen: false,
+    };
+  }
+
+  const bCm = (fCm * dCm) / (dCm - fCm);
+  const magnification = -bCm / dCm;
+  const imageHeightCm = magnification * params.objectHeightCm;
+  const isReal = bCm > 0;
+  const isInverted = magnification < 0;
+  const isFocusedOnScreen =
+    isReal && Math.abs(params.screenDistanceCm - bCm) <= Math.max(2.5, bCm * 0.04);
+
+  return {
+    focalLengthCm: fCm,
+    opticalPowerD,
+    isAtFocus: false,
+    imageDistanceCm: bCm,
+    magnification,
+    imageHeightCm,
+    isReal,
+    isInverted,
+    isFocusedOnScreen,
+  };
+}
