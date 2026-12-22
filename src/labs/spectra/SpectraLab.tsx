@@ -1,0 +1,319 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Sparkles } from 'lucide-react';
+import { LabWorkPanel } from '../../components/common/LabWorkPanel';
+import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
+import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
+import { computeHydrogenTransition, energyLevelEv } from '../../physics/spectra';
+import { labAudio } from '../../utils/sound';
+import type { LabMode, LabPreset } from '../types';
+
+const SPECTRA_PRESETS: LabPreset[] = [
+  {
+    id: 'h-alpha',
+    label: 'Hα: 3 → 2 (656 нм, красный)',
+    description: 'Первая линия серии Бальмера в видимом спектре',
+  },
+  {
+    id: 'h-beta',
+    label: 'Hβ: 4 → 2 (486 нм, голубой)',
+    description: 'Вторая линия серии Бальмера',
+  },
+  {
+    id: 'lyman-uv',
+    label: 'Невидимый УФ: 2 → 1 (121.6 нм)',
+    description: 'Серия Лаймана: ультрафиолет, невидимый глазу',
+  },
+];
+
+export const SpectraLab: React.FC = () => {
+  const [mode, setMode] = useState<LabMode>('free');
+  const [nFrom, setNFrom] = useState<number>(3);
+  const [nTo, setNTo] = useState<number>(2);
+  const [showLabels, setShowLabels] = useState<boolean>(true);
+
+  const transition = computeHydrogenTransition(nFrom, nTo);
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const draw = (): void => {
+      const rect = container.getBoundingClientRect();
+      const width = Math.max(280, Math.floor(rect.width));
+      const height = Math.max(360, Math.floor(rect.height));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      ctx.fillStyle = '#0B1324';
+      ctx.fillRect(0, 0, width, height);
+
+      // Energy levels n = 1..6 (equal visual spacing so n=4,5,6 never crowd)
+      const leftX = 56;
+      const rightX = width - 110;
+      const levelToY = (n: number): number => {
+        const norm = (n - 1) / 5;
+        return height - 96 - norm * (height - 140);
+      };
+
+      for (let n = 1; n <= 6; n++) {
+        const y = levelToY(n);
+        const isActive = n === nFrom || n === nTo;
+        ctx.strokeStyle = isActive ? '#38BDF8' : 'rgba(148, 163, 184, 0.4)';
+        ctx.lineWidth = isActive ? 2.4 : 1.2;
+        ctx.beginPath();
+        ctx.moveTo(leftX, y);
+        ctx.lineTo(rightX, y);
+        ctx.stroke();
+
+        ctx.fillStyle = isActive ? '#F8FAFC' : '#94A3B8';
+        ctx.font = '600 10.5px ui-monospace, Consolas, monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(`n=${n}`, leftX - 8, y + 3);
+        ctx.textAlign = 'left';
+        ctx.fillText(`${energyLevelEv(n).toFixed(2)} эВ`, rightX + 8, y + 3);
+      }
+
+      // Transition arrow
+      const yFrom = levelToY(nFrom);
+      const yTo = levelToY(nTo);
+      const arrowX = Math.round((leftX + rightX) / 2);
+
+      ctx.strokeStyle = transition.colorHex;
+      ctx.fillStyle = transition.colorHex;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(arrowX, yFrom);
+      ctx.lineTo(arrowX, yTo);
+      ctx.stroke();
+
+      const dir = yTo > yFrom ? 1 : -1;
+      ctx.beginPath();
+      ctx.moveTo(arrowX, yTo);
+      ctx.lineTo(arrowX - 6, yTo - dir * 10);
+      ctx.lineTo(arrowX + 6, yTo - dir * 10);
+      ctx.closePath();
+      ctx.fill();
+
+      if (showLabels) {
+        ctx.fillStyle = '#F8FAFC';
+        ctx.font = '700 11.5px system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(
+          `${transition.seriesName} • λ = ${transition.wavelengthNm.toFixed(1)} нм`,
+          arrowX + 14,
+          (yFrom + yTo) / 2
+        );
+      }
+
+      // Bottom spectroscope scale (380..750 nm)
+      const specTop = height - 54;
+      const specW = width - 80;
+      const specX = 40;
+      ctx.fillStyle = '#020617';
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(specX, specTop, specW, 26);
+      ctx.strokeRect(specX, specTop, specW, 26);
+
+      if (transition.wavelengthNm >= 380 && transition.wavelengthNm <= 750) {
+        const lineX = specX + ((transition.wavelengthNm - 380) / (750 - 380)) * specW;
+        ctx.strokeStyle = transition.colorHex;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(lineX, specTop + 2);
+        ctx.lineTo(lineX, specTop + 24);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = '600 10.5px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(transition.rangeLabel, width / 2, specTop + 17);
+      }
+
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = '500 9.5px ui-monospace, Consolas, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('380 нм', specX, height - 10);
+      ctx.textAlign = 'right';
+      ctx.fillText('750 нм', specX + specW, height - 10);
+    };
+
+    draw();
+    const obs = new ResizeObserver(draw);
+    obs.observe(container);
+    return () => obs.disconnect();
+  }, [nFrom, nTo, showLabels, transition]);
+
+  const handleApplyPreset = (presetId: string): void => {
+    labAudio.playClick();
+    if (presetId === 'h-alpha') {
+      setNFrom(3);
+      setNTo(2);
+    } else if (presetId === 'h-beta') {
+      setNFrom(4);
+      setNTo(2);
+    } else if (presetId === 'lyman-uv') {
+      setNFrom(2);
+      setNTo(1);
+    }
+  };
+
+  return (
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
+        <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <LabWorkspaceToolbar
+            gradeLabel="11 класс • Атомная физика"
+            title="20. Спектр атома водорода (постулаты Бора)"
+            mode={mode}
+            onChangeMode={(m) => {
+              labAudio.playClick();
+              setMode(m);
+            }}
+            presets={SPECTRA_PRESETS}
+            onApplyPreset={handleApplyPreset}
+            showVectors={showLabels}
+            onToggleVectors={() => setShowLabels((v) => !v)}
+            onReset={() => handleApplyPreset('h-alpha')}
+          />
+
+          <div ref={containerRef} className="min-h-[380px] flex-1 lg:min-h-[430px]">
+            <canvas ref={canvasRef} className="block h-full w-full" />
+          </div>
+
+          <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Переход</div>
+              <div className="font-mono-tech text-sm font-bold text-sky-700">
+                n={nFrom} → n={nTo}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Энергия фотона ΔE</div>
+              <div className="font-mono-tech text-sm font-bold text-emerald-600">
+                {transition.energyEv.toFixed(2)} эВ
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Длина волны λ</div>
+              <div className="font-mono-tech text-sm font-bold text-red-600">
+                {transition.wavelengthNm.toFixed(1)} нм
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Диапазон</div>
+              <div className="text-xs font-bold text-slate-800">{transition.rangeLabel}</div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <aside className="flex flex-col gap-4 lg:col-span-5 xl:col-span-4">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h3 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-900">
+            <Sparkles className="h-4 w-4 text-sky-600" />
+            Выбор уровней энергии
+          </h3>
+          <div className="space-y-3 text-xs">
+            <div>
+              <div className="mb-1 font-semibold text-slate-700">Начальный уровень (n₁):</div>
+              <div className="grid grid-cols-6 gap-1">
+                {[1, 2, 3, 4, 5, 6].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    disabled={n === nTo}
+                    onClick={() => {
+                      labAudio.playClick();
+                      setNFrom(n);
+                    }}
+                    className={`rounded border py-1 font-semibold ${
+                      nFrom === n
+                        ? 'border-sky-600 bg-sky-600 text-white'
+                        : n === nTo
+                          ? 'border-slate-100 bg-slate-50 text-slate-300'
+                          : 'border-slate-200 bg-white text-slate-700'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1 font-semibold text-slate-700">Конечный уровень (n₂):</div>
+              <div className="grid grid-cols-6 gap-1">
+                {[1, 2, 3, 4, 5, 6].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    disabled={n === nFrom}
+                    onClick={() => {
+                      labAudio.playClick();
+                      setNTo(n);
+                    }}
+                    className={`rounded border py-1 font-semibold ${
+                      nTo === n
+                        ? 'border-emerald-600 bg-emerald-600 text-white'
+                        : n === nFrom
+                          ? 'border-slate-100 bg-slate-50 text-slate-300'
+                          : 'border-slate-200 bg-white text-slate-700'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {mode === 'free' ? (
+          <LiveFormulaCard
+            items={[
+              {
+                label: '1. Разность энергий',
+                symbolic: 'ΔE = |−13.6/n₁² − (−13.6/n₂²)|',
+                substituted: `|${energyLevelEv(nFrom).toFixed(2)} − (${energyLevelEv(nTo).toFixed(2)})|`,
+                result: `${transition.energyEv.toFixed(2)} эВ`,
+                accentClass: 'text-emerald-600',
+              },
+              {
+                label: '2. Длина волны фотона',
+                symbolic: 'λ = hc / ΔE',
+                substituted: `1239.8 / ${transition.energyEv.toFixed(2)}`,
+                result: `${transition.wavelengthNm.toFixed(1)} нм`,
+                accentClass: 'text-sky-700',
+              },
+            ]}
+          />
+        ) : (
+          <LabWorkPanel
+            goal="Вычислить длину волны фотона λ, излучаемого атомом водорода при переходе между уровнями."
+            steps={[
+              'Выберите переход n = 3 → n = 2 (линия Hα).',
+              'Вычислите ΔE = E₃ − E₂ в электрон-вольтах.',
+              'Найдите λ = 1239.8 / ΔE (в нм) и проверьте ответ.',
+            ]}
+            targetLabel="Длина волны фотона λ"
+            targetUnit="нм"
+            referenceValue={transition.wavelengthNm}
+            tolerancePercent={5}
+            hintText="Используйте формулу λ (нм) = 1239.84 / ΔE (эВ)."
+          />
+        )}
+      </aside>
+    </div>
+  );
+};

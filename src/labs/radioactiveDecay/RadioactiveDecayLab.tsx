@@ -1,0 +1,437 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Activity, Atom, Plus, Trash2, X } from 'lucide-react';
+import { LabWorkPanel } from '../../components/common/LabWorkPanel';
+import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
+import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
+import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
+import {
+  decayConstant,
+  expectedActivity,
+  expectedRemaining,
+  generateDecayTimes,
+} from '../../physics/radioactiveDecay';
+import { labAudio } from '../../utils/sound';
+import type { LabMode, LabPreset } from '../types';
+
+interface DecayRecord {
+  id: number;
+  timeS: number;
+  remaining: number;
+  expected: number;
+}
+
+const DECAY_PRESETS: LabPreset[] = [
+  {
+    id: 'large',
+    label: '4096 ядер (T½ = 4 с)',
+    description: 'Большой ансамбль: кривая распада близка к экспоненте (2048 → 1024 → 512)',
+  },
+  {
+    id: 'small',
+    label: '64 ядра (флуктуации)',
+    description: 'Малый образец: наглядно видны случайные отклонения от теории',
+  },
+];
+
+const HIDDEN_HALF_LIFE_S = 6.0;
+
+export const RadioactiveDecayLab: React.FC = () => {
+  const [mode, setMode] = useState<LabMode>('free');
+  const [initialCount, setInitialCount] = useState<number>(1024);
+  const [halfLifeS, setHalfLifeS] = useState<number>(4.0);
+  const [seed, setSeed] = useState<number>(42);
+  const [showVectors, setShowVectors] = useState<boolean>(true);
+  const [timeScale, setTimeScale] = useState<number>(1);
+  const [isPaused, setIsPaused] = useState<boolean>(false);
+
+  const [simTimeS, setSimTimeS] = useState<number>(0);
+  const [remainingCount, setRemainingCount] = useState<number>(initialCount);
+  const [samples, setSamples] = useState<number[]>([]);
+  const [records, setRecords] = useState<DecayRecord[]>([]);
+
+  const effectiveT = mode === 'labwork' ? HIDDEN_HALF_LIFE_S : halfLifeS;
+  const decayTimesRef = useRef<Float32Array>(generateDecayTimes(initialCount, effectiveT, seed));
+  const timeRef = useRef<number>(0);
+
+  const resetSample = (count: number, tHalf: number, nextSeed: number): void => {
+    decayTimesRef.current = generateDecayTimes(count, tHalf, nextSeed);
+    timeRef.current = 0;
+    setSimTimeS(0);
+    setRemainingCount(count);
+    setSamples([count]);
+  };
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stateRef = useRef({ initialCount, timeScale, isPaused });
+
+  useEffect(() => {
+    stateRef.current = { initialCount, timeScale, isPaused };
+  }, [initialCount, timeScale, isPaused]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let width = container.clientWidth;
+    let height = container.clientHeight;
+    const resize = (): void => {
+      const rect = container.getBoundingClientRect();
+      width = Math.max(280, Math.floor(rect.width));
+      height = Math.max(320, Math.floor(rect.height));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    const obs = new ResizeObserver(resize);
+    obs.observe(container);
+
+    let animId = 0;
+    let last = performance.now();
+    let lastUi = 0;
+
+    const render = (now: number): void => {
+      const realDt = Math.min((now - last) / 1000, 0.033);
+      last = now;
+      const cur = stateRef.current;
+
+      if (!cur.isPaused) {
+        timeRef.current += realDt * cur.timeScale;
+      }
+
+      const t = timeRef.current;
+      const times = decayTimesRef.current;
+      let alive = 0;
+      for (let i = 0; i < times.length; i++) {
+        if (times[i] > t) alive++;
+      }
+
+      if (now - lastUi > 100) {
+        lastUi = now;
+        setSimTimeS(t);
+        setRemainingCount(alive);
+        setSamples((prev) => [...prev.slice(-119), alive]);
+      }
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, width, height);
+
+      // Draw grid of nuclei
+      const n = times.length;
+      const cols = Math.ceil(Math.sqrt(n * (width / height)));
+      const rows = Math.ceil(n / cols);
+      const pad = 20;
+      const cellW = (width - pad * 2) / cols;
+      const cellH = (height - 48 - pad) / rows;
+      const r = Math.max(1.5, Math.min(cellW, cellH) * 0.36);
+
+      for (let i = 0; i < n; i++) {
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const cx = pad + (col + 0.5) * cellW;
+        const cy = 38 + (row + 0.5) * cellH;
+        const isAlive = times[i] > t;
+        const justDecayed = !isAlive && t - times[i] < 0.25;
+
+        ctx.fillStyle = isAlive ? '#0284C7' : justDecayed ? '#F59E0B' : '#E2E8F0';
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = '#0F172A';
+      ctx.font = '700 11.5px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(
+        `Нераспавшиеся ядра (синие): ${alive} из ${n} • t = ${t.toFixed(1)} с`,
+        16,
+        22
+      );
+
+      animId = requestAnimationFrame(render);
+    };
+
+    animId = requestAnimationFrame(render);
+    return () => {
+      cancelAnimationFrame(animId);
+      obs.disconnect();
+    };
+  }, []);
+
+  const handleApplyPreset = (presetId: string): void => {
+    labAudio.playClick();
+    setIsPaused(false);
+    setMode('free');
+    setHalfLifeS(4.0);
+    const nextCnt = presetId === 'large' ? 4096 : 64;
+    setInitialCount(nextCnt);
+    const nextSeed = seed + 1;
+    setSeed(nextSeed);
+    resetSample(nextCnt, 4.0, nextSeed);
+  };
+
+  const lambda = decayConstant(effectiveT);
+  const expN = expectedRemaining(initialCount, effectiveT, simTimeS);
+  const expAct = expectedActivity(initialCount, effectiveT, simTimeS);
+
+  return (
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
+        <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <LabWorkspaceToolbar
+            gradeLabel="11 класс • Ядерная физика"
+            title="15. Статистический закон радиоактивного распада"
+            mode={mode}
+            onChangeMode={(m) => {
+              labAudio.playClick();
+              setMode(m);
+              if (m === 'labwork') {
+                setInitialCount(1024);
+                resetSample(1024, HIDDEN_HALF_LIFE_S, seed);
+              } else {
+                resetSample(initialCount, halfLifeS, seed);
+              }
+            }}
+            presets={DECAY_PRESETS}
+            onApplyPreset={handleApplyPreset}
+            showVectors={showVectors}
+            onToggleVectors={() => setShowVectors((v) => !v)}
+            isPaused={isPaused}
+            onTogglePause={() => {
+              labAudio.playClick();
+              setIsPaused((p) => !p);
+            }}
+            timeScale={timeScale}
+            onChangeTimeScale={(s) => {
+              labAudio.playClick();
+              setTimeScale(s);
+            }}
+            onReset={() => {
+              labAudio.playClick();
+              const nextSeed = seed + 1;
+              setSeed(nextSeed);
+              resetSample(initialCount, effectiveT, nextSeed);
+            }}
+          />
+
+          <div ref={containerRef} className="min-h-[360px] flex-1 lg:min-h-[410px]">
+            <canvas ref={canvasRef} className="block h-full w-full" />
+          </div>
+
+          <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Осталось N(t)</div>
+              <div className="font-mono-tech text-sm font-bold text-sky-700">{remainingCount}</div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Теория E[N(t)]</div>
+              <div className="font-mono-tech text-sm font-bold text-emerald-600">
+                {expN.toFixed(0)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Активность A</div>
+              <div className="font-mono-tech text-sm font-bold text-slate-800">
+                {expAct.toFixed(1)} Бк
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Время t</div>
+              <div className="font-mono-tech text-sm font-bold text-red-600">
+                {simTimeS.toFixed(1)} с
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-2 flex items-center gap-2">
+            <Activity className="h-4 w-4 text-sky-600" />
+            <h3 className="text-xs font-bold tracking-wide text-slate-900">
+              Кривая распада N(t)
+            </h3>
+          </div>
+          <LiveChartCanvas
+            mode="waveform"
+            samples={samples}
+            referenceLine={initialCount / 2}
+            minVal={0}
+            maxVal={initialCount}
+            unitLabel=""
+          />
+        </section>
+      </div>
+
+      <aside className="flex flex-col gap-4 lg:col-span-5 xl:col-span-4">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h3 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-900">
+            <Atom className="h-4 w-4 text-sky-600" />
+            Параметры образца
+          </h3>
+          <div className="space-y-3 text-xs">
+            <div>
+              <div className="mb-1 flex justify-between font-semibold">
+                <span>Начальное число ядер N₀</span>
+                <span className="font-mono-tech text-sky-700">{initialCount}</span>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {[64, 256, 1024, 4096].map((cnt) => (
+                  <button
+                    key={cnt}
+                    type="button"
+                    onClick={() => {
+                      labAudio.playClick();
+                      setInitialCount(cnt);
+                      resetSample(cnt, effectiveT, seed);
+                    }}
+                    className={`rounded border py-1 font-semibold ${
+                      initialCount === cnt
+                        ? 'border-sky-600 bg-sky-50 text-sky-800'
+                        : 'border-slate-200 bg-white text-slate-600'
+                    }`}
+                  >
+                    {cnt}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {mode === 'free' && (
+              <div>
+                <div className="mb-1 flex justify-between font-semibold">
+                  <span>Период полураспада T½ (с)</span>
+                  <span className="font-mono-tech text-emerald-700">{halfLifeS.toFixed(1)} с</span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={20}
+                  step={0.5}
+                  value={halfLifeS}
+                  onChange={(e) => {
+                    const nextT = Number(e.target.value);
+                    setHalfLifeS(nextT);
+                    resetSample(initialCount, nextT, seed);
+                  }}
+                  className="w-full accent-emerald-600"
+                />
+              </div>
+            )}
+          </div>
+        </div>
+
+        {mode === 'free' ? (
+          <LiveFormulaCard
+            items={[
+              {
+                label: '1. Постоянная распада',
+                symbolic: 'λ = ln 2 / T½',
+                substituted: `0.693 / ${effectiveT.toFixed(1)}`,
+                result: `${lambda.toFixed(3)} с⁻¹`,
+                accentClass: 'text-sky-700',
+              },
+              {
+                label: '2. Закон распада',
+                symbolic: 'N(t) = N₀ · 2^(−t/T½)',
+                substituted: `${initialCount} · 2^(−${simTimeS.toFixed(1)}/${effectiveT.toFixed(1)})`,
+                result: `${expN.toFixed(0)} ядер`,
+                accentClass: 'text-emerald-600',
+              },
+            ]}
+          />
+        ) : (
+          <LabWorkPanel
+            goal="Определить неизвестный период полураспада T½ образца, наблюдая за уменьшением числа ядер вдвое."
+            steps={[
+              'Запустите опыт и следите за моментом, когда N(t) уменьшится с 1024 до 512.',
+              'Запишите время t₁/₂ и при желании проверьте ещё через один интервал (до 256).',
+              'Введите найденный период полураспада T½ ниже.',
+            ]}
+            targetLabel="Период полураспада T½"
+            targetUnit="с"
+            referenceValue={HIDDEN_HALF_LIFE_S}
+            tolerancePercent={10}
+            hintText="Зафиксируйте момент, когда число синих ядер уменьшается ровно вдвое."
+          />
+        )}
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-2.5 flex items-center justify-between">
+            <h3 className="text-sm font-bold text-slate-900">Таблица замеров</h3>
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  labAudio.playRecord();
+                  setRecords((prev) => [
+                    {
+                      id: Date.now(),
+                      timeS: simTimeS,
+                      remaining: remainingCount,
+                      expected: expN,
+                    },
+                    ...prev.slice(0, 9),
+                  ]);
+                }}
+                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                В таблицу
+              </button>
+              {records.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    labAudio.playClick();
+                    setRecords([]);
+                  }}
+                  className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-red-600"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+          <table className="w-full text-left text-xs tabular-nums">
+            <thead>
+              <tr className="border-b border-slate-200 text-[11px] text-slate-500">
+                <th className="py-1">t, с</th>
+                <th className="py-1">N(t)</th>
+                <th className="py-1">Теория</th>
+                <th className="py-1 text-right">×</th>
+              </tr>
+            </thead>
+            <tbody className="font-mono-tech divide-y divide-slate-100">
+              {records.map((r) => (
+                <tr key={r.id}>
+                  <td className="py-1">{r.timeS.toFixed(1)}</td>
+                  <td className="py-1 font-semibold text-sky-700">{r.remaining}</td>
+                  <td className="py-1 text-emerald-600">{r.expected.toFixed(0)}</td>
+                  <td className="py-1 text-right">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        labAudio.playClick();
+                        setRecords((prev) => prev.filter((i) => i.id !== r.id));
+                      }}
+                      className="rounded p-1 text-slate-400 hover:text-red-600"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </aside>
+    </div>
+  );
+};
