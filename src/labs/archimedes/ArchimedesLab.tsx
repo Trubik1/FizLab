@@ -1,0 +1,521 @@
+import React, { useCallback, useState } from 'react';
+import { BarChart3, Droplets, Plus, Trash2, X } from 'lucide-react';
+import { LabWorkPanel } from '../../components/common/LabWorkPanel';
+import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
+import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
+import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
+import {
+  type ArchimedesParams,
+  LIQUIDS,
+  type LiquidSpec,
+  MATERIALS,
+  type MaterialSpec,
+} from '../../physics/archimedes';
+import { labAudio } from '../../utils/sound';
+import type { LabMode, LabPreset } from '../types';
+import { ArchimedesCanvas, type ArchimedesTelemetry } from './ArchimedesCanvas';
+
+interface ArchimedesRecord {
+  id: number;
+  liquidName: string;
+  materialName: string;
+  volumeCm3: number;
+  gravityN: number;
+  buoyancyN: number;
+  dynamometerN: number;
+}
+
+const ARCHIMEDES_PRESETS: LabPreset[] = [
+  {
+    id: 'cork-water',
+    label: 'Всплытие пробки',
+    description: 'Пробка (240 кг/м³) всплывает в воде',
+  },
+  {
+    id: 'iron-water',
+    label: 'Погружение железа',
+    description: 'Железо (7800 кг/м³) на динамометре в воде',
+  },
+  {
+    id: 'iron-mercury',
+    label: 'Железо в ртути',
+    description: 'Железо всплывает в плотной ртути (13600 кг/м³)',
+  },
+];
+
+export const ArchimedesLab: React.FC = () => {
+  const [mode, setMode] = useState<LabMode>('free');
+  const [liquid, setLiquid] = useState<LiquidSpec>(LIQUIDS[0]);
+  const [material, setMaterial] = useState<MaterialSpec>(MATERIALS[2]); // Aluminum
+  const [customDensity, setCustomDensity] = useState<number>(1200);
+  const [bodyVolumeCm3, setBodyVolumeCm3] = useState<number>(120);
+  const [isSuspended, setIsSuspended] = useState<boolean>(true);
+  const [targetSubmerged, setTargetSubmerged] = useState<number>(1);
+  const [showVectors, setShowVectors] = useState<boolean>(true);
+  const [timeScale, setTimeScale] = useState<number>(1);
+  const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [resetSignal, setResetSignal] = useState<number>(0);
+
+  const effectiveDensity = material.id === 'custom' ? customDensity : material.densityKgM3;
+
+  const params: ArchimedesParams = {
+    liquidDensityKgM3: liquid.densityKgM3,
+    liquidViscosity: liquid.viscosity,
+    bodyDensityKgM3: effectiveDensity,
+    bodyVolumeCm3,
+    isSuspended,
+    targetSubmergedFraction: targetSubmerged,
+  };
+
+  const [telemetry, setTelemetry] = useState<ArchimedesTelemetry>({
+    forces: {
+      massKg: (effectiveDensity * bodyVolumeCm3) / 1e6,
+      gravityN: ((effectiveDensity * bodyVolumeCm3) / 1e6) * 9.81,
+      submergedFraction: 1,
+      submergedVolumeCm3: bodyVolumeCm3,
+      buoyancyN: (liquid.densityKgM3 * 9.81 * bodyVolumeCm3) / 1e6,
+      dynamometerN: 0,
+      displacedMl: bodyVolumeCm3,
+      willFloat: effectiveDensity < liquid.densityKgM3,
+    },
+    liquidLevelMl: 400 + bodyVolumeCm3,
+  });
+
+  const [records, setRecords] = useState<ArchimedesRecord[]>([]);
+
+  const handleTelemetry = useCallback((data: ArchimedesTelemetry) => {
+    setTelemetry(data);
+  }, []);
+
+  const handleApplyPreset = (presetId: string): void => {
+    labAudio.playClick();
+    setIsPaused(false);
+    if (presetId === 'cork-water') {
+      setLiquid(LIQUIDS[0]);
+      setMaterial(MATERIALS[0]);
+      setBodyVolumeCm3(150);
+      setIsSuspended(false);
+    } else if (presetId === 'iron-water') {
+      setLiquid(LIQUIDS[0]);
+      setMaterial(MATERIALS[3]);
+      setBodyVolumeCm3(100);
+      setIsSuspended(true);
+      setTargetSubmerged(1);
+    } else if (presetId === 'iron-mercury') {
+      setLiquid(LIQUIDS[3]);
+      setMaterial(MATERIALS[3]);
+      setBodyVolumeCm3(120);
+      setIsSuspended(false);
+    }
+    setResetSignal((n) => n + 1);
+  };
+
+  const handleAddRecord = (): void => {
+    labAudio.playRecord();
+    setRecords((prev) => [
+      {
+        id: Date.now(),
+        liquidName: liquid.name,
+        materialName: material.name,
+        volumeCm3: Math.round(telemetry.forces.submergedVolumeCm3),
+        gravityN: telemetry.forces.gravityN,
+        buoyancyN: telemetry.forces.buoyancyN,
+        dynamometerN: telemetry.forces.dynamometerN,
+      },
+      ...prev.slice(0, 9),
+    ]);
+  };
+
+  const f = telemetry.forces;
+  const scatterPoints = records.map((r) => ({ x: r.volumeCm3, y: r.buoyancyN }));
+
+  return (
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      {/* Left: Workbench + Chart */}
+      <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
+        <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <LabWorkspaceToolbar
+            gradeLabel="9 класс • Механика"
+            title="1. Закон Архимеда (выталкивающая сила в жидкости)"
+            mode={mode}
+            onChangeMode={(m) => {
+              labAudio.playClick();
+              setMode(m);
+              if (m === 'labwork') {
+                setIsSuspended(true);
+              }
+            }}
+            presets={ARCHIMEDES_PRESETS}
+            onApplyPreset={handleApplyPreset}
+            showVectors={showVectors}
+            onToggleVectors={() => {
+              labAudio.playClick();
+              setShowVectors((v) => !v);
+            }}
+            isPaused={isPaused}
+            onTogglePause={() => {
+              labAudio.playClick();
+              setIsPaused((p) => !p);
+            }}
+            timeScale={timeScale}
+            onChangeTimeScale={(s) => {
+              labAudio.playClick();
+              setTimeScale(s);
+            }}
+            onReset={() => {
+              labAudio.playClick();
+              setIsPaused(false);
+              setResetSignal((n) => n + 1);
+            }}
+          />
+
+          <div className="min-h-[380px] flex-1 lg:min-h-[430px]">
+            <ArchimedesCanvas
+              params={params}
+              liquid={liquid}
+              material={material}
+              showVectors={showVectors}
+              timeScale={timeScale}
+              isPaused={isPaused}
+              resetSignal={resetSignal}
+              onTelemetry={handleTelemetry}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Сила тяжести Fтяж</div>
+              <div className="font-mono-tech text-sm font-bold text-red-600">
+                {f.gravityN.toFixed(2)} Н
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Сила Архимеда Fₐ</div>
+              <div className="font-mono-tech text-sm font-bold text-emerald-600">
+                {f.buoyancyN.toFixed(2)} Н
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Вес в жидкости P</div>
+              <div className="font-mono-tech text-sm font-bold text-sky-700">
+                {isSuspended ? `${f.dynamometerN.toFixed(2)} Н` : 'Свободно'}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Вытеснено Vпогр</div>
+              <div className="font-mono-tech text-sm font-bold text-slate-800">
+                {f.submergedVolumeCm3.toFixed(0)} см³
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Live Graph F_A(V_погр) */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-2 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <BarChart3 className="h-4 w-4 text-sky-600" />
+              <h3 className="text-xs font-bold tracking-wide text-slate-800 uppercase">
+                Зависимость Fₐ(Vпогр) по вашим замерам
+              </h3>
+            </div>
+            <span className="text-[11px] text-slate-500">
+              Пунктир: теория для «{liquid.name}»
+            </span>
+          </div>
+          <LiveChartCanvas
+            mode="scatter-line"
+            points={scatterPoints}
+            slope={(liquid.densityKgM3 * 9.81) / 1e6}
+            maxX={320}
+            maxY={Math.max(4, Math.ceil(((liquid.densityKgM3 * 9.81 * 320) / 1e6) * 1.1))}
+            xLabel="Vпогр, см³"
+            yLabel="Fₐ, Н"
+          />
+        </section>
+      </div>
+
+      {/* Right: Controls, Formulas / LabWork, Table */}
+      <aside className="flex flex-col gap-4 lg:col-span-5 xl:col-span-4">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+              <Droplets className="h-4 w-4 text-sky-600" />
+              Параметры среды и тела
+            </h3>
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  labAudio.playClick();
+                  setIsSuspended(true);
+                }}
+                className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                  isSuspended ? 'bg-sky-600 text-white' : 'text-slate-600'
+                }`}
+              >
+                Динамометр
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  labAudio.playClick();
+                  setIsSuspended(false);
+                }}
+                className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                  !isSuspended ? 'bg-sky-600 text-white' : 'text-slate-600'
+                }`}
+              >
+                Отпустить
+              </button>
+            </div>
+          </div>
+
+          {/* Liquids */}
+          <div className="mb-3">
+            <div className="mb-1 text-xs font-semibold text-slate-600">Жидкость (ρж):</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {LIQUIDS.map((liq) => (
+                <button
+                  key={liq.id}
+                  type="button"
+                  onClick={() => {
+                    labAudio.playClick();
+                    setLiquid(liq);
+                  }}
+                  className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                    liquid.id === liq.id
+                      ? 'border-sky-600 bg-sky-50 text-sky-800'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <span>{liq.name}</span>
+                  <span className="font-mono-tech text-[10px] opacity-75">{liq.densityKgM3}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Materials */}
+          <div className="mb-3">
+            <div className="mb-1 text-xs font-semibold text-slate-600">Материал тела (ρт):</div>
+            <div className="flex flex-wrap gap-1.5">
+              {MATERIALS.map((mat) => (
+                <button
+                  key={mat.id}
+                  type="button"
+                  onClick={() => {
+                    labAudio.playClick();
+                    setMaterial(mat);
+                  }}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                    material.id === mat.id
+                      ? 'border-sky-600 bg-sky-50 text-sky-800'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {mat.name}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {material.id === 'custom' && (
+            <div className="mb-3">
+              <div className="mb-1 flex justify-between text-xs">
+                <span className="font-semibold text-slate-700">Плотность тела (кг/м³)</span>
+                <input
+                  type="number"
+                  min={100}
+                  max={15000}
+                  step={50}
+                  value={customDensity}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (Number.isFinite(v) && v >= 50) setCustomDensity(Math.min(v, 20000));
+                  }}
+                  className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right text-xs font-bold text-sky-700"
+                />
+              </div>
+              <input
+                type="range"
+                min={100}
+                max={14000}
+                step={50}
+                value={Math.min(customDensity, 14000)}
+                onChange={(e) => setCustomDensity(Number(e.target.value))}
+                className="h-2 w-full cursor-pointer accent-sky-600"
+              />
+            </div>
+          )}
+
+          {/* Volume */}
+          <div className="mb-3">
+            <div className="mb-1 flex justify-between text-xs">
+              <span className="font-semibold text-slate-700">Объём тела V (см³)</span>
+              <input
+                type="number"
+                min={20}
+                max={300}
+                step={10}
+                value={bodyVolumeCm3}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v) && v >= 10) setBodyVolumeCm3(Math.min(v, 350));
+                }}
+                className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right text-xs font-bold text-sky-700"
+              />
+            </div>
+            <input
+              type="range"
+              min={20}
+              max={300}
+              step={10}
+              value={Math.min(bodyVolumeCm3, 300)}
+              onChange={(e) => setBodyVolumeCm3(Number(e.target.value))}
+              className="h-2 w-full cursor-pointer accent-sky-600"
+            />
+          </div>
+
+          {isSuspended && (
+            <div>
+              <div className="mb-1 flex justify-between text-xs">
+                <span className="font-semibold text-slate-700">Глубина погружения</span>
+                <span className="font-mono-tech font-bold text-emerald-700">
+                  {Math.round(targetSubmerged * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={targetSubmerged}
+                onChange={(e) => setTargetSubmerged(Number(e.target.value))}
+                className="h-2 w-full cursor-pointer accent-emerald-600"
+              />
+            </div>
+          )}
+        </div>
+
+        {mode === 'free' ? (
+          <LiveFormulaCard
+            items={[
+              {
+                label: '1. Сила тяжести',
+                symbolic: 'Fтяж = ρт · V · g',
+                substituted: `${effectiveDensity} · ${(bodyVolumeCm3 * 1e-6).toFixed(5)} · 9.81`,
+                result: `${f.gravityN.toFixed(2)} Н`,
+                accentClass: 'text-red-600',
+              },
+              {
+                label: '2. Сила Архимеда',
+                symbolic: 'Fₐ = ρж · g · Vпогр',
+                substituted: `${liquid.densityKgM3} · 9.81 · ${(f.submergedVolumeCm3 * 1e-6).toFixed(5)}`,
+                result: `${f.buoyancyN.toFixed(2)} Н`,
+                accentClass: 'text-emerald-600',
+              },
+              {
+                label: '3. Вес в жидкости',
+                symbolic: 'P = Fтяж − Fₐ',
+                substituted: `${f.gravityN.toFixed(2)} − ${f.buoyancyN.toFixed(2)}`,
+                result: `${Math.max(0, f.gravityN - f.buoyancyN).toFixed(2)} Н`,
+                accentClass: 'text-sky-700',
+              },
+            ]}
+          />
+        ) : (
+          <LabWorkPanel
+            goal="Определить выталкивающую силу (силу Архимеда), действующую на погружённое в жидкость тело, и проверить её зависимость от объёма."
+            steps={[
+              'Поднимите тело из жидкости (погружение 0%) и запишите вес тела в воздухе Fтяж.',
+              'Опустите тело полностью в жидкость (100%) и снимите показание динамометра P.',
+              'Вычислите выталкивающую силу Fₐ = Fтяж − P и сравните с ρж · g · Vпогр.',
+            ]}
+            targetLabel="Выталкивающая сила Fₐ для текущего тела"
+            targetUnit="Н"
+            referenceValue={(liquid.densityKgM3 * 9.81 * bodyVolumeCm3) / 1e6}
+            tolerancePercent={6}
+            hintText="Умножьте плотность жидкости (кг/м³) на 9.81 и на объём тела в м³ (1 см³ = 10⁻⁶ м³)."
+          />
+        )}
+
+        {/* Measurement Table */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-2.5 flex items-center justify-between">
+            <h3 className="text-sm font-bold text-slate-900">Таблица замеров</h3>
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={handleAddRecord}
+                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                В таблицу
+              </button>
+              {records.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    labAudio.playClick();
+                    setRecords([]);
+                  }}
+                  title="Очистить всё"
+                  className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-red-600"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs tabular-nums">
+              <thead>
+                <tr className="border-b border-slate-200 text-[11px] text-slate-500">
+                  <th className="py-1 pr-2">Жидкость</th>
+                  <th className="py-1 pr-2">Vпогр</th>
+                  <th className="py-1 pr-2">Fₐ, Н</th>
+                  <th className="py-1 pr-2">P, Н</th>
+                  <th className="py-1 text-right">×</th>
+                </tr>
+              </thead>
+              <tbody className="font-mono-tech divide-y divide-slate-100">
+                {records.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-4 text-center font-sans text-slate-400">
+                      Нажмите «В таблицу», чтобы зафиксировать замер
+                    </td>
+                  </tr>
+                ) : (
+                  records.map((r) => (
+                    <tr key={r.id}>
+                      <td className="py-1 pr-2 font-sans text-slate-700">{r.liquidName}</td>
+                      <td className="py-1 pr-2">{r.volumeCm3}</td>
+                      <td className="py-1 pr-2 font-semibold text-emerald-600">
+                        {r.buoyancyN.toFixed(2)}
+                      </td>
+                      <td className="py-1 pr-2 text-sky-700">{r.dynamometerN.toFixed(2)}</td>
+                      <td className="py-1 text-right">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            labAudio.playClick();
+                            setRecords((prev) => prev.filter((item) => item.id !== r.id));
+                          }}
+                          className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </aside>
+    </div>
+  );
+};
