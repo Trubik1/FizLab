@@ -8,6 +8,7 @@ import { type CircuitParams, computeCircuit } from '../../physics/circuits';
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 import { CircuitsCanvas } from './CircuitsCanvas';
+import { ViewSwitch } from '../electrical/ViewSwitch';
 
 interface CircuitRecord {
   id: number;
@@ -64,6 +65,7 @@ const NumberRange: React.FC<NumberRangeProps> = ({label, unit, value, min, max, 
 
 export const CircuitsLab: React.FC = () => {
   const [mode, setMode] = useState<LabMode>('free');
+  const [spatial,setSpatial]=useState(true);
   const [emfV, setEmfV] = useState<number>(6.0);
   const [internalR, setInternalR] = useState<number>(1.0);
   const [loadR, setLoadR] = useState<number>(5.0);
@@ -174,8 +176,10 @@ export const CircuitsLab: React.FC = () => {
             </div>
           )}
 
+          <ViewSwitch spatial={spatial} onChange={setSpatial} hint="Ключ можно переключить на стенде или в панели."/>
           <div className="h-[340px] lg:h-[430px]">
             <CircuitsCanvas
+              spatial={spatial}
               params={params}
               metrics={metrics}
               showVectors={showVectors}

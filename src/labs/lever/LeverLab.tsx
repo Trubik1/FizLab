@@ -6,7 +6,7 @@ import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { computeLever } from '../../physics/lever';
 import { labAudio } from '../../utils/sound';
-import { laboratoryBench, contactShadow, finishPlate, screwHead, engravedWeight, steelFinish, darkFinish, brassFinish } from '../mechanicsScene';
+import { laboratoryBench, contactShadow, finishPlate, screwHead, engravedWeight, darkFinish, brassFinish, physicalExtrusion, physicalCylinder, spatialLever } from '../mechanicsScene';
 import type { LabMode, LabPreset } from '../types';
 
 const LEVER_PRESETS: LabPreset[] = [
@@ -28,10 +28,14 @@ export const LeverLab: React.FC = () => {
   const [l1M, setL1M] = useState<number>(1.0);
   const [m2Kg, setM2Kg] = useState<number>(5.0);
   const [l2M, setL2M] = useState<number>(0.2);
+  const [spatial,setSpatial]=useState(true);
+  const [cameraTurn,setCameraTurn]=useState(0);
   const [showVectors, setShowVectors] = useState<boolean>(true);
 
   const metrics = computeLever({ m1Kg, l1M, m2Kg, l2M });
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const viewRef=useRef({spatial,cameraTurn});
+  useEffect(()=>{viewRef.current={spatial,cameraTurn};},[spatial,cameraTurn]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const tiltRef = useRef<number>(metrics.targetTiltDeg);
   const targetRef = useRef({ metrics, m1Kg, l1M, m2Kg, l2M, showVectors });
@@ -69,6 +73,7 @@ export const LeverLab: React.FC = () => {
       const cur = targetRef.current;
       tiltRef.current += (cur.metrics.targetTiltDeg - tiltRef.current) * 0.12;
 
+      if(viewRef.current.spatial){spatialLever(ctx,width,height,tiltRef.current,cur.m1Kg,cur.l1M,cur.m2Kg,cur.l2M,cur.metrics.isBalanced,cur.metrics.netMomentNm,cur.showVectors,viewRef.current.cameraTurn);animId=requestAnimationFrame(render);return;}
       laboratoryBench(ctx,width,height);
       const cx = Math.round(width * 0.5);
       const cy = Math.round(height * 0.44);
@@ -78,8 +83,9 @@ export const LeverLab: React.FC = () => {
       // Weighted foot, polished vertical post and rigid triangular bearing.
       const standBaseW=Math.min(150,width*.42);
       contactShadow(ctx,cx+4,tableY+10,standBaseW*.68,14,.24);
-      finishPlate(ctx,cx-standBaseW/2,tableY-5,standBaseW,17,darkFinish,5);
-      finishPlate(ctx,cx-10,cy+12,20,tableY-cy-8,steelFinish,4,'#617781',false);
+      finishPlate(ctx,cx-standBaseW/2,tableY-5,standBaseW,17,darkFinish,5,'#425762',true,width<450?19:31);
+      physicalCylinder(ctx,[cx,cy+12],[cx,tableY-4],10,'#b3c5cd');
+      physicalExtrusion(ctx,[[cx,cy],[cx-26,cy+58],[cx+26,cy+58]],18,'#708995','#526b78');
       const support=ctx.createLinearGradient(cx-26,cy,cx+27,tableY);
       support.addColorStop(0,'#506B77');support.addColorStop(.5,'#9BAEB6');support.addColorStop(1,'#455C66');
       ctx.fillStyle=support;ctx.strokeStyle='#4D6570';ctx.lineWidth=1.3;
@@ -92,7 +98,7 @@ export const LeverLab: React.FC = () => {
       ctx.rotate((tiltRef.current * Math.PI) / 180);
 
       // Duralumin balance beam with a warm engraved measuring strip, through-holes and axis pin.
-      finishPlate(ctx,-armPx-12,-11,(armPx+12)*2,22,['#BBCBD2','#EDF3F3','#91A8B2'],4,'#596E78');
+      finishPlate(ctx,-armPx-12,-11,(armPx+12)*2,22,['#BBCBD2','#EDF3F3','#91A8B2'],4,'#596E78',true,width<450?9:17);
       finishPlate(ctx,-armPx-8,-9,(armPx+8)*2,11,['#EBDCB6','#F7F0D8','#D9C59A'],2,'#A99A75');
       ctx.font='600 8.5px ui-monospace,Consolas,monospace';ctx.textAlign='center';
       for(let tick=-10;tick<=10;tick++){
@@ -107,7 +113,7 @@ export const LeverLab: React.FC = () => {
           ctx.fillStyle='#DCE7EA';ctx.beginPath();ctx.arc(x-.4,5.6,.8,0,Math.PI*2);ctx.fill();
         }
       }
-      finishPlate(ctx,-8,-8,16,16,brassFinish,4,'#8C7951');
+      finishPlate(ctx,-8,-8,16,16,brassFinish,4,'#8C7951',true,5);
       screwHead(ctx,0,0,5);
 
       // Lever arm distance is measured along the horizontal beam at equilibrium.
@@ -207,6 +213,11 @@ export const LeverLab: React.FC = () => {
             onReset={() => handleApplyPreset('balanced')}
           />
 
+          <div role="group" aria-label="Ракурс экспериментальной установки" className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-slate-50 px-3 py-2">
+            <button type="button" aria-pressed={spatial} onClick={()=>setSpatial(true)} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>3D-стенд</button>
+            <button type="button" aria-pressed={!spatial} onClick={()=>setSpatial(false)} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${!spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>Шкала и схема</button>
+            {spatial&&<button type="button" aria-label="Повернуть 3D-стенд" onClick={()=>setCameraTurn(a=>a===0?-.63:0)} className="min-h-9 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700">Ракурс</button>}
+          </div>
           <div ref={containerRef} className="min-h-[370px] flex-1 lg:min-h-[420px]">
             <canvas role="img" aria-label="Рычаг с опорой, грузами, плечами и моментами сил" ref={canvasRef} className="block h-full w-full" />
           </div>

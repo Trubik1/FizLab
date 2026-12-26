@@ -58,3 +58,16 @@
       scroll-behavior: auto !important;
     }
   }
+
+/* Mobile quick navigation stays outside the simulation and preserves all panels. */
+@media (max-width: 1023px) {
+  .fizlab-mobile-nav {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  main:has(+ [data-lab-nav]) {
+    padding-bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+  }
+  html:has([data-lab-nav]) {
+    scroll-padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  }
+}

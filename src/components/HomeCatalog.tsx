@@ -12,6 +12,7 @@ import { LAB_REGISTRY } from '../labs/registry';
 import type { LabCategory, LabModuleMeta } from '../labs/types';
 import { labAudio } from '../utils/sound';
 import { HeroBackgroundCanvas } from './HeroBackgroundCanvas';
+import { matchesCatalogSearch } from './catalogSearch';
 
 interface HomeCatalogProps {
   onSelectLab: (labId: string) => void;
@@ -66,20 +67,19 @@ type GradeFilter = 'Все' | '9 класс' | '10 класс' | '11 класс'
 export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
   const [gradeFilter, setGradeFilter] = useState<GradeFilter>('Все');
   const [search, setSearch] = useState<string>('');
+  const [categoryFilter,setCategoryFilter]=useState<LabCategory | ''>('');
 
   const readyCount = LAB_REGISTRY.filter(lab => lab.status === 'ready').length;
   const countForm = new Intl.PluralRules('ru').select(readyCount);
   const label = countForm === 'one' ? 'опыт' : countForm === 'few' ? 'опыта' : 'опытов';
-  const q = search.trim().toLowerCase();
-  const filteredLabs = LAB_REGISTRY.filter((lab) => {
-    const matchesGrade = gradeFilter === 'Все' || lab.grade === gradeFilter;
-    const matchesQuery =
-      q.length === 0 ||
-      lab.title.toLowerCase().includes(q) ||
-      lab.subtitle.toLowerCase().includes(q) ||
-      lab.category.toLowerCase().includes(q);
-    return matchesGrade && matchesQuery;
-  });
+  const filteredLabs = LAB_REGISTRY.filter(lab =>
+    lab.status === 'ready' &&
+    (gradeFilter === 'Все' || lab.grade === gradeFilter) &&
+    (!categoryFilter || lab.category === categoryFilter) &&
+    matchesCatalogSearch(search,[lab.title,lab.shortTitle,lab.subtitle,lab.category,lab.grade,lab.id])
+  );
+  const filtered=gradeFilter !== 'Все' || search !== '' || categoryFilter !== '';
+  const resetFilters=()=>{setGradeFilter('Все');setSearch('');setCategoryFilter('');};
 
   const handleOpen = (lab: LabModuleMeta): void => {
     labAudio.playClick();
@@ -87,7 +87,7 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
   };
 
   return (
-    <div className="space-y-8 pb-10">
+    <div className="space-y-5 pb-10 sm:space-y-8">
       {/* Clean Hero with Subtle Live Physics Background */}
       <section className="relative overflow-hidden rounded-2xl border border-slate-300/80 bg-white p-4 shadow-xs sm:p-8">
         <HeroBackgroundCanvas />
@@ -102,8 +102,8 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
         </div>
 
         {/* Filter & Search Bar */}
-        <div className="relative z-10 mt-4 flex flex-wrap sm:mt-6 items-center justify-between gap-3 border-t border-slate-200 pt-4">
-          <div role="group" aria-label="Фильтр по классу" className="flex flex-wrap gap-2">
+        <div className="relative z-10 mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-200 pt-3 sm:mt-6 sm:gap-3 sm:pt-4">
+          <div role="group" aria-label="Фильтр по классу" className="grid w-full grid-cols-4 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:gap-2">
             {(['Все', '9 класс', '10 класс', '11 класс'] as GradeFilter[]).map((g) => (
               <button
                 key={g}
@@ -113,7 +113,7 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
                   labAudio.playClick();
                   setGradeFilter(g);
                 }}
-                className={`min-h-10 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                className={`min-h-10 min-w-0 rounded-lg px-1 py-1.5 text-xs font-bold transition sm:px-3 ${
                   gradeFilter === g
                     ? 'bg-sky-700 text-white shadow-xs'
                     : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
@@ -124,7 +124,7 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
             ))}
           </div>
 
-          <div className="relative w-full sm:w-72">
+          <div className="relative w-full sm:flex-1 sm:min-w-56">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-600" />
             <input
               type="text"
@@ -135,10 +135,20 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
               className="w-full rounded-xl border border-slate-300 bg-white min-h-11 py-2 pr-3 pl-9 text-sm font-medium text-slate-900 placeholder:text-slate-500 focus:border-sky-600 focus:outline-none"
             />
           </div>
-          {(gradeFilter !== 'Все' || search !== '') && (
-            <button type="button" onClick={() => { setGradeFilter('Все'); setSearch(''); }} className="min-h-9 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100">
-              Сбросить фильтры
-            </button>
+          <label className="flex w-full items-center gap-2 sm:w-auto">
+            <span className="sr-only">Раздел физики</span>
+            <select aria-label="Раздел физики" value={categoryFilter} onChange={event=>setCategoryFilter(event.target.value as LabCategory | '')} className="min-h-11 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-900 sm:max-w-64">
+              <option value="">Все разделы</option>
+              {CATEGORIES.map(category=><option key={category.name} value={category.name}>{category.name}</option>)}
+            </select>
+          </label>
+          {filtered && (
+            <div className="flex w-full items-center justify-between gap-2 sm:mt-1">
+              <p role="status" aria-live="polite" className="text-xs font-medium text-slate-700">Найдено: {filteredLabs.length} из {readyCount}</p>
+              <button type="button" onClick={resetFilters} className="min-h-9 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100">
+                Сбросить фильтры
+              </button>
+            </div>
           )}
         </div>
       </section>
@@ -150,7 +160,7 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
         const Icon = cat.icon;
 
         return (
-          <section key={cat.name} className="space-y-4">
+          <section key={cat.name} className="space-y-3 sm:space-y-4">
             <div className="flex items-center gap-3 px-1">
               <div
                 className={`flex h-9 w-9 items-center justify-center rounded-xl border ${cat.accentBg} ${cat.accentText}`}
@@ -163,20 +173,21 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
               {items.map((lab) => (
                 <button
                   key={lab.id}
                   data-catalog-card={lab.id}
                   type="button"
                   onClick={() => handleOpen(lab)}
-                  className="group flex flex-col justify-between rounded-2xl border border-slate-300/90 bg-white p-4 sm:p-5 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-sky-600 hover:shadow-md"
+                  className="group flex flex-col justify-between rounded-xl sm:rounded-2xl border border-slate-300/90 bg-white p-3.5 sm:p-5 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-sky-600 hover:shadow-md"
                 >
                   <div>
-                    <div className="mb-3 flex items-center justify-between">
+                    <div className="mb-1.5 flex items-center justify-between sm:mb-3">
                       <span className="rounded-md bg-sky-50 px-2.5 py-0.5 text-[11px] font-bold text-sky-800">
                         {lab.grade}
                       </span>
+                      <span aria-hidden="true" className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-700 sm:hidden">Открыть <ArrowRight className="size-3.5"/></span>
                     </div>
                     <h4 className="text-sm font-bold text-slate-950 group-hover:text-sky-700">
                       {lab.title}
@@ -186,7 +197,7 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
                     </p>
                   </div>
 
-                  <div className="mt-4 flex items-center justify-between border-t border-slate-200 pt-3 text-xs font-bold text-sky-700">
+                  <div className="mt-4 hidden items-center justify-between border-t border-slate-200 pt-3 text-xs font-bold text-sky-700 sm:flex">
                     <span>Открыть стенд</span>
                     <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-1" />
                   </div>

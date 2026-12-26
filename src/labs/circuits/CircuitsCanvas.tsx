@@ -1,12 +1,14 @@
 import React, { useEffect, useRef } from 'react';
 import { type CircuitMetrics, type CircuitParams } from '../../physics/circuits';
 import { labAudio } from '../../utils/sound';
+import { drawCircuit3D, type CircuitCache } from '../electrical/scene3d';
 import { bench, casing, digitalMeter, fastener, groundedShadow, knife, path, roundBox, shade, terminal, text, wire, type Point } from '../electrical/bench';
 
 interface CircuitsCanvasProps {
   params: CircuitParams;
   metrics: CircuitMetrics;
   showVectors: boolean;
+  spatial: boolean;
   hideSourceLabels?: boolean;
   onToggleSwitch: () => void;
 }
@@ -17,6 +19,7 @@ export const CircuitsCanvas: React.FC<CircuitsCanvasProps> = (props) => {
   const state = useRef(props);
   useEffect(()=>{state.current=props;},[props]);
   const switchPos = useRef({ x: 0, y: 0, half:20 });
+  const hit3D=useRef<{x:number;y:number;radius:number}|null>(null);
   const phase = useRef(0);
 
   useEffect(() => {
@@ -41,11 +44,17 @@ export const CircuitsCanvas: React.FC<CircuitsCanvasProps> = (props) => {
     const observer = new ResizeObserver(resize);
     observer.observe(container);
     let raf = 0, last = performance.now();
+    let cached3D:CircuitCache|null=null;
 
     const draw = (now: number) => {
-      const { params: p, metrics: m, hideSourceLabels, showVectors } = state.current;
+      const { params: p, metrics: m, hideSourceLabels, showVectors, spatial } = state.current;
       const dt = Math.min(.033, (now - last) / 1000); last = now;
       if (p.isClosed && m.currentA > 0) phase.current = (phase.current + dt * Math.min(1.5, .18 + m.currentA * .13)) % 1;
+      if(spatial){
+        cached3D=drawCircuit3D(ctx,width,height,p,m,Boolean(hideSourceLabels),phase.current,showVectors,cached3D);
+        hit3D.current=cached3D.hit;raf=requestAnimationFrame(draw);return;
+      }
+      hit3D.current=null;
       bench(ctx,width,height,height*.69);
       // Front view of a mounted teaching circuit. Meter branches remain exact;
       // the source's translucent insert exposes the ideal emf and series r.
@@ -139,10 +148,11 @@ export const CircuitsCanvas: React.FC<CircuitsCanvasProps> = (props) => {
 
   return (
     <div ref={containerRef} className="relative h-full min-h-[320px] w-full select-none overflow-hidden">
-      <canvas ref={canvasRef} aria-label="Схема цепи с вольтметром на клеммах источника и амперметром в цепи"
+      <canvas ref={canvasRef} aria-label={props.spatial?'Пространственная цепь с источником, амперметром, вольтметром, реостатом и ключом':'Схема цепи с вольтметром на клеммах источника и амперметром в цепи'}
         onPointerDown={e => {
           const rect=e.currentTarget.getBoundingClientRect();
-          if (Math.abs(e.clientX-rect.left-switchPos.current.x)<switchPos.current.half+15 && e.clientY-rect.top-switchPos.current.y>-34 && e.clientY-rect.top-switchPos.current.y<23) {
+          const x=e.clientX-rect.left,y=e.clientY-rect.top,hit=hit3D.current;
+          if (hit?Math.hypot(x-hit.x,y-hit.y)<hit.radius:Math.abs(x-switchPos.current.x)<switchPos.current.half+15 && y-switchPos.current.y>-34 && y-switchPos.current.y<23) {
             labAudio.playClick(); state.current.onToggleSwitch();
           }
         }} className="block h-full w-full cursor-pointer touch-pan-y" />

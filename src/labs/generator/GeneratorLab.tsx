@@ -6,6 +6,8 @@ import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { advanceGeneratorAngle, evaluateGeneratorAtAngle, type GeneratorParams } from '../../physics/generator';
 import { labAudio } from '../../utils/sound';
+import { drawGenerator3D, type GeneratorCache } from '../electrical/scene3d';
+import { ViewSwitch } from '../electrical/ViewSwitch';
 import { bench, casing, fastener, groundedShadow, path, poly, roundBox, shade, terminal, text, wire } from '../electrical/bench';
 import type { LabMode, LabPreset } from '../types';
 
@@ -27,6 +29,7 @@ const Slider: React.FC<SliderProps>=({label,min,max,step,value,onChange,unit='',
 
 export const GeneratorLab: React.FC = () => {
   const [mode,setMode]=useState<LabMode>('free');
+  const [spatial,setSpatial]=useState(true);
   const [freeParams,setFreeParams]=useState<GeneratorParams>(NOMINAL);
   const [labParams,setLabParams]=useState<GeneratorParams>(NOMINAL);
   const params=mode==='free'?freeParams:labParams;
@@ -39,8 +42,8 @@ export const GeneratorLab: React.FC = () => {
   const labComplete=[1,2].every(f=>records.some(r=>r.frequency===f));
   const [snapshot,setSnapshot]=useState(()=>({instant:evaluateGeneratorAtAngle(NOMINAL,0),samples:[] as Sample[]}));
   const [resetId,setResetId]=useState(0);
-  const current=useRef({params,timeScale,isPaused,showVectors,resetId});
-  useEffect(()=>{current.current={params,timeScale,isPaused,showVectors,resetId};},[params,timeScale,isPaused,showVectors,resetId]);
+  const current=useRef({params,timeScale,isPaused,showVectors,resetId,spatial});
+  useEffect(()=>{current.current={params,timeScale,isPaused,showVectors,resetId,spatial};},[params,timeScale,isPaused,showVectors,resetId,spatial]);
   const containerRef=useRef<HTMLDivElement>(null), canvasRef=useRef<HTMLCanvasElement>(null);
   const angle=useRef(0), time=useRef(0);
   const sampleRef=useRef<Sample[]>([]);
@@ -61,6 +64,7 @@ export const GeneratorLab: React.FC = () => {
     resize();
     const ro=new ResizeObserver(resize);ro.observe(container);
     let raf=0,last=performance.now(),lastTel=-1000,reset=current.current.resetId;
+    let cached3D:GeneratorCache|null=null;
     const wrap=(x:number)=>((x+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;
     const draw=(now:number)=>{
       const state=current.current,p=state.params;
@@ -89,6 +93,10 @@ export const GeneratorLab: React.FC = () => {
         return same?prev:{instant:i,samples:[...sampleRef.current]};
       });}
 
+      if(state.spatial){
+        cached3D=drawGenerator3D(ctx,width,height,p,i,state.showVectors,cached3D);
+        raf=requestAnimationFrame(draw);return;
+      }
       bench(ctx,width,height,height*.68);
       const stageW=Math.min(width-18,580),cx=width/2,left=cx-stageW/2;
       const cy=height*.43, wide=Math.min(1,Math.max(0,(stageW-260)/300));
@@ -250,6 +258,7 @@ export const GeneratorLab: React.FC = () => {
           mode={mode} onChangeMode={changeMode} presets={mode==='free'?GEN_PRESETS:[]} onApplyPreset={preset}
           showVectors={showVectors} vectorLabel="Линии B и нормаль" onToggleVectors={()=>setShowVectors(v=>!v)} isPaused={isPaused}
           onTogglePause={()=>setIsPaused(p=>!p)} timeScale={timeScale} onChangeTimeScale={setTimeScale} onReset={reset}/>
+        <ViewSwitch spatial={spatial} onChange={setSpatial} hint="Один и тот же угол рамки в обоих видах."/>
         <div ref={containerRef} className="h-[340px] lg:h-[410px]"><canvas ref={canvasRef} aria-label="Генератор с вращающейся рамкой, магнитными полюсами и лампой" className="block h-full w-full"/></div>
         <p className="px-3 py-2 text-center text-xs text-slate-600">B направлено от N к S. θ — угол между B и нормалью; при θ=0 поток максимален. Два контактных кольца и щётки передают переменный ток лампе. I=ℰ/R (идеальная нагрузка).</p>
         <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">

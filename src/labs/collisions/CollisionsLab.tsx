@@ -38,6 +38,8 @@ export const CollisionsLab: React.FC = () => {
   const [u2Ms, setU2Ms] = useState<number>(0.0);
   const [restitution, setRestitution] = useState<number>(1.0);
 
+  const [spatial,setSpatial]=useState(true);
+  const [cameraTurn,setCameraTurn]=useState(0);
   const [showVectors, setShowVectors] = useState<boolean>(true);
   const [timeScale, setTimeScale] = useState<number>(0.5);
   const [isPaused, setIsPaused] = useState<boolean>(false);
@@ -119,9 +121,15 @@ export const CollisionsLab: React.FC = () => {
             }}
           />
 
+          <div role="group" aria-label="Ракурс экспериментальной установки" className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-slate-50 px-3 py-2">
+            <button type="button" aria-pressed={spatial} onClick={()=>setSpatial(true)} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>3D-стенд</button>
+            <button type="button" aria-pressed={!spatial} onClick={()=>setSpatial(false)} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${!spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>Шкала и схема</button>
+            {spatial&&<button type="button" aria-label="Повернуть 3D-стенд" onClick={()=>setCameraTurn(a=>a===0?-.63:0)} className="min-h-9 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700">Ракурс</button>}
+          </div>
           <div className="min-h-[360px] flex-1 lg:min-h-[410px]">
             <CollisionsCanvas
               params={params}
+              spatial={spatial} cameraTurn={cameraTurn}
               showVectors={showVectors}
               timeScale={timeScale}
               isPaused={isPaused}

@@ -1,4 +1,4 @@
-import { bench, flange, glass, glassHighlight, gradient, metal, metalBase, piston, readout, round } from '../thermoVisual';
+import { PistonRig3D,thermoBackground,gradient,round } from '../thermoVisual';
 import React, { useEffect, useRef, useState } from 'react';
 import { Activity, Flame } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
@@ -46,6 +46,7 @@ export const HeatEngineLab: React.FC = () => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const phaseRef = useRef<number>(0);
+  const sessions=useRef<Partial<Record<LabMode,{pMinKpa:number;pMaxKpa:number;vMinL:number;vMaxL:number;phase:number;isPaused:boolean}>>>({});
   const stateRef = useRef({ pMinKpa, pMaxKpa, vMinL, vMaxL, timeScale, isPaused, showVectors });
 
   useEffect(() => {
@@ -59,12 +60,14 @@ export const HeatEngineLab: React.FC = () => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const rig=new PistonRig3D(true);
     let width = container.clientWidth;
     let height = container.clientHeight;
     const resize = (): void => {
       const rect = container.getBoundingClientRect();
-      width = Math.max(280, Math.floor(rect.width));
-      height = Math.max(350, Math.floor(rect.height));
+      if(rect.width<1||rect.height<1)return;
+      width = Math.floor(rect.width);
+      height = Math.floor(rect.height);
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
@@ -90,10 +93,7 @@ export const HeatEngineLab: React.FC = () => {
       }
 
       const stacked = width < 550;
-      if(stacked) {
-        bench(ctx,width,300,236);
-        ctx.fillStyle='#e9eef2';ctx.fillRect(0,300,width,height-300);
-      } else bench(ctx,width,height,height-84);
+      thermoBackground(ctx,width,height);
 
       const t = phaseRef.current * 4;
       let curV = cur.vMinL;
@@ -123,57 +123,16 @@ export const HeatEngineLab: React.FC = () => {
       else if (!changing) stageLabel = 'На этом участке состояние постоянно';
       const isHeating = t < 2 && changing;
 
-      // Variable-volume thermodynamic cylinder on a hot/cold jacket (not a crankshaft).
       const leftPanelW=stacked?width:Math.max(205,Math.round(width*.40));
-      const cylW=stacked?Math.min(131,leftPanelW*.47):Math.min(158,leftPanelW*.48);
-      const cylX=Math.round(stacked?(leftPanelW-cylW)/2:leftPanelW*.46-cylW/2);
-      const cylBot=stacked?215:height-99;
-      const topY=stacked?70:76, maxH=cylBot-topY-6;
-      const gasH=(curV/3)*maxH, pisY=cylBot-gasH;
-      metalBase(ctx,cylX-12,cylBot+28,cylW+24,11);
-      glass(ctx,cylX,topY,cylW,cylBot-topY,4);
-
-      // Temperature of gas tracks p*V. Heating/cooling effect in the heat exchanger
-      // reflects Q direction rather than pretending instantaneous gas temperature reverses.
-      const tNorm=Math.max(0,Math.min(1,(curP*curV-100)/572));
-      const r=Math.round(116+103*tNorm),g=Math.round(176-58*tNorm),b=Math.round(201-103*tNorm);
-      ctx.save();ctx.beginPath();ctx.rect(cylX+3,pisY,cylW-6,gasH);ctx.clip();
-      ctx.fillStyle=gradient(ctx,0,pisY,0,cylBot,[[0,`rgba(${r},${g},${b},.14)`],[1,`rgba(${r},${g},${b},.31)`]]);
-      ctx.fillRect(cylX+3,pisY,cylW-6,gasH);
-      // Schematic particles: their count is constant, spacing follows cylinder volume.
-      ctx.fillStyle=`rgba(${r-23},${g-32},${b-26},.75)`;
-      for(let i=0;i<28;i++){
-        const q=((i*0.6180339+.07)%1),u=((i*.41421356+.21)%1);
-        const px=cylX+8+q*(cylW-16),py=pisY+5+u*Math.max(1,gasH-10);
-        ctx.beginPath();ctx.arc(px,py,2,0,Math.PI*2);ctx.fill();
-      } ctx.restore();
-      piston(ctx,cylX+3,pisY,cylW-6,stacked?35:45);
-      flange(ctx,cylX-4,topY-3,cylW+8,9);
-      round(ctx,cylX+cylW/2-10,topY-11,20,13,3,metal(ctx,cylX+cylW/2-10,20),'#6b8790');
-      flange(ctx,cylX-5,cylBot-5,cylW+10,10);
-      glassHighlight(ctx,cylX,topY+6,cylW,cylBot-topY-11);
-
-      // Controlled heater/cooler fins. The warm or cool glow is local to the block.
-      const blockY=cylBot+6, heatColor=changing?(isHeating?'#b85c2d':'#337da1'):'#728690';
-      round(ctx,cylX+5,blockY,cylW-10,18,3,gradient(ctx,0,blockY,0,blockY+18,[[0,'#a6b7be'],[.4,heatColor],[1,'#536b75']]),'#576e78');
-      for(let x=cylX+10;x<cylX+cylW-12;x+=8){
-        round(ctx,x,blockY+3,4,12,1,gradient(ctx,x,0,x+4,0,[[0,'rgba(255,255,255,.38)'],[1,'rgba(36,55,63,.19)']]));
-      }
-      if(changing){
-        const arrowX=cylX+cylW+16, y1=blockY+(isHeating?10:-14),y2=blockY+(isHeating?-16:10);
-        ctx.strokeStyle=heatColor;ctx.fillStyle=heatColor;ctx.lineWidth=2;
-        ctx.beginPath();ctx.moveTo(arrowX,y1);ctx.lineTo(arrowX,y2);ctx.stroke();
-        ctx.beginPath();ctx.moveTo(arrowX,y2);ctx.lineTo(arrowX-4,y2+(isHeating?6:-6));ctx.lineTo(arrowX+4,y2+(isHeating?6:-6));ctx.closePath();ctx.fill();
-        ctx.fillStyle=heatColor;ctx.font='700 10px system-ui,sans-serif';ctx.textAlign='left';ctx.fillText(isHeating?'Q +':'Q −',arrowX+5,blockY);
-      }
-      if (stacked) {
-        ctx.fillStyle='#243e49';ctx.font='700 10.5px ui-monospace,Consolas,monospace';ctx.textAlign='center';
-        ctx.fillText(`p = ${curP.toFixed(1)} кПа  V = ${curV.toFixed(2)} л`,cylX+cylW/2,cylBot+56);
-      } else {
-        const rw=Math.min(146,leftPanelW-24), rx=cylX+cylW/2-rw/2;
-        readout(ctx,rx,cylBot+44,rw,'ПАРАМЕТРЫ ГАЗА',`${curP.toFixed(1)} кПа  ·  ${curV.toFixed(2)} л`);
-      }
-
+      const rigHeight=stacked?270:height-27;
+      const particles=Array.from({length:28},(_,i)=>{
+        const angle=i*2.39996323,r=Math.sqrt(((i*.6180339+.07)%1))*.90;
+        const movement=phaseRef.current*Math.PI*2;
+        return {x:r*Math.cos(angle+movement),z:r*Math.sin(angle+movement),y:((i*.41421356+.21)%1)};
+      });
+      ctx.save();ctx.translate(0,28);
+      rig.render(ctx,leftPanelW,rigHeight,{volumeL:curV,maxVolumeL:3,pressureKpa:curP,temperatureK:curP*curV/(moles*8.314),particles,showLabels:cur.showVectors,heat:changing?(isHeating?'in':'out'):'none'});
+      ctx.restore();
       // Right: p-V Indicator Diagram
       const pvLeft = stacked ? 48 : Math.max(236, Math.round(width * 0.44));
       const pvRight = width - 28;
@@ -264,7 +223,7 @@ export const HeatEngineLab: React.FC = () => {
       ctx.fill();
 
       if (cur.showVectors) {
-        ctx.fillStyle = !changing ? '#475569' : isHeating ? '#DC2626' : '#0284C7';
+        ctx.fillStyle = !changing ? '#dbe7ec' : isHeating ? '#ffb17a' : '#8bdcff';
         ctx.font = '700 11.5px system-ui, sans-serif';
         ctx.textAlign = 'left';
         ctx.fillText(stageLabel, 16, 22);
@@ -278,7 +237,7 @@ export const HeatEngineLab: React.FC = () => {
       cancelAnimationFrame(animId);
       obs.disconnect();
     };
-  }, []);
+  }, [moles]);
 
   const handleApplyPreset = (presetId: string): void => {
     labAudio.playClick();
@@ -304,8 +263,9 @@ export const HeatEngineLab: React.FC = () => {
             onChangeMode={(m) => {
               labAudio.playClick();
               if (m === mode) return;
-              setMode(m);
-              if (m === 'labwork') handleApplyPreset('cycle');
+              sessions.current[mode]={pMinKpa,pMaxKpa,vMinL,vMaxL,phase:phaseRef.current,isPaused};
+              const next=sessions.current[m]??{pMinKpa:100,pMaxKpa:200,vMinL:1,vMaxL:2,phase:0,isPaused:false};
+              setMode(m);setPMinKpa(next.pMinKpa);setPMaxKpa(next.pMaxKpa);setVMinL(next.vMinL);setVMaxL(next.vMaxL);phaseRef.current=next.phase;setIsPaused(next.isPaused);
             }}
             presets={inLabWork ? [] : ENGINE_PRESETS}
             onApplyPreset={handleApplyPreset}

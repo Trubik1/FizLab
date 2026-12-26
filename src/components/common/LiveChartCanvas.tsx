@@ -202,7 +202,7 @@ export const LiveChartCanvas: React.FC<LiveChartProps> = (props) => {
 
   const hasTheory = props.mode === 'scatter-line' && lineEnabled(props);
   return (
-    <div ref={containerRef} className="min-w-0 w-full rounded-lg border border-slate-200 bg-white">
+    <div ref={containerRef} data-fizlab-chart className="min-w-0 w-full rounded-lg border border-slate-200 bg-white">
       <canvas ref={canvasRef} className="block w-full rounded-lg" role="img" aria-label={chartDescription(props)} />
       {props.mode === 'scatter-line' && (
         <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 px-2 py-1.5 text-[11px] text-slate-700">

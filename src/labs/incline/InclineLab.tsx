@@ -6,7 +6,7 @@ import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { computeIncline, stepIncline, type InclineState } from '../../physics/incline';
 import { labAudio } from '../../utils/sound';
-import { laboratoryBench, contactShadow, finishPlate, screwHead, engravedWeight, steelFinish, darkFinish } from '../mechanicsScene';
+import { laboratoryBench, contactShadow, finishPlate, screwHead, engravedWeight, steelFinish, darkFinish, physicalExtrusion, physicalCylinder, physicalWheel, spatialIncline } from '../mechanicsScene';
 import type { LabMode, LabPreset } from '../types';
 
 interface InclineRecord {
@@ -42,6 +42,8 @@ export const InclineLab: React.FC = () => {
   const [muStatic, setMuStatic] = useState<number>(0.35);
   const [muKinetic, setMuKinetic] = useState<number>(0.25);
   const [pullForceN, setPullForceN] = useState<number>(0);
+  const [spatial,setSpatial]=useState(true);
+  const [cameraTurn,setCameraTurn]=useState(0);
   const [showVectors, setShowVectors] = useState<boolean>(true);
   const [timeScale, setTimeScale] = useState<number>(1);
   const [isPaused, setIsPaused] = useState<boolean>(false);
@@ -61,6 +63,8 @@ export const InclineLab: React.FC = () => {
   const metrics = computeIncline(physicalParams, motion.velocityMs);
   const uniformUp = !motion.atEnd && motion.velocityMs > 0.03 && Math.abs(metrics.accelerationMs2) < 0.02 && Math.abs(pullForceN - metrics.uniformPullN) < 0.03;
 
+  const viewRef=useRef({spatial,cameraTurn});
+  useEffect(()=>{viewRef.current={spatial,cameraTurn};},[spatial,cameraTurn]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const motionRef = useRef<InclineState>(motion);
@@ -124,6 +128,7 @@ export const InclineLab: React.FC = () => {
         setMotion({ ...state });
       }
 
+      if(viewRef.current.spatial){spatialIncline(ctx,width,height,cur.physicalParams,liveMetrics,state.distanceM,state.velocityMs,state.atEnd,cur.showVectors,viewRef.current.cameraTurn);animId=requestAnimationFrame(render);return;}
       laboratoryBench(ctx,width,height);
 
       const rad = cur.physicalParams.angleDeg * Math.PI / 180;
@@ -139,8 +144,10 @@ export const InclineLab: React.FC = () => {
       // Adjustable laboratory ramp: a wooden contact surface on a metal support
       // and hinged base. The top edge is *exactly* the simulated slope.
       contactShadow(ctx,width/2,baseY+16,runPx*.62,12,.21);
-      finishPlate(ctx,baseLeft-15,baseY,runPx+30,12,steelFinish,3);
+      finishPlate(ctx,baseLeft-15,baseY,runPx+30,12,steelFinish,3,'#59717d',true,width<450?18:35);
       for(const x of [baseLeft+6,baseRight-6])finishPlate(ctx,x-12,baseY+11,24,5,darkFinish,2);
+      const rampDepth=width<450?23:46;
+      physicalExtrusion(ctx,[[baseLeft,baseY],[baseRight,baseY],[topX,topY]],rampDepth,'#c9b188','#8c7554');
       const wood=ctx.createLinearGradient(baseLeft,baseY,baseRight,topY);
       wood.addColorStop(0,'#C7AA7D');wood.addColorStop(.45,'#E6D4AE');wood.addColorStop(1,'#CCB58A');
       ctx.fillStyle=wood;ctx.strokeStyle='#917955';ctx.lineWidth=1.1;
@@ -169,7 +176,7 @@ export const InclineLab: React.FC = () => {
       // Support column and slotted hinge make the ramp read as an instrument.
       const supportX=baseRight-5;
       if(risePx>32){
-        finishPlate(ctx,supportX-7,topY+6,10,risePx-9,steelFinish,2,'#657C87',false);
+        physicalCylinder(ctx,[supportX-2,topY+6],[supportX-2,baseY-3],5,'#adc0c8');
         screwHead(ctx,supportX-2,baseY-7,3);
       }
       screwHead(ctx,baseLeft,baseY+5,4);
@@ -188,11 +195,11 @@ export const InclineLab: React.FC = () => {
         const pulley=ctx.createRadialGradient(pulleyX-2,pulleyY-2,.5,pulleyX,pulleyY,8);
         pulley.addColorStop(0,'#E6F1F4');pulley.addColorStop(.65,'#A9BCC4');pulley.addColorStop(1,'#4D6673');
         ctx.fillStyle=pulley;ctx.strokeStyle='#536E79';ctx.lineWidth=1;
-        ctx.beginPath();ctx.arc(pulleyX,pulleyY,7,0,Math.PI*2);ctx.fill();ctx.stroke();screwHead(ctx,pulleyX,pulleyY,2.6);
+        physicalWheel(ctx,pulleyX,pulleyY,7,5);
         ctx.lineCap='butt';
       }
       ctx.save();ctx.translate(bx,by);ctx.rotate(slopeAngle);
-      engravedWeight(ctx,-24,-34,48,34,`${cur.physicalParams.massKg.toFixed(1)} кг`,'cool');
+      engravedWeight(ctx,-24,-34,48,34,cur.showVectors?'':`${cur.physicalParams.massKg.toFixed(1)} кг`,'cool');
       if(cur.physicalParams.pullForceN>0){ctx.strokeStyle='#566E77';ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(26,-17,3,0,Math.PI*2);ctx.stroke();}
       ctx.restore();
       // Arc marks the exact angle at the hinge, not an independently fitted illustration.
@@ -256,6 +263,24 @@ export const InclineLab: React.FC = () => {
           ctx.beginPath();ctx.roundRect(placed.x,placed.y,w,h,4);ctx.fill();ctx.stroke();
           ctx.fillStyle=v.color;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(v.label,placed.x+w/2,placed.y+h/2+.5);
         }
+        // The forces originate at the centre of mass, so a plaque under
+        // their arrows is hard to read on narrow screens. Put the mass in a
+        // neutral callout outside the same reserved block/force-label boxes.
+        const massLabel=`m = ${cur.physicalParams.massKg.toFixed(1)} кг`;
+        const mw=Math.ceil(ctx.measureText(massLabel).width+11),mh=18;
+        const massPositions=[];
+        for(const d of [38,52,68]){
+          for(const [ox,oy] of [[-mw-d,-mh/2],[d,-mh/2],[-mw/2,-mh-d],[-mw/2,d],[-mw-d,-mh-d],[d,-mh-d]]){
+            massPositions.push({x:Math.max(3,Math.min(width-mw-3,cx+ox)),y:Math.max(46,Math.min(height-mh-3,cy+oy)),w:mw,h:mh});
+          }
+        }
+        const massBox=massPositions.find(b=>!occupied.some(o=>overlaps(o,b)))??massPositions[0];
+        const anchorX=Math.max(massBox.x,Math.min(massBox.x+mw,cx)),anchorY=Math.max(massBox.y,Math.min(massBox.y+mh,cy));
+        // Leader ends on the body perimeter rather than masking the vector origin.
+        const mAngle=Math.atan2(anchorY-cy,anchorX-cx);ctx.strokeStyle='#596f79';ctx.lineWidth=.8;
+        ctx.beginPath();ctx.moveTo(cx+Math.cos(mAngle)*17,cy+Math.sin(mAngle)*17);ctx.lineTo(anchorX,anchorY);ctx.stroke();
+        ctx.fillStyle='#f8fbfc';ctx.strokeStyle='#708792';ctx.lineWidth=.8;ctx.beginPath();ctx.roundRect(massBox.x,massBox.y,mw,mh,4);ctx.fill();ctx.stroke();
+        ctx.fillStyle='#344d59';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(massLabel,massBox.x+mw/2,massBox.y+mh/2);
         ctx.textBaseline='alphabetic';
       }
       ctx.fillStyle = '#334155';
@@ -329,6 +354,11 @@ export const InclineLab: React.FC = () => {
             }}
           />
 
+          <div role="group" aria-label="Ракурс экспериментальной установки" className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-slate-50 px-3 py-2">
+            <button type="button" aria-pressed={spatial} onClick={()=>setSpatial(true)} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>3D-стенд</button>
+            <button type="button" aria-pressed={!spatial} onClick={()=>setSpatial(false)} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${!spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>Шкала и схема</button>
+            {spatial&&<button type="button" aria-label="Повернуть 3D-стенд" onClick={()=>setCameraTurn(a=>a===0?-.63:0)} className="min-h-9 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700">Ракурс</button>}
+          </div>
           <div ref={containerRef} className="min-h-[360px] flex-1 lg:min-h-[410px]">
             <canvas role="img" aria-label="Брусок на наклонной плоскости с углом наклона, силами и направлением движения" ref={canvasRef} className="block h-full w-full" />
           </div>

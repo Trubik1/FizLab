@@ -224,6 +224,10 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
       const protR=Math.min(89,Math.max(56,stringPx*.55));
 
       // Clear acrylic protractor with etched calibrated tick marks and center hinge.
+      // A real thin acrylic plate behind the exact front measurement plane.
+      ctx.save();ctx.translate(4,-2.5);
+      ctx.fillStyle='rgba(139,181,196,.27)';ctx.strokeStyle='rgba(97,139,155,.53)';ctx.lineWidth=1;
+      ctx.beginPath();ctx.arc(pivotX,pivotY,protR,0,Math.PI);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();
       const acrylic=ctx.createLinearGradient(pivotX-protR,pivotY,pivotX+protR,pivotY+protR);
       acrylic.addColorStop(0,'rgba(210,230,238,.83)');acrylic.addColorStop(.42,'rgba(250,253,254,.86)');acrylic.addColorStop(1,'rgba(195,219,228,.82)');
       ctx.fillStyle=acrylic;ctx.strokeStyle='#829CA7';ctx.lineWidth=1.2;
@@ -262,7 +266,7 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
       ctx.stroke();
 
       // Pivot bearing and thread attachment.
-      finishPlate(ctx,pivotX-10,pivotY-10,20,17,darkFinish,4);
+      finishPlate(ctx,pivotX-10,pivotY-10,20,17,darkFinish,4,'#405560',true,6);
       screwHead(ctx,pivotX,pivotY,5);
 
       // Bob sphere
@@ -271,6 +275,9 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
       const grad = ctx.createRadialGradient(bobX - bobR * 0.3, bobY - bobR * 0.3, 2, bobX, bobY, bobR);
       grad.addColorStop(0,'#FFF1C8');grad.addColorStop(.25,'#E3D0A3');grad.addColorStop(.68,'#B19561');grad.addColorStop(1,'#725B35');
 
+      const ringX=bobX-Math.sin(state.angleRad)*(bobR+3),ringY=bobY-Math.cos(state.angleRad)*(bobR+3);
+      ctx.strokeStyle='#657681';ctx.lineWidth=2;ctx.beginPath();ctx.arc(ringX,ringY,3.8,0,Math.PI*2);ctx.stroke();
+      ctx.strokeStyle='rgba(245,248,247,.7)';ctx.lineWidth=.8;ctx.beginPath();ctx.arc(ringX,ringY,3.2,Math.PI,Math.PI*1.7);ctx.stroke();
       ctx.fillStyle = grad;
       ctx.strokeStyle = '#726746';
       ctx.lineWidth = 1.2;

@@ -99,7 +99,8 @@ function drawSpring(
   isBroken: boolean
 ): void {
   const coils = 11;
-  const radiusX = 16;
+  const radiusX = 15;
+  const radiusZ = 10;
   const lead = 12;
 
   if (isBroken) {
@@ -130,7 +131,8 @@ function drawSpring(
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(centerX, topY);
-  ctx.lineTo(centerX, topY + lead);
+  ctx.lineTo(centerX,topY+lead-4);
+  ctx.lineTo(centerX+radiusZ*.62,topY+lead-radiusZ*.38);
   ctx.stroke();
 
   for (const passFront of [false, true]) {
@@ -139,17 +141,18 @@ function drawSpring(
       const t1 = (i + 1) / samples;
       const a0 = t0 * coils * Math.PI * 2;
       const a1 = t1 * coils * Math.PI * 2;
-      const isFront = Math.cos((a0 + a1) * 0.5) >= 0;
+      const isFront = Math.cos((a0 + a1) * 0.5) <= 0;
       if (isFront !== passFront) continue;
 
-      const x0 = centerX + Math.sin(a0) * radiusX;
-      const y0 = topY + lead + t0 * bodyLen;
-      const x1 = centerX + Math.sin(a1) * radiusX;
-      const y1 = topY + lead + t1 * bodyLen;
+      const z0=Math.cos(a0)*radiusZ,z1=Math.cos(a1)*radiusZ;
+      const x0=centerX+Math.sin(a0)*radiusX+.62*z0;
+      const y0=topY+lead+t0*bodyLen-.38*z0;
+      const x1=centerX+Math.sin(a1)*radiusX+.62*z1;
+      const y1=topY+lead+t1*bodyLen-.38*z1;
 
-      ctx.globalAlpha = passFront ? 1 : 0.42;
+      ctx.globalAlpha = passFront ? 1 : 0.72;
       ctx.strokeStyle = strokeColor;
-      ctx.lineWidth = passFront ? 3.2 : 2.5;
+      ctx.lineWidth = passFront ? 3.3 : 2.2;
       ctx.beginPath();
       ctx.moveTo(x0, y0);
       ctx.lineTo(x1, y1);
@@ -171,8 +174,9 @@ function drawSpring(
   ctx.strokeStyle = strokeColor;
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.moveTo(centerX, topY + lead + bodyLen);
-  ctx.lineTo(centerX, bottomY);
+  ctx.moveTo(centerX+radiusZ*.62,topY+lead+bodyLen-radiusZ*.38);
+  ctx.lineTo(centerX,bottomY-8);
+  ctx.lineTo(centerX,bottomY);
   ctx.stroke();
   ctx.restore();
 }
@@ -347,7 +351,7 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
 
       // Heavy cast-metal foot, polished rod and a clamped crossbar.
       footedStand(ctx,standRodX,topClampY-2,baseY+2,centerX+5,Math.min(156,width*.45));
-      finishPlate(ctx,centerX-7,topClampY-10,14,24,darkFinish,3);
+      finishPlate(ctx,centerX-7,topClampY-10,14,24,darkFinish,3,'#425661',true,7);
       screwHead(ctx,centerX,topClampY-2,3);
       if (width >= 680) {
         digitalGauge(ctx,width-180,24,158,56,'УДЛИНЕНИЕ',`${(state.extensionM*100).toFixed(2)} см`);
@@ -360,7 +364,7 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
       const maxCm = Math.floor((rulerHeight - 22) / (pixelsPerMeter / 100));
 
       ctx.save();
-      finishPlate(ctx,rulerX-40,rulerTop,40,rulerHeight,['#E7D8B4','#F8F0D7','#DECC9E'],3,'#928868',false);
+      finishPlate(ctx,rulerX-40,rulerTop,40,rulerHeight,['#E7D8B4','#F8F0D7','#DECC9E'],3,'#928868',false,5);
       screwHead(ctx,rulerX-31,rulerTop+6,2.5);
       screwHead(ctx,rulerX-31,rulerTop+rulerHeight-6,2.5);
 

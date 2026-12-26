@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { type CollisionParams, stepCollision, COLLISION_CART_WIDTH_M, collisionRunId } from '../../physics/collisions';
 import { labAudio } from '../../utils/sound';
-import { laboratoryBench, contactShadow, finishPlate, digitalGauge, screwHead, steelFinish, darkFinish, containedText } from '../mechanicsScene';
+import { laboratoryBench, contactShadow, finishPlate, digitalGauge, steelFinish, darkFinish, containedText, physicalWheel, physicalCylinder, spatialCollision } from '../mechanicsScene';
 
 export interface CollisionTelemetry {
   x1M: number;
@@ -14,6 +14,8 @@ export interface CollisionTelemetry {
 
 interface CollisionsCanvasProps {
   params: CollisionParams;
+  spatial: boolean;
+  cameraTurn: number;
   showVectors: boolean;
   timeScale: number;
   isPaused: boolean;
@@ -59,6 +61,7 @@ function drawMomentumArrow(
 
 export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
   params,
+  spatial, cameraTurn,
   showVectors,
   timeScale,
   isPaused,
@@ -68,6 +71,8 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
+  const viewRef=useRef({spatial,cameraTurn});
+  useEffect(()=>{viewRef.current={spatial,cameraTurn};},[spatial,cameraTurn]);
   const paramsRef = useRef(params);
   const showVecRef = useRef(showVectors);
   const timeScaleRef = useRef(timeScale);
@@ -154,6 +159,7 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
         lastTel = now;
         onTelRef.current({ ...s, runId: runId.current });
       }
+      if(viewRef.current.spatial){spatialCollision(ctx,width,height,s,cur.m1Kg,cur.m2Kg,willCollide,showVecRef.current,viewRef.current.cameraTurn);animId=requestAnimationFrame(render);return;}
       laboratoryBench(ctx,width,height,Math.round(height*.73));
       const railY = Math.round(height * 0.65);
       const pxPerM = (width - 64) / Math.max(3.0, Math.abs(s.x2M - s.x1M) + 2.1);
@@ -167,10 +173,16 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
       const feetY=railY+trackH+24;
       contactShadow(ctx,width/2,feetY+11,width*.47,16,.22);
       for(const fx of [railL+railW*.13,railL+railW*.87]){
-        finishPlate(ctx,fx-19,feetY-7,38,12,darkFinish,3);
-        finishPlate(ctx,fx-6,railY+trackH-1,12,25,steelFinish,2,'#657B86',false);
+        finishPlate(ctx,fx-19,feetY-7,38,12,darkFinish,3,'#405762',true,17);
+        physicalCylinder(ctx,[fx,railY+trackH],[fx,feetY],6,'#a8bec8');
       }
-      finishPlate(ctx,railL,railY,railW,trackH,steelFinish,3);
+      const railDepth=width<450?17:35;
+      finishPlate(ctx,railL,railY,railW,trackH,steelFinish,3,'#526a76',true,railDepth);
+      // The second rail is separated in depth from the exact front metre scale.
+      ctx.strokeStyle='#516a77';ctx.lineWidth=2.5;ctx.beginPath();
+      ctx.moveTo(railL+railDepth*.62,railY-railDepth*.38);ctx.lineTo(railL+railW+railDepth*.62,railY-railDepth*.38);ctx.stroke();
+      ctx.strokeStyle='#DCE7EA';ctx.lineWidth=.8;ctx.beginPath();
+      ctx.moveTo(railL+railDepth*.62,railY-railDepth*.38-1.6);ctx.lineTo(railL+railW+railDepth*.62,railY-railDepth*.38-1.6);ctx.stroke();
       ctx.fillStyle='#3B505B';ctx.fillRect(railL+2,railY+3,railW-4,3);
       ctx.fillStyle='#F3F8FA';ctx.fillRect(railL+2,railY+8,railW-4,1);
       ctx.fillStyle='#607680';ctx.fillRect(railL+2,railY+trackH-5,railW-4,2);
@@ -189,8 +201,8 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
       // Photogates visually flank the track. They are part of the drawing, not
       // additional collision detectors or hidden physics constraints.
       for(const gx of [railL+12,railL+railW-12]){
-        finishPlate(ctx,gx-3,railY-61,6,61,steelFinish,2,'#637783',false);
-        finishPlate(ctx,gx-8,railY-69,16,13,darkFinish,3);
+        physicalCylinder(ctx,[gx,railY-61],[gx,railY],3,'#a1b6bf');
+        finishPlate(ctx,gx-8,railY-69,16,13,darkFinish,3,'#405560',true,8);
         ctx.fillStyle='#8CC7AA';ctx.beginPath();ctx.arc(gx,railY-63,2,0,Math.PI*2);ctx.fill();
         finishPlate(ctx,gx-10,railY+trackH-5,20,9,darkFinish,2);
       }
@@ -207,24 +219,24 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
         ctx.save();
         const cool=label==='Т1';
         const chassis=cool?['#D5E6EE','#799EA7','#4F798A']:['#DBE8DB','#85A695','#4D7668'];
-        finishPlate(ctx,left,top,w,h,chassis,Math.min(6,w*.13),stroke);
+        const bodyDepth=Math.min(railDepth-3,Math.max(7,w*.34));
+        // Far wheels sit on the back rail and are behind the loaded chassis.
+        for(const xWheel of [left+w*.20,left+w*.80])physicalWheel(ctx,xWheel+.62*bodyDepth,railY-wheelR-.38*bodyDepth,wheelR,Math.max(2,wheelR*.45));
+        finishPlate(ctx,left,top,w,h,chassis,Math.min(6,w*.13),stroke,true,bodyDepth);
         // Beveled load plate and brass slotted masses seated in the central recess.
         const plateW=w*.7;
-        finishPlate(ctx,cx-plateW/2,top+4,plateW,h*.32,['#EAF0F1','#9FB2B9','#718993'],2,'#58717E');
+        finishPlate(ctx,cx-plateW/2,top+4,plateW,h*.32,['#EAF0F1','#9FB2B9','#718993'],2,'#58717E',true,bodyDepth*.42);
         if(w>21) {
           const count=Math.max(1,Math.min(4,Math.ceil(massKg)));
           const loadW=plateW*.75;
           const layerH=Math.max(2.4,Math.min(5,(h*.28)/count));
-          for(let i=0;i<count;i++)finishPlate(ctx,cx-loadW/2,top+h*.08-i*layerH,loadW,layerH+2,['#E8D3A1','#C5A56A','#8B7449'],1,'#89764F',false);
+          for(let i=0;i<count;i++)finishPlate(ctx,cx-loadW/2,top+h*.08-i*layerH,loadW,layerH+2,['#E8D3A1','#C5A56A','#8B7449'],1,'#89764F',false,bodyDepth*.35);
         }
         const bumperW=Math.min(w*.1,7);
         for(const bx of [left,left+w-bumperW]) finishPlate(ctx,bx,top+h*.58,bumperW,h*.32,darkFinish,2,'#536A74');
         for(const wheelX of [left+w*.20,left+w*.80]){
           const wheelY=railY-wheelR;
-          const tire=ctx.createRadialGradient(wheelX-wheelR*.3,wheelY-wheelR*.3,1,wheelX,wheelY,wheelR);
-          tire.addColorStop(0,'#67777E');tire.addColorStop(.5,'#34464D');tire.addColorStop(1,'#162930');
-          ctx.fillStyle=tire;ctx.strokeStyle='#152A32';ctx.lineWidth=.8;ctx.beginPath();ctx.arc(wheelX,wheelY,wheelR,0,Math.PI*2);ctx.fill();ctx.stroke();
-          screwHead(ctx,wheelX,wheelY,wheelR*.36);
+          physicalWheel(ctx,wheelX,wheelY,wheelR,Math.max(2,wheelR*.55));
         }
         if(w>19){
           ctx.fillStyle='#F4F8F6';ctx.textAlign='center';ctx.font=`700 ${w>45?12:9}px system-ui,sans-serif`;

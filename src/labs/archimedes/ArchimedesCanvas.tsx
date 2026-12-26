@@ -15,6 +15,7 @@ import {
   VESSEL_MAX_ML,
 } from '../../physics/archimedes';
 import { labAudio } from '../../utils/sound';
+import { footedStand, physicalExtrusion, finishPlate } from '../mechanicsScene';
 
 export interface ArchimedesTelemetry {
   forces: ArchimedesForces;
@@ -233,30 +234,24 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
       const vesselH = vesselBottom - vesselTop;
       const glassTop = vesselTop + 20;
       const glassRadius = Math.min(11,vesselW*.055);
+      const rimDepth=Math.min(13,vesselW*.056);
 
       // Stand: weighted steel foot, upright rod and a horizontal clamp.
       if (curParams.isSuspended) {
         const rodX = Math.max(20,vesselLeft-(compact?26:68));
-        const footW = compact?47:86;
-        const rodGrad = ctx.createLinearGradient(rodX-5,0,rodX+6,0);
-        rodGrad.addColorStop(0,'#52616c');rodGrad.addColorStop(.38,'#f1f5f7');rodGrad.addColorStop(.7,'#acbac3');rodGrad.addColorStop(1,'#475762');
-        ctx.fillStyle='rgba(36,50,60,.16)';ctx.beginPath();ctx.ellipse(rodX, vesselBottom+10,footW*.7,8,0,0,Math.PI*2);ctx.fill();
-        const footGrad=ctx.createLinearGradient(0,vesselBottom-13,0,vesselBottom+8);
-        footGrad.addColorStop(0,'#647783');footGrad.addColorStop(1,'#263943');
-        ctx.fillStyle=footGrad;ctx.beginPath();ctx.roundRect(rodX-footW/2,vesselBottom-11,footW,17,5);ctx.fill();
-        ctx.fillStyle=rodGrad;ctx.beginPath();ctx.roundRect(rodX-4,12,9,vesselBottom-17,4);ctx.fill();
-        ctx.fillStyle='#526571';ctx.beginPath();ctx.roundRect(rodX-8,12,centerX-rodX+13,9,3);ctx.fill();
-        ctx.fillStyle='#dce6eb';ctx.fillRect(rodX,14,centerX-rodX,2);
-        ctx.fillStyle='#334856';ctx.beginPath();ctx.roundRect(rodX-11,8,23,20,4);ctx.fill();
-        ctx.fillStyle='#96aab5';ctx.beginPath();ctx.arc(rodX-5,18,3,0,Math.PI*2);ctx.fill();
+        const footW=compact?47:86;
+        footedStand(ctx,rodX,18,vesselBottom,centerX+4,footW);
       }
       // Beaker back and foot shadow.
       ctx.fillStyle='rgba(34,62,79,.16)';ctx.beginPath();ctx.ellipse(centerX,vesselBottom+5,vesselW*.57,8,0,0,Math.PI*2);ctx.fill();
+      // Cylindrical glass foot: its lower front edge remains the calibrated vessel bottom.
+      ctx.fillStyle='rgba(137,176,190,.27)';ctx.strokeStyle='rgba(70,118,136,.52)';ctx.lineWidth=1;
+      ctx.beginPath();ctx.ellipse(centerX,vesselBottom-rimDepth*.5,vesselW/2,rimDepth*.5,0,0,Math.PI*2);ctx.fill();ctx.stroke();
       const glass=ctx.createLinearGradient(vesselLeft,0,vesselRight,0);
       glass.addColorStop(0,'rgba(126,177,196,.26)');glass.addColorStop(.12,'rgba(255,255,255,.78)');
       glass.addColorStop(.3,'rgba(225,245,251,.23)');glass.addColorStop(.82,'rgba(237,248,250,.34)');glass.addColorStop(1,'rgba(100,153,177,.28)');
       ctx.fillStyle=glass;ctx.beginPath();ctx.roundRect(vesselLeft,glassTop,vesselW,vesselBottom-glassTop,[0,0,glassRadius,glassRadius]);ctx.fill();
-      ctx.strokeStyle='rgba(65,108,129,.48)';ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(centerX,glassTop,vesselW/2,7,0,0,Math.PI*2);ctx.stroke();
+      ctx.strokeStyle='rgba(65,108,129,.48)';ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(centerX,glassTop-rimDepth*.35,vesselW/2,rimDepth*.65,0,0,Math.PI*2);ctx.stroke();
 
       const normToY = (n: number): number => vesselTop + n * vesselH;
       const surfaceY = normToY(stepRes.surfaceYNorm);
@@ -270,7 +265,10 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
       const glint=ctx.createLinearGradient(vesselLeft,0,vesselRight,0);
       glint.addColorStop(0,'rgba(255,255,255,.26)');glint.addColorStop(.19,'rgba(255,255,255,.02)');glint.addColorStop(.8,'rgba(255,255,255,.02)');glint.addColorStop(1,'rgba(15,70,100,.15)');
       ctx.fillStyle=glint;ctx.fillRect(vesselLeft+2,surfaceY,vesselW-4,vesselBottom-surfaceY);
-      ctx.fillStyle=curLiquid.color;ctx.beginPath();ctx.ellipse(centerX,surfaceY,vesselW/2-3,4.5,0,0,Math.PI*2);ctx.fill();
+      const surfaceDepth=Math.max(4,rimDepth*.75);
+      ctx.fillStyle=curLiquid.color;ctx.beginPath();ctx.ellipse(centerX,surfaceY-surfaceDepth/2,vesselW/2-3,surfaceDepth/2,0,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle=curLiquid.surfaceColor;ctx.lineWidth=1;
+      ctx.stroke();
       ctx.strokeStyle=curLiquid.surfaceColor;ctx.lineWidth=1.7;ctx.beginPath();ctx.moveTo(vesselLeft+3,surfaceY);ctx.lineTo(vesselRight-3,surfaceY);ctx.stroke();
       ctx.restore();
 
@@ -298,6 +296,7 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
         ctx.stroke();
 
         // Handheld digital dynamometer, backlit instrument display.
+        finishPlate(ctx,centerX-dynaW/2,dynaY+5,dynaW,dynaH,['#536776','#354c59','#203540'],8,'#203641',true,8);
         const housing=ctx.createLinearGradient(0,dynaY,0,dynaY+dynaH);
         housing.addColorStop(0,'#536776');housing.addColorStop(.28,'#354c59');housing.addColorStop(1,'#203540');
         ctx.fillStyle=housing;ctx.strokeStyle='#203641';ctx.lineWidth=1;
@@ -313,6 +312,19 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
 
       // Bevel and material tone make the body look like a physical specimen.
       ctx.save();
+      // A prismatic sample has a measurable front cross-section and a visible side.
+      // The projection adds only illustrative depth, not displacement or mass.
+      const sampleDepth=Math.max(2,Math.min(16,bodyW*.23));
+      const samplePoly:[number,number][]=[[bodyX,bodyY],[bodyX+bodyW,bodyY],[bodyX+bodyW,bodyY+bodyH],[bodyX,bodyY+bodyH]];
+      physicalExtrusion(ctx,samplePoly,sampleDepth,curMaterial.fillColor,curMaterial.strokeColor);
+      if(surfaceY<bodyY+bodyH){
+        ctx.save();ctx.beginPath();ctx.rect(bodyX-2,Math.max(bodyY-sampleDepth,surfaceY-sampleDepth*.38),bodyW+sampleDepth+4,bodyH+sampleDepth);ctx.clip();
+        // Slight blue attenuation through the liquid on the exposed side face.
+        ctx.globalAlpha=.72;
+        physicalExtrusion(ctx,samplePoly,sampleDepth,curMaterial.fillColor,curMaterial.strokeColor);
+        ctx.fillStyle=curLiquid.color;
+        ctx.beginPath();ctx.moveTo(bodyX+bodyW,bodyY);ctx.lineTo(bodyX+bodyW+sampleDepth*.62,bodyY-sampleDepth*.38);ctx.lineTo(bodyX+bodyW+sampleDepth*.62,bodyY+bodyH-sampleDepth*.38);ctx.lineTo(bodyX+bodyW,bodyY+bodyH);ctx.closePath();ctx.fill();ctx.restore();
+      }
       const sample=ctx.createLinearGradient(bodyX,bodyY,bodyX+bodyW,bodyY+bodyH*.16);
       sample.addColorStop(0,curMaterial.strokeColor);sample.addColorStop(.18,curMaterial.fillColor);
       sample.addColorStop(.55,curMaterial.fillColor);sample.addColorStop(1,curMaterial.strokeColor);
@@ -346,9 +358,9 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
       ctx.quadraticCurveTo(vesselRight,vesselBottom,vesselRight,vesselBottom-glassRadius);
       ctx.lineTo(vesselRight,glassTop);ctx.stroke();
       ctx.strokeStyle='rgba(255,255,255,.88)';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(vesselLeft+5,glassTop+10);ctx.lineTo(vesselLeft+5,vesselBottom-13);ctx.stroke();
-      ctx.strokeStyle='rgba(68,117,140,.58)';ctx.lineWidth=1.5;ctx.beginPath();ctx.ellipse(centerX,glassTop,vesselW/2,7,0,0,Math.PI*2);ctx.stroke();
+      ctx.strokeStyle='rgba(68,117,140,.58)';ctx.lineWidth=1.5;ctx.beginPath();ctx.ellipse(centerX,glassTop-rimDepth*.35,vesselW/2,rimDepth*.65,0,0,Math.PI*2);ctx.stroke();
       // Pouring lip and glass reflection without changing measurement geometry.
-      ctx.strokeStyle='rgba(255,255,255,.85)';ctx.beginPath();ctx.ellipse(centerX,glassTop,vesselW/2-3,4,0,0,Math.PI*2);ctx.stroke();
+      ctx.strokeStyle='rgba(255,255,255,.85)';ctx.beginPath();ctx.ellipse(centerX,glassTop-rimDepth*.35,vesselW/2-3,Math.max(3,rimDepth*.65-2),0,0,Math.PI*2);ctx.stroke();
 
       ctx.font = '600 10px ui-monospace, Consolas, monospace';
       ctx.fillStyle = '#334155';

@@ -1,4 +1,4 @@
-import { bench, cable, flange, glass, glassHighlight, gradient, metal, metalBase, readout, round, screw } from '../thermoVisual';
+import { HumidityRig3D,thermoBackground } from '../thermoVisual';
 import React, { useEffect, useRef, useState } from 'react';
 import { Droplets } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
@@ -48,6 +48,7 @@ export const HumidityLab: React.FC = () => {
   const [showLabels, setShowLabels] = useState<boolean>(true);
   const [dryProbe, setDryProbe] = useState<number | null>(null);
   const [observedDew, setObservedDew] = useState<number | null>(null);
+  const sessions=useRef<Partial<Record<LabMode,{initialTempC:number;initialRhPct:number;plateTempC:number;dryProbe:number|null;observedDew:number|null}>>>({});
   const inLabWork = mode === 'labwork';
 
   const res = computeHumidity({ initialTempC, initialRhPct, plateTempC });
@@ -82,12 +83,14 @@ export const HumidityLab: React.FC = () => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const rig=new HumidityRig3D();
     let width = container.clientWidth;
     let height = container.clientHeight;
     const resize = (): void => {
       const rect = container.getBoundingClientRect();
-      width = Math.max(280, Math.floor(rect.width));
-      height = Math.max(350, Math.floor(rect.height));
+      if(rect.width<1||rect.height<1)return;
+      width = Math.floor(rect.width);
+      height = Math.floor(rect.height);
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
@@ -114,76 +117,9 @@ export const HumidityLab: React.FC = () => {
         if (d.y < 0.04 || d.y > 0.88) { d.y = Math.max(0.04, Math.min(0.88, d.y)); d.vy *= -1; }
       }
 
-      const compact = width<500;
-      bench(ctx,width,height,height-84);
-      const assemblyW=compact?Math.min(260,width-18):Math.min(478,width-36);
-      const left=(width-assemblyW)/2;
-      const boxW=Math.round(assemblyW*.58), boxH=Math.min(248,height-128);
-      const boxX=left+10, boxY=Math.max(18,(height-boxH-62)/2);
-      const boxBottom=boxY+boxH;
-
-      // Chamber on an anodised base, sealed glass and machined corner fittings.
-      metalBase(ctx,boxX-8,boxBottom+39,boxW+16,15);
-      round(ctx,boxX-3,boxBottom-2,boxW+6,45,5,gradient(ctx,0,boxBottom,0,boxBottom+43,[[0,'#7d909a'],[.3,'#4e6875'],[1,'#344d59']]),'#304650');
-      glass(ctx,boxX,boxY,boxW,boxH,6);
-      ctx.save();ctx.beginPath();ctx.rect(boxX+6,boxY+6,boxW-12,boxH-12);ctx.clip();
-      ctx.fillStyle=gradient(ctx,0,boxY,0,boxBottom,[[0,'rgba(173,207,223,.04)'],[1,`rgba(137,194,215,${.04+cur.res.effectiveRhAtPlatePct/100*.14})`]]);
-      ctx.fillRect(boxX,boxY,boxW,boxH);
-
-      const visibleCount=Math.max(2,Math.round(cur.res.absoluteHumidityGm3/52*dotsRef.current.length));
-      for(let i=0;i<visibleCount;i++) {
-        const d=dotsRef.current[i],x=boxX+12+d.x*(boxW-24),y=boxY+18+d.y*(boxH-80);
-        ctx.fillStyle=gradient(ctx,x-2,y-2,x+2,y+2,[[0,'rgba(244,254,255,.8)'],[.35,'rgba(80,149,173,.72)'],[1,'rgba(43,112,145,.67)']]);
-        ctx.beginPath();ctx.arc(x,y,2.6,0,Math.PI*2);ctx.fill();
-      }
-
-      // Cold polished mirror on a Peltier module (shown in cross-section).
-      const plateY=boxBottom-49, plateLeft=boxX+13, plateW=boxW-26;
-      round(ctx,plateLeft,plateY+11,plateW,14,1,gradient(ctx,plateLeft,0,plateLeft+plateW,0,[[0,'#707c84'],[.28,'#c2cdd0'],[.8,'#879da6'],[1,'#4a616d']]),'#6c8791');
-      for(let i=1;i<Math.floor(plateW/9);i++){ctx.fillStyle=i%2?'#b1c5cb':'#4b7587';ctx.fillRect(plateLeft+i*9,plateY+14,5,10);}
-      round(ctx,plateLeft,plateY,plateW,11,2,gradient(ctx,0,plateY,0,plateY+11,[[0,'#f2f9f9'],[.3,'#a7bac1'],[.52,'#d9e7e9'],[1,'#657f8a']]),'#8198a2');
-      ctx.fillStyle='rgba(255,255,255,.84)';ctx.fillRect(plateLeft+3,plateY+2,plateW-6,1);
-      // Frost is not implied: transparent bead highlights indicate liquid condensation only.
-      if(cur.res.hasCondensation) {
-        const dropCount=Math.min(24,Math.max(5,Math.round((cur.res.dewPointC-cur.plateTempC)*3)));
-        for(let i=0;i<dropCount;i++){
-          const dx=plateLeft+7+((i*43+3)%(plateW-14)),r=3.6+(i%4)*.61, dy=plateY-r*.70;
-          const bead=ctx.createRadialGradient(dx-r*.28,dy-r*.36,.35,dx,dy,r+1);
-          bead.addColorStop(0,'rgba(255,255,255,.99)');bead.addColorStop(.45,'rgba(174,226,239,.92)');bead.addColorStop(1,'rgba(67,135,163,.87)');
-          ctx.fillStyle=bead;ctx.strokeStyle='#638fa3';ctx.lineWidth=.55;
-          ctx.beginPath();ctx.ellipse(dx,dy,r,r*.79,0,0,Math.PI*2);ctx.fill();ctx.stroke();
-        }
-      }
-      ctx.restore();
-
-      // Front glass reflection and welded seals (not filled with liquid).
-      glassHighlight(ctx,boxX,boxY,boxW,boxH);
-      flange(ctx,boxX-3,boxY-3,boxW+6,10);
-      flange(ctx,boxX-3,boxBottom-7,boxW+6,12);
-      for(const x of [boxX+10,boxX+boxW-10]){
-        screw(ctx,x,boxY+14,3); screw(ctx,x,boxBottom-16,3);
-      }
-      const baseCenter=boxX+boxW/2;
-      round(ctx,baseCenter-37,boxBottom+11,74,22,3,'#182e37','#66828c');
-      round(ctx,baseCenter-31,boxBottom+14,62,16,2,'#c7dce0');
-      ctx.fillStyle='#254451';ctx.font='700 10.5px ui-monospace,Consolas,monospace';ctx.textAlign='center';ctx.fillText(`${cur.plateTempC.toFixed(1)} °C`,baseCenter,boxBottom+26);
-      if(!compact && cur.showLabels){
-        ctx.fillStyle='#3a5866';ctx.font='600 10px system-ui,sans-serif';ctx.fillText('ТЕМПЕРАТУРА ЗЕРКАЛА',baseCenter,boxBottom+71);
-      }
-
-      // Right side: room-temperature probe and local hygrometer, wired into chamber.
-      const gaugeW=compact?78:116,gaugeX=left+assemblyW-gaugeW+3,gaugeY=boxY+32;
-      if(cur.showLabels&&gaugeX+gaugeW<=width-4){
-        const sx=boxX+boxW-1;
-        // Probe leads enter near the cold mirror and in the room-air zone respectively.
-        const rhY=boxBottom-59,airY=boxY+38;
-        cable(ctx,sx,rhY,gaugeX,gaugeY+31);
-        cable(ctx,sx,airY,gaugeX,gaugeY+97,'#bd8063');
-        round(ctx,sx-3,rhY-4,8,8,2,metal(ctx,sx-3,8),'#708793',.8);
-        round(ctx,sx-3,airY-4,8,8,2,metal(ctx,sx-3,8),'#708793',.8);
-        readout(ctx,gaugeX,gaugeY,gaugeW,'RH У ЗЕРКАЛА',`${cur.res.effectiveRhAtPlatePct.toFixed(0)}%`);
-        readout(ctx,gaugeX,gaugeY+66,gaugeW,'T ВОЗДУХА',`${cur.initialTempC} °C`,'#d2ae80');
-      }
+      thermoBackground(ctx,width,height);
+      const n=Math.max(2,Math.round(cur.res.absoluteHumidityGm3/52*dotsRef.current.length));
+      rig.render(ctx,width,height,{temperature:cur.initialTempC,plateTemperature:cur.plateTempC,relativeHumidity:cur.res.effectiveRhAtPlatePct,condensation:cur.res.hasCondensation,dewExcess:cur.res.dewPointC-cur.plateTempC,particles:dotsRef.current.slice(0,n).map((dot,i)=>({x:dot.x*2-1,y:dot.y,z:Math.sin(i*2.39996323)*.86})),showLabels:cur.showLabels});
       animId = requestAnimationFrame(render);
     };
 
@@ -218,8 +154,10 @@ export const HumidityLab: React.FC = () => {
             onChangeMode={(m) => {
               labAudio.playClick();
               if (m === mode) return;
-              setMode(m);
-              if (m === 'labwork') startLabWork();
+              sessions.current[mode]={initialTempC,initialRhPct,plateTempC,dryProbe,observedDew};
+              const next=sessions.current[m];setMode(m);
+              if(next){setInitialTempC(next.initialTempC);setInitialRhPct(next.initialRhPct);setPlateTempC(next.plateTempC);setDryProbe(next.dryProbe);setObservedDew(next.observedDew);}
+              else if(m==='labwork')startLabWork();
             }}
             presets={inLabWork ? [] : HUMIDITY_PRESETS}
             onApplyPreset={handleApplyPreset}
@@ -234,6 +172,7 @@ export const HumidityLab: React.FC = () => {
             </p>
             {!inLabWork && res.dewPointC < 0 && <p className="mt-1 text-slate-700">Расчётная точка росы ниже 0°C, вне диапазона охладителя. Иней эта модель не описывает.</p>}
           </div>
+          <p className="border-b border-slate-100 px-4 py-2 text-[11px] text-slate-600">Зеркало охлаждается элементом Пельтье. RH на приборе — влажность воздуха у зеркала.</p>
           <div ref={containerRef} className="min-h-[370px] flex-1 lg:min-h-[430px]">
             <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label="Камера влажности с охлаждаемым зеркалом и датчиками" />
           </div>

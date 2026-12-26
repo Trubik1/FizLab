@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Activity, Flame, Plus, Trash2, X } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
@@ -42,6 +42,7 @@ export const GasLawsLab: React.FC = () => {
   const [timeScale, setTimeScale] = useState<number>(1);
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [records, setRecords] = useState<GasRecord[]>([]);
+  const sessions=useRef<Partial<Record<LabMode,{process:GasProcess;moles:number;volumeL:number;temperatureK:number;fixedPressureKpa:number;records:GasRecord[]}>>>({});
 
   const inLabWork = mode === 'labwork';
   const metrics = computeGasState({
@@ -113,14 +114,9 @@ export const GasLawsLab: React.FC = () => {
             onChangeMode={(m) => {
               labAudio.playClick();
               if (m === mode) return;
-              setMode(m);
-              setRecords([]);
-              if (m === 'labwork') {
-                setVolumeL(1);
-                setProcess('isothermal');
-                setMoles(0.04);
-                setTemperatureK(300);
-              }
+              sessions.current[mode]={process,moles,volumeL,temperatureK,fixedPressureKpa,records};
+              const next=sessions.current[m]??{process:'isothermal' as const,moles:.04,volumeL:1,temperatureK:300,fixedPressureKpa:100,records:[]};
+              setMode(m);setProcess(next.process);setMoles(next.moles);setVolumeL(next.volumeL);setTemperatureK(next.temperatureK);setFixedPressureKpa(next.fixedPressureKpa);setRecords(next.records);
             }}
             presets={inLabWork ? [] : GAS_PRESETS}
             onApplyPreset={handleApplyPreset}

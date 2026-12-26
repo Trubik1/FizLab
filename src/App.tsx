@@ -2,6 +2,7 @@ import { Activity, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, FlaskConical, Volume2, VolumeX } from 'lucide-react';
 import { HomeCatalog } from './components/HomeCatalog';
 import { WorkDraftProvider } from './components/common/LabWorkPanel';
+import { MobileWorkspaceNav } from './components/common/MobileWorkspaceNav';
 import { LAB_REGISTRY } from './labs/registry';
 import { labAudio } from './utils/sound';
 
@@ -90,7 +91,7 @@ export function App() {
   };
 
   return (
-    <div className="min-h-svh w-full overflow-x-hidden bg-[#F1F5F9] text-slate-950">
+    <div className="min-h-svh w-full overflow-x-clip bg-[#F1F5F9] text-slate-950">
       <header className="sticky top-0 z-40 border-b border-slate-300/80 bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2 sm:px-6 sm:py-3">
           <button type="button" aria-label="ФизЛаб — к каталогу опытов" onClick={openCatalog} className="flex min-h-11 min-w-0 items-center gap-2 text-left transition hover:opacity-85 sm:gap-3">
@@ -131,6 +132,7 @@ export function App() {
           );
         })}
       </main>
+      {activeLabId && <MobileWorkspaceNav key={activeLabId} labId={activeLabId}/>}
     </div>
   );
 }

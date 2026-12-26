@@ -6,6 +6,8 @@ import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { computeCapacitor } from '../../physics/capacitor';
 import { labAudio } from '../../utils/sound';
+import { drawCapacitor3D } from '../electrical/scene3d';
+import { ViewSwitch } from '../electrical/ViewSwitch';
 import { bench, casing, digitalMeter, fastener, groundedShadow, knife, path, poly, roundBox, shade, terminal, text, wire } from '../electrical/bench';
 import type { LabMode, LabPreset } from '../types';
 
@@ -36,6 +38,7 @@ const CAP_PRESETS: LabPreset[] = [
 
 export const CapacitorLab: React.FC = () => {
   const [mode, setMode] = useState<LabMode>('free');
+  const [spatial,setSpatial]=useState(true);
   const [freeArea, setAreaCm2] = useState<number>(200);
   const [freeGap, setGapMm] = useState<number>(1.0);
   const [freeEpsilon, setEpsilonR] = useState<number>(1.0);
@@ -67,6 +70,7 @@ export const CapacitorLab: React.FC = () => {
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hits=useRef<{x:number,y:number,radius:number}[]>([]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -86,6 +90,10 @@ export const CapacitorLab: React.FC = () => {
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+      if(spatial){
+        hits.current=drawCapacitor3D(ctx,width,height,{area:areaCm2,gap:gapMm,epsilon:epsilonR,connected:isConnected,sourceV:sourceVoltageV,showField,metrics});
+        return;
+      }
       bench(ctx,width,height,height*.68);
       const stageW=Math.min(width-12,700), margin=(width-stageW)/2;
       const stageTop=32,stageBottom=height-25;
@@ -105,6 +113,7 @@ export const CapacitorLab: React.FC = () => {
       const batX=margin+21+18*wide,voltX=margin+stageW-30-17*wide;
       const bladeEnd=pl-6,bladeStart=Math.max(batX+8,bladeEnd-25-7*wide);
       const sourceW=35+18*wide,sourceH=62,sourceY=cy-sourceH/2;
+      hits.current=[topLead,botLead].map(y=>({x:(bladeStart+bladeEnd)/2,y,radius:20}));
 
       // Both source leads have genuine series contacts; when open neither
       // touches an obkladka. The ideal voltmeter always remains across them.
@@ -181,7 +190,7 @@ export const CapacitorLab: React.FC = () => {
     const obs = new ResizeObserver(draw);
     obs.observe(container);
     return () => obs.disconnect();
-  }, [areaCm2, gapMm, epsilonR, isConnected, sourceVoltageV, showField, metrics]);
+  }, [areaCm2, gapMm, epsilonR, isConnected, sourceVoltageV, showField, metrics, spatial]);
 
   const handleToggleConnection = (): void => {
     labAudio.playClick();
@@ -236,8 +245,12 @@ export const CapacitorLab: React.FC = () => {
             onReset={() => {clearSeries(); if (mode==='labwork') setLabGap(1); else handleApplyPreset('air');setShowField(true);}}
           />
 
+          <ViewSwitch spatial={spatial} onChange={setSpatial} hint="Вертикальные обкладки в 3D; зазор показан увеличенным."/>
           <div ref={containerRef} className="h-[350px] lg:h-[420px]">
-            <canvas ref={canvasRef} aria-label="Две обкладки конденсатора, поле и вольтметр" className="block h-full w-full" />
+            <canvas ref={canvasRef} aria-label={spatial?'Пространственный стенд с металлическими обкладками, диэлектриком, источником и вольтметром':'Две обкладки конденсатора, поле и вольтметр'} onPointerDown={e=>{
+              if(mode==='labwork')return;const rect=e.currentTarget.getBoundingClientRect();
+              if(hits.current.some(hit=>Math.hypot(e.clientX-rect.left-hit.x,e.clientY-rect.top-hit.y)<hit.radius))handleToggleConnection();
+            }} className="block h-full w-full cursor-pointer touch-pan-y" />
           </div>
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
