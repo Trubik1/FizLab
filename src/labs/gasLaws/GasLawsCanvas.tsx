@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { bench, cable, flange, glass, glassHighlight, gradient, metal, metalBase, piston, readout, round } from '../thermoVisual';
 import { type GasMetrics } from '../../physics/gasLaws';
 
 interface GasLawsCanvasProps {
@@ -114,136 +115,68 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
         }
       }
 
-      // 1. Background + Grid
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, width, height);
-      const gridStep = 24;
-      ctx.lineWidth = 1;
-      for (let x = 0; x < width; x += gridStep) {
-        ctx.strokeStyle = x % (gridStep * 4) === 0 ? 'rgba(148,163,184,0.22)' : 'rgba(148,163,184,0.1)';
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
-      }
-      for (let y = 0; y < height; y += gridStep) {
-        ctx.strokeStyle = y % (gridStep * 4) === 0 ? 'rgba(148,163,184,0.22)' : 'rgba(148,163,184,0.1)';
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
-        ctx.stroke();
-      }
-
-      // 2. Cylinder Geometry
-      const cylW = Math.min(220, Math.round(width * 0.44));
-      const cylLeft = Math.round(width * 0.44 - cylW / 2);
+      bench(ctx, width, height, height - 72);
+      const compact = width < 500;
+      const assemblyW = compact ? Math.min(254, width-22) : Math.min(430, width-44);
+      const left = (width-assemblyW)/2;
+      const cylW = Math.round(assemblyW * .51);
+      const cylLeft = left + (compact ? 21 : 32);
       const cylRight = cylLeft + cylW;
-      const cylBottom = height - 42;
-      const maxCylH = height - 104;
-
+      const cylBottom = height-47;
+      const tubeTop = 62;
+      const maxCylH = cylBottom - tubeTop - 5;
       const volFrac = Math.min(1, Math.max(0.01, cur.volumeL / displayRef.current.volumeScaleL));
-      const gasH = Math.round(volFrac * maxCylH);
-      const pistonY = cylBottom - gasH;
+      const gasH = Math.max(2, Math.round(volFrac * maxCylH));
+      const pistonY = cylBottom-gasH;
+      const tNorm = Math.min(1, Math.max(0, (cur.temperatureK - 250)/350));
+      const rCol = Math.round(18 + tNorm*205), gCol = Math.round(139-tNorm*76), bCol = Math.round(194-tNorm*160);
+      const chamberHeight = cylBottom-tubeTop;
 
-      // Thermal tint (blue at 250K -> red-orange at 600K)
-      const tNorm = Math.min(1, Math.max(0, (cur.temperatureK - 250) / 350));
-      const rCol = Math.round(14 + tNorm * 220);
-      const gCol = Math.round(165 - tNorm * 80);
-      const bCol = Math.round(233 - tNorm * 190);
-
-      // Gas chamber fill
-      ctx.save();
-      ctx.fillStyle = `rgba(${rCol}, ${gCol}, ${bCol}, 0.12)`;
-      ctx.fillRect(cylLeft + 3, pistonY, cylW - 6, gasH);
-
-      // Molecules
-      ctx.fillStyle = `rgb(${rCol}, ${gCol}, ${bCol})`;
-      const activeMolecules = moleculesRef.current.slice(0, Math.round(cur.moles / 0.08 * moleculesRef.current.length));
-      for (const m of activeMolecules) {
-        const mx = cylLeft + 8 + m.x * (cylW - 16);
-        const marginY = Math.min(8, gasH * 0.2);
-        const my = pistonY + marginY + m.y * (gasH - 2 * marginY);
-        ctx.beginPath();
-        ctx.arc(mx, my, Math.min(3, gasH * 0.12), 0, Math.PI * 2);
-        ctx.fill();
+      // Base and threaded glass-cylinder flange, with graduated volume scale.
+      metalBase(ctx,cylLeft-13,cylBottom+4,cylW+26,13);
+      glass(ctx,cylLeft,tubeTop,cylW,chamberHeight,4);
+      ctx.save();ctx.beginPath();ctx.rect(cylLeft+3,pistonY,cylW-6,gasH);ctx.clip();
+      ctx.fillStyle=gradient(ctx,0,pistonY,0,cylBottom,[[0,`rgba(${rCol},${gCol},${bCol},.09)`],[1,`rgba(${rCol},${gCol},${bCol},.22)`]]);
+      ctx.fillRect(cylLeft+3,pistonY,cylW-6,gasH);
+      const activeMolecules = moleculesRef.current.slice(0,Math.round(cur.moles/.08 * moleculesRef.current.length));
+      for(const m of activeMolecules) {
+        const marginY=Math.min(8,gasH*.2), mx=cylLeft+8+m.x*(cylW-16), my=pistonY+marginY+m.y*(gasH-marginY*2);
+        const radius=Math.min(2.9,gasH*.12);
+        ctx.fillStyle=gradient(ctx,mx-radius,my-radius,mx+radius,my+radius,[[0,'#e9f7fb'],[.28,`rgb(${rCol}, ${gCol}, ${bCol})`],[1,`rgba(${rCol},${gCol},${bCol},.82)`]]);
+        ctx.beginPath();ctx.arc(mx,my,radius,0,Math.PI*2);ctx.fill();
       }
       ctx.restore();
 
-      // Piston head + rod
-      ctx.save();
-      ctx.fillStyle = '#475569';
-      ctx.fillRect(cylLeft + 3, pistonY - 14, cylW - 6, 14);
-      ctx.fillStyle = '#94A3B8';
-      ctx.fillRect(cylLeft + cylW / 2 - 6, 26, 12, pistonY - 40);
-      ctx.restore();
+      piston(ctx,cylLeft+3,pistonY,cylW-6,26);
+      flange(ctx,cylLeft-4,tubeTop-4,cylW+8,9);
+      round(ctx,cylLeft+cylW/2-10,tubeTop-12,20,14,3,metal(ctx,cylLeft+cylW/2-10,20),'#78909b');
+      flange(ctx,cylLeft-5,cylBottom-4,cylW+10,10);
+      glassHighlight(ctx,cylLeft,tubeTop+5,cylW,chamberHeight-10);
 
-      // Cylinder walls
-      ctx.save();
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(cylLeft, cylBottom - maxCylH - 14);
-      ctx.lineTo(cylLeft, cylBottom);
-      ctx.lineTo(cylRight, cylBottom);
-      ctx.lineTo(cylRight, cylBottom - maxCylH - 14);
-      ctx.stroke();
-      ctx.restore();
-
-      // 3. Manometer & Thermometer on the right
-      const gaugeX = cylRight + Math.min(82, Math.round((width - cylRight) * 0.52));
-      if (displayRef.current.showVectors && gaugeX + 38 < width) {
-        // Manometer
-        const manoY = 95;
-        ctx.save();
-        ctx.fillStyle = '#F8FAFC';
-        ctx.strokeStyle = '#0284C7';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.arc(gaugeX, manoY, 34, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = '#64748B';
-        ctx.font = '700 9.5px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('МАНОМЕТР', gaugeX, manoY - 12);
-        ctx.fillStyle = '#0369A1';
-        ctx.font = '700 12px ui-monospace, Consolas, monospace';
-        ctx.fillText(`${cur.pressureKpa.toFixed(1)}`, gaugeX, manoY + 4);
-        ctx.font = '600 9.5px system-ui, sans-serif';
-        ctx.fillText('кПа', gaugeX, manoY + 18);
-
-        // Thermometer
-        const thermY = 195;
-        ctx.fillStyle = '#F8FAFC';
-        ctx.strokeStyle = '#DC2626';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.roundRect(gaugeX - 34, thermY - 24, 68, 48, 8);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#64748B';
-        ctx.font = '700 9.5px system-ui, sans-serif';
-        ctx.fillText('ТЕРМОМЕТР', gaugeX, thermY - 10);
-        ctx.fillStyle = '#DC2626';
-        ctx.font = '700 12px ui-monospace, Consolas, monospace';
-        ctx.fillText(`${cur.temperatureK.toFixed(0)} K`, gaugeX, thermY + 8);
-        ctx.restore();
+      // A real volume scale on the cylinder wall: numbers refer to the same geometry as V.
+      if(displayRef.current.showVectors) {
+        ctx.font='600 9px ui-monospace, Consolas, monospace';ctx.textAlign='right';ctx.fillStyle='#304957';ctx.strokeStyle='#607983';ctx.lineWidth=1;
+        for(let i=0;i<=10;i++) {
+          const yy=cylBottom-i/10*maxCylH;
+          ctx.beginPath();ctx.moveTo(cylLeft+2,yy);ctx.lineTo(cylLeft+(i%2===0?13:8),yy);ctx.stroke();
+          if(i%2===0) ctx.fillText((i/10*displayRef.current.volumeScaleL).toFixed(displayRef.current.volumeScaleL<1?2:1),cylLeft-6,yy+3);
+        }
+        ctx.fillStyle='#456273';ctx.fillText('л',cylLeft-6,tubeTop-10);
       }
-
-      // Volume label and scale
-      ctx.save();
-      ctx.fillStyle = '#0F172A';
-      ctx.font = '700 11.5px ui-monospace, Consolas, monospace';
-      ctx.textAlign = 'center';
-      if (displayRef.current.showVectors) {
-        ctx.fillText(`V = ${cur.volumeL.toFixed(2)} л`, cylLeft + cylW / 2, cylBottom + 20);
-        ctx.fillStyle = '#475569';
-        ctx.font = '600 10px system-ui, sans-serif';
-        ctx.fillText(`Шкала: 0–${displayRef.current.volumeScaleL.toFixed(2)} л`, cylLeft + cylW / 2, 15);
+      // Pressure tap at base, plus separate electronic temperature probe.
+      const gaugeW=compact?78:105, gaugeX=left+assemblyW-gaugeW+3, gaugeY=90;
+      round(ctx,cylRight-2,cylBottom-27,12,8,2,metal(ctx,cylRight-2,12),'#6b8290');
+      if(displayRef.current.showVectors && gaugeX+gaugeW<=width-4) {
+        cable(ctx,cylRight+10,cylBottom-23,gaugeX+3,gaugeY+45);
+        round(ctx,cylRight-3,cylBottom-9,11,6,2,metal(ctx,cylRight-3,11),'#879ba4',.7);
+        cable(ctx,cylRight+8,cylBottom-6,gaugeX+3,gaugeY+110,'#a86e52');
+        readout(ctx,gaugeX,gaugeY,gaugeW,'МАНОМЕТР',`${cur.pressureKpa.toFixed(1)} кПа`);
+        readout(ctx,gaugeX,gaugeY+66,gaugeW,'ТЕРМОМЕТР',`${cur.temperatureK.toFixed(0)} K`,'#d7a16f');
       }
-      ctx.restore();
-
+      if(displayRef.current.showVectors) {
+        ctx.font='700 11.5px ui-monospace, Consolas, monospace';ctx.fillStyle='#213946';ctx.textAlign='center';
+        ctx.fillText(`V = ${cur.volumeL.toFixed(2)} л`,cylLeft+cylW/2,cylBottom+33);
+      }
       animId = requestAnimationFrame(render);
     };
 

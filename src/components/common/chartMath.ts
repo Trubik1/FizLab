@@ -33,6 +33,36 @@ export function axisTicks(range: AxisRange, count: number): number[] {
   return Array.from({length:n + 1}, (_, i) => range.min + (range.max - range.min) * (i / n));
 }
 
+/**
+ * Use simple, exact decimal divisions without changing measured coordinates.
+ * For scatter/ordinate axes, expand the actual numeric domain outward to the
+ * new ticks. For a rolling time axis, keep its exact domain and draw only the
+ * nice ticks that are inside it.
+ */
+export function niceAxis(range: AxisRange, targetCount: number, expand = true): { range: AxisRange; ticks: number[] } {
+  const span = range.max - range.min;
+  const desired = span / Math.max(1, targetCount);
+  const magnitude = 10 ** Math.floor(Math.log10(desired));
+  if (!(magnitude > 0) || !Number.isFinite(desired)) return { range, ticks: axisTicks(range, targetCount) };
+  const normalized = desired / magnitude;
+  const candidates = [1, 2, 2.5, 5, 10];
+  const factor = candidates.reduce((best, current) =>
+    Math.abs(Math.log(current / normalized)) < Math.abs(Math.log(best / normalized)) ? current : best);
+  const step = factor * magnitude;
+  const first = expand ? Math.floor(range.min / step) : Math.ceil(range.min / step);
+  const last = expand ? Math.ceil(range.max / step) : Math.floor(range.max / step);
+  if (!Number.isFinite(first) || !Number.isFinite(last) || last < first || last - first > 20) {
+    return { range, ticks: axisTicks(range, targetCount) };
+  }
+  // Eliminate binary floating-point residue so labels such as 0.3 remain 0.3.
+  const ticks = Array.from({ length: last - first + 1 }, (_, i) => Number(((i + first) * step).toPrecision(12)));
+  if (!expand) return { range, ticks: ticks.filter(tick => tick >= range.min && tick <= range.max) };
+  return {
+    range: { min: Math.min(range.min, ticks[0]), max: Math.max(range.max, ticks[ticks.length - 1]) },
+    ticks,
+  };
+}
+
 export function chartFormat(value: number): string {
   if (!Number.isFinite(value)) return '—';
   if (Math.abs(value) >= 1e6 || (Math.abs(value) > 0 && Math.abs(value) < 1e-4)) {

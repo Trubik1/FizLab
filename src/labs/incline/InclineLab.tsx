@@ -6,6 +6,7 @@ import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { computeIncline, stepIncline, type InclineState } from '../../physics/incline';
 import { labAudio } from '../../utils/sound';
+import { laboratoryBench, contactShadow, finishPlate, screwHead, engravedWeight, steelFinish, darkFinish } from '../mechanicsScene';
 import type { LabMode, LabPreset } from '../types';
 
 interface InclineRecord {
@@ -123,8 +124,7 @@ export const InclineLab: React.FC = () => {
         setMotion({ ...state });
       }
 
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, width, height);
+      laboratoryBench(ctx,width,height);
 
       const rad = cur.physicalParams.angleDeg * Math.PI / 180;
       const tan = Math.tan(rad);
@@ -136,70 +136,133 @@ export const InclineLab: React.FC = () => {
       const topX = baseRight;
       const topY = baseY - risePx;
 
-      // Ramp triangle
-      ctx.save();
-      ctx.fillStyle = '#E2E8F0';
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(baseLeft, baseY);
-      ctx.lineTo(baseRight, baseY);
-      ctx.lineTo(topX, topY);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Block position along slope (0 = bottom-left, 1 = top-right)
-      const bx = baseLeft + (topX - baseLeft) * (state.distanceM / cur.physicalParams.lengthM);
-      const by = baseY + (topY - baseY) * (state.distanceM / cur.physicalParams.lengthM);
-      const slopeAngle = Math.atan2(topY - baseY, topX - baseLeft);
-
-      ctx.save();
-      ctx.translate(bx, by);
-      ctx.rotate(slopeAngle);
-      ctx.fillStyle = '#0284C7';
-      ctx.strokeStyle = '#0F172A';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(-24, -34, 48, 34, 5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '700 11px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(`${cur.physicalParams.massKg.toFixed(1)} кг`, 0, -13);
+      // Adjustable laboratory ramp: a wooden contact surface on a metal support
+      // and hinged base. The top edge is *exactly* the simulated slope.
+      contactShadow(ctx,width/2,baseY+16,runPx*.62,12,.21);
+      finishPlate(ctx,baseLeft-15,baseY,runPx+30,12,steelFinish,3);
+      for(const x of [baseLeft+6,baseRight-6])finishPlate(ctx,x-12,baseY+11,24,5,darkFinish,2);
+      const wood=ctx.createLinearGradient(baseLeft,baseY,baseRight,topY);
+      wood.addColorStop(0,'#C7AA7D');wood.addColorStop(.45,'#E6D4AE');wood.addColorStop(1,'#CCB58A');
+      ctx.fillStyle=wood;ctx.strokeStyle='#917955';ctx.lineWidth=1.1;
+      ctx.beginPath();ctx.moveTo(baseLeft,baseY);ctx.lineTo(baseRight,baseY);ctx.lineTo(baseRight,topY);ctx.closePath();ctx.fill();ctx.stroke();
+      // Subtle engraved grain, clipped to the physical wedge.
+      ctx.save();ctx.beginPath();ctx.moveTo(baseLeft,baseY);ctx.lineTo(baseRight,baseY);ctx.lineTo(baseRight,topY);ctx.closePath();ctx.clip();
+      ctx.strokeStyle='rgba(132,105,67,.15)';ctx.lineWidth=.7;
+      for(let k=0;k<12;k++){
+        const yi=topY+k*(risePx/11);
+        ctx.beginPath();ctx.moveTo(baseLeft,yi);ctx.bezierCurveTo(baseLeft+runPx*.35,yi+1.8,baseLeft+runPx*.75,yi-2.4,baseRight,yi);ctx.stroke();
+      }
       ctx.restore();
+      const slopeAngle=Math.atan2(topY-baseY,topX-baseLeft);
+      // A slim calibrated friction surface along the face, below the true contact line.
+      const rampLen=Math.hypot(runPx,risePx);
+      ctx.save();ctx.translate(baseLeft,baseY);ctx.rotate(slopeAngle);
+      finishPlate(ctx,0,0,rampLen,10,['#BAA37F','#E1D1AA','#AA8E65'],2,'#927C57');
+      ctx.fillStyle='#354D57';ctx.fillRect(0,0,rampLen,2);
+      // Meter marks below the track; 0 and L refer to physical travel coordinate.
+      const majorSteps=4;
+      for(let i=0;i<=majorSteps;i++){
+        const x=i/majorSteps*rampLen;
+        ctx.strokeStyle='#6F634E';ctx.lineWidth=.9;ctx.beginPath();ctx.moveTo(x,4);ctx.lineTo(x,9);ctx.stroke();
+      }
+      ctx.restore();
+      // Support column and slotted hinge make the ramp read as an instrument.
+      const supportX=baseRight-5;
+      if(risePx>32){
+        finishPlate(ctx,supportX-7,topY+6,10,risePx-9,steelFinish,2,'#657C87',false);
+        screwHead(ctx,supportX-2,baseY-7,3);
+      }
+      screwHead(ctx,baseLeft,baseY+5,4);
+
+      // Exact block position and rotation are unchanged.
+      const bx=baseLeft+(topX-baseLeft)*(state.distanceM/cur.physicalParams.lengthM);
+      const by=baseY+(topY-baseY)*(state.distanceM/cur.physicalParams.lengthM);
+      if(cur.physicalParams.pullForceN>0 && state.distanceM < cur.physicalParams.lengthM*.89){
+        ctx.strokeStyle='#5F747E';ctx.lineWidth=1.5;ctx.beginPath();
+        ctx.moveTo(bx+Math.cos(slopeAngle)*24+Math.sin(slopeAngle)*17,by+Math.sin(slopeAngle)*24-Math.cos(slopeAngle)*17);
+        const pulleyX=topX+Math.sin(slopeAngle)*17,pulleyY=topY-Math.cos(slopeAngle)*17;
+        ctx.lineTo(pulleyX,pulleyY);ctx.stroke();
+        // Steel guide pulley is fixed to a short bracket at the upper end.
+        ctx.strokeStyle='#647E89';ctx.lineWidth=5;ctx.lineCap='round';
+        ctx.beginPath();ctx.moveTo(topX,topY+4);ctx.lineTo(pulleyX,pulleyY);ctx.stroke();
+        const pulley=ctx.createRadialGradient(pulleyX-2,pulleyY-2,.5,pulleyX,pulleyY,8);
+        pulley.addColorStop(0,'#E6F1F4');pulley.addColorStop(.65,'#A9BCC4');pulley.addColorStop(1,'#4D6673');
+        ctx.fillStyle=pulley;ctx.strokeStyle='#536E79';ctx.lineWidth=1;
+        ctx.beginPath();ctx.arc(pulleyX,pulleyY,7,0,Math.PI*2);ctx.fill();ctx.stroke();screwHead(ctx,pulleyX,pulleyY,2.6);
+        ctx.lineCap='butt';
+      }
+      ctx.save();ctx.translate(bx,by);ctx.rotate(slopeAngle);
+      engravedWeight(ctx,-24,-34,48,34,`${cur.physicalParams.massKg.toFixed(1)} кг`,'cool');
+      if(cur.physicalParams.pullForceN>0){ctx.strokeStyle='#566E77';ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(26,-17,3,0,Math.PI*2);ctx.stroke();}
+      ctx.restore();
+      // Arc marks the exact angle at the hinge, not an independently fitted illustration.
+      const arcR=Math.min(54,runPx*.35);
+      ctx.strokeStyle='#58767C';ctx.lineWidth=1.5;
+      ctx.beginPath();ctx.arc(baseLeft,baseY,arcR,slopeAngle,0);ctx.stroke();
+      if(rad>.18) {
+        ctx.fillStyle='#405D66';ctx.textAlign='center';ctx.font='700 10px system-ui,sans-serif';
+        ctx.fillText(`${cur.physicalParams.angleDeg}°`,baseLeft+Math.cos(slopeAngle/2)*(arcR+14),baseY+Math.sin(slopeAngle/2)*(arcR+14));
+      }
 
       if (cur.showVectors) {
         const cx = bx + Math.sin(slopeAngle) * 18;
         const cy = by - Math.cos(slopeAngle) * 18;
         const mg = cur.physicalParams.massKg * 9.81;
-        const scale = 56 / Math.max(mg, cur.physicalParams.pullForceN, 1);
-        const arrow = (dx: number, dy: number, color: string, label: string) => {
-          if (Math.hypot(dx, dy) < 1) return;
-          const x = cx + dx, y = cy + dy, angle = Math.atan2(dy, dx);
-          ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();
-          ctx.beginPath(); ctx.moveTo(x, y);
-          ctx.lineTo(x - 7 * Math.cos(angle - 0.5), y - 7 * Math.sin(angle - 0.5));
-          ctx.lineTo(x - 7 * Math.cos(angle + 0.5), y - 7 * Math.sin(angle + 0.5));
-          ctx.closePath(); ctx.fill();
-          ctx.font = '700 10.5px system-ui, sans-serif';
-          ctx.textAlign = 'left';
-          ctx.fillText(label, Math.max(4, Math.min(width-42, x + 5)), Math.max(40, Math.min(height - 12, y + 3)));
-        };
-        arrow(0, mg * scale, '#DC2626', 'mg');
-        arrow(Math.sin(slopeAngle) * liveMetrics.normalN * scale, -Math.cos(slopeAngle) * liveMetrics.normalN * scale, '#059669', 'N');
-        arrow(Math.cos(slopeAngle) * liveMetrics.actualFrictionN * scale, Math.sin(slopeAngle) * liveMetrics.actualFrictionN * scale, '#B45309', 'Fтр');
-        arrow(Math.cos(slopeAngle) * cur.physicalParams.pullForceN * scale, Math.sin(slopeAngle) * cur.physicalParams.pullForceN * scale, '#0369A1', 'Fтяги');
+        const vectors = [
+          {dx:0,dy:mg,color:'#C22C29',label:'mg'},
+          {dx:Math.sin(slopeAngle)*liveMetrics.normalN,dy:-Math.cos(slopeAngle)*liveMetrics.normalN,color:'#147C61',label:'N'},
+          {dx:Math.cos(slopeAngle)*liveMetrics.actualFrictionN,dy:Math.sin(slopeAngle)*liveMetrics.actualFrictionN,color:'#976218',label:'Fтр'},
+          {dx:Math.cos(slopeAngle)*cur.physicalParams.pullForceN,dy:Math.sin(slopeAngle)*cur.physicalParams.pullForceN,color:'#236B91',label:'Fтяги'},
+        ];
+        // Use one scale for all forces; shrink only if an arrow would leave the scene.
+        let scale=56/Math.max(mg,cur.physicalParams.pullForceN,1);
+        for(const v of vectors){
+          if(v.dx>0)scale=Math.min(scale,(width-8-cx)/v.dx);
+          if(v.dx<0)scale=Math.min(scale,(cx-8)/-v.dx);
+          if(v.dy>0)scale=Math.min(scale,(height-12-cy)/v.dy);
+          if(v.dy<0)scale=Math.min(scale,(cy-49)/-v.dy);
+        }
+        scale=Math.max(.3,scale);
+        const box={x:cx-32,y:cy-30,w:64,h:60};
+        const occupied=[box,{x:0,y:0,w:width,h:44}];
+        const overlaps=(a:typeof box,b:typeof box)=>a.x<b.x+b.w+2&&a.x+a.w+2>b.x&&a.y<b.y+b.h+2&&a.y+a.h+2>b.y;
+        ctx.font='700 10.5px system-ui,sans-serif';
+        const endpoints=vectors.filter(v=>Math.hypot(v.dx*scale,v.dy*scale)>=1).map(v=>{
+          const x=cx+v.dx*scale,y=cy+v.dy*scale,angle=Math.atan2(v.dy,v.dx);
+          ctx.strokeStyle=v.color;ctx.fillStyle=v.color;ctx.lineWidth=2;
+          ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(x,y);ctx.stroke();
+          const arrowHead=Math.min(7,Math.hypot(v.dx*scale,v.dy*scale)*.65);
+          ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-arrowHead*Math.cos(angle-.5),y-arrowHead*Math.sin(angle-.5));
+          ctx.lineTo(x-arrowHead*Math.cos(angle+.5),y-arrowHead*Math.sin(angle+.5));ctx.closePath();ctx.fill();
+          return {...v,x,y};
+        });
+        for(const v of endpoints){
+          const w=Math.ceil(ctx.measureText(v.label).width+10),h=17;
+          const candidates=[];
+          for(const d of [7,19,31]){
+            for(const [ox,oy] of [[d,-h/2],[-w-d,-h/2],[-w/2,d],[-w/2,-h-d],[d,d],[-w-d,d],[d,-h-d],[-w-d,-h-d]]){
+              const candidate={x:Math.max(3,Math.min(width-w-3,v.x+ox)),y:Math.max(46,Math.min(height-h-3,v.y+oy)),w,h};
+              candidates.push(candidate);
+            }
+          }
+          const placed=candidates.find(c=>!occupied.some(b=>overlaps(c,b)))??candidates[0];
+          occupied.push(placed);
+          const anchorX=Math.max(placed.x,Math.min(placed.x+w,v.x));
+          const anchorY=Math.max(placed.y,Math.min(placed.y+h,v.y));
+          if(Math.hypot(anchorX-v.x,anchorY-v.y)>6){
+            ctx.strokeStyle=v.color;ctx.lineWidth=.65;ctx.beginPath();ctx.moveTo(v.x,v.y);ctx.lineTo(anchorX,anchorY);ctx.stroke();
+          }
+          ctx.fillStyle='rgba(250,252,250,.93)';ctx.strokeStyle=v.color;ctx.lineWidth=.8;
+          ctx.beginPath();ctx.roundRect(placed.x,placed.y,w,h,4);ctx.fill();ctx.stroke();
+          ctx.fillStyle=v.color;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(v.label,placed.x+w/2,placed.y+h/2+.5);
+        }
+        ctx.textBaseline='alphabetic';
       }
       ctx.fillStyle = '#334155';
       ctx.font = '700 11.5px system-ui, sans-serif';
       ctx.textAlign = 'left';
       ctx.fillText(`θ = ${cur.physicalParams.angleDeg.toFixed(0)}° • порог срыва ${liveMetrics.criticalAngleDeg.toFixed(1)}°`, 16, 24);
       ctx.fillText(state.atEnd ? 'Конец пути — сбросьте опыт' : `v = ${state.velocityMs.toFixed(2)} м/с`, 16, 40);
-      ctx.restore();
-
       animId = requestAnimationFrame(render);
     };
 

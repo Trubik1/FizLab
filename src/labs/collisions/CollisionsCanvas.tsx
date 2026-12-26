@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { type CollisionParams, stepCollision, COLLISION_CART_WIDTH_M, collisionRunId } from '../../physics/collisions';
 import { labAudio } from '../../utils/sound';
+import { laboratoryBench, contactShadow, finishPlate, digitalGauge, screwHead, steelFinish, darkFinish, containedText } from '../mechanicsScene';
 
 export interface CollisionTelemetry {
   x1M: number;
@@ -52,7 +53,7 @@ function drawMomentumArrow(
 
   ctx.font = '700 11px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(label, x + dx / 2, y - 10);
+  containedText(ctx,label,x+dx/2-ctx.measureText(label).width/2,y-10,ctx.canvas.width/ctx.getTransform().a);
   ctx.restore();
 }
 
@@ -153,93 +154,93 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
         lastTel = now;
         onTelRef.current({ ...s, runId: runId.current });
       }
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, width, height);
-
-      const gridStep = 24;
-      ctx.lineWidth = 1;
-      for (let x = 0; x < width; x += gridStep) {
-        ctx.strokeStyle = x % (gridStep * 4) === 0 ? 'rgba(148,163,184,0.22)' : 'rgba(148,163,184,0.1)';
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
-      }
-      for (let y = 0; y < height; y += gridStep) {
-        ctx.strokeStyle = y % (gridStep * 4) === 0 ? 'rgba(148,163,184,0.22)' : 'rgba(148,163,184,0.1)';
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
-        ctx.stroke();
-      }
-
+      laboratoryBench(ctx,width,height,Math.round(height*.73));
       const railY = Math.round(height * 0.65);
       const pxPerM = (width - 64) / Math.max(3.0, Math.abs(s.x2M - s.x1M) + 2.1);
       const centerM = (s.x1M + s.x2M) / 2;
       const originX = Math.round(width * 0.5) - centerM * pxPerM;
       const mToX = (m: number): number => originX + m * pxPerM;
 
-      // Rail
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(20, railY, width - 40, 8);
+      // Extruded aluminium dynamics track on two rubber-footed supports.
+      const railL=22, railW=width-44;
+      const trackH=width<450?24:27;
+      const feetY=railY+trackH+24;
+      contactShadow(ctx,width/2,feetY+11,width*.47,16,.22);
+      for(const fx of [railL+railW*.13,railL+railW*.87]){
+        finishPlate(ctx,fx-19,feetY-7,38,12,darkFinish,3);
+        finishPlate(ctx,fx-6,railY+trackH-1,12,25,steelFinish,2,'#657B86',false);
+      }
+      finishPlate(ctx,railL,railY,railW,trackH,steelFinish,3);
+      ctx.fillStyle='#3B505B';ctx.fillRect(railL+2,railY+3,railW-4,3);
+      ctx.fillStyle='#F3F8FA';ctx.fillRect(railL+2,railY+8,railW-4,1);
+      ctx.fillStyle='#607680';ctx.fillRect(railL+2,railY+trackH-5,railW-4,2);
+      // World-coordinate ruler printed on the track itself. A moving camera changes
+      // its visible interval, never the contact distance of the carts.
+      const tickStep=pxPerM<75?.5:.2;
+      const start=Math.ceil(((railL+6-originX)/pxPerM)/tickStep)*tickStep;
+      ctx.font='600 8.5px ui-monospace,Consolas,monospace';ctx.textAlign='center';
+      for(let m=start;mToX(m)<railL+railW-6;m+=tickStep) {
+        const x=mToX(m);const major=Math.abs(m-Math.round(m))<.0001;
+        ctx.strokeStyle='#4C6874';ctx.lineWidth=major?1.25:.65;ctx.beginPath();
+        ctx.moveTo(x,railY+10);ctx.lineTo(x,railY+10+(major?6:3));ctx.stroke();
+        if(major && trackH>22 && x<railL+railW-27){ctx.fillStyle='#344D58';ctx.fillText(`${Math.round(m)}`,x,railY+trackH-3);}
+      }
+      ctx.fillStyle='#425B65';ctx.textAlign='right';ctx.fillText('x, м',width-30,railY+trackH-3);
+      // Photogates visually flank the track. They are part of the drawing, not
+      // additional collision detectors or hidden physics constraints.
+      for(const gx of [railL+12,railL+railW-12]){
+        finishPlate(ctx,gx-3,railY-61,6,61,steelFinish,2,'#637783',false);
+        finishPlate(ctx,gx-8,railY-69,16,13,darkFinish,3);
+        ctx.fillStyle='#8CC7AA';ctx.beginPath();ctx.arc(gx,railY-63,2,0,Math.PI*2);ctx.fill();
+        finishPlate(ctx,gx-10,railY+trackH-5,20,9,darkFinish,2);
+      }
 
-      // Draw carts
-      const drawCart = (
-        xM: number,
-        massKg: number,
-        velMs: number,
-        fill: string,
-        stroke: string,
-        label: string
-      ): void => {
-        const cx = mToX(xM);
-        const w = COLLISION_CART_WIDTH_M * pxPerM;
-        const h = 38;
-        const left = cx - w / 2;
-        const top = railY - h - 8;
-
+      const drawCart = (xM:number,massKg:number,velMs:number,stroke:string,label:string):void => {
+        const cx=mToX(xM);
+        const w=COLLISION_CART_WIDTH_M*pxPerM;
+        // Preserve exact body width in world coordinates. Bumpers/wheels are inset.
+        const wheelR=Math.max(2.2,Math.min(9,w*.13));
+        const h=Math.max(22,Math.min(width<450?43:62,w*.69));
+        const left=cx-w/2;
+        const top=railY-2*wheelR-h+2;
+        contactShadow(ctx,cx,railY+3,w*.55,5,.18);
         ctx.save();
-        ctx.fillStyle = fill;
-        ctx.strokeStyle = stroke;
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.roundRect(left, top, w, h, 6);
-        ctx.fill();
-        ctx.stroke();
-
-        // Wheels
-        ctx.fillStyle = '#1E293B';
-        ctx.beginPath();
-        const wheelRadius = Math.min(5, w * 0.10);
-        ctx.arc(left + w * 0.2, railY - 4, wheelRadius, 0, Math.PI * 2);
-        ctx.arc(left + w * 0.8, railY - 4, wheelRadius, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#0F172A';
-        ctx.font = '700 11px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        if (w > 18) ctx.fillText(label, cx, top + 23);
-        const laneX = label === 'Т1' ? width * 0.25 : width * 0.75;
-        ctx.fillStyle = stroke;
-        ctx.fillText(`${label}: m=${massKg.toFixed(1)} кг`, laneX, 63);
-        ctx.font = '600 10.5px ui-monospace, Consolas, monospace';
-        ctx.fillText(`v=${velMs.toFixed(2)} м/с`, laneX, 80);
-
-        if (showVecRef.current) {
-          drawMomentumArrow(
-            ctx,
-            cx,
-            top - (label === "Т1" ? 24 : 53),
-            massKg * velMs,
-            stroke,
-            `p=${(massKg * velMs).toFixed(2)}`
-          );
+        const cool=label==='Т1';
+        const chassis=cool?['#D5E6EE','#799EA7','#4F798A']:['#DBE8DB','#85A695','#4D7668'];
+        finishPlate(ctx,left,top,w,h,chassis,Math.min(6,w*.13),stroke);
+        // Beveled load plate and brass slotted masses seated in the central recess.
+        const plateW=w*.7;
+        finishPlate(ctx,cx-plateW/2,top+4,plateW,h*.32,['#EAF0F1','#9FB2B9','#718993'],2,'#58717E');
+        if(w>21) {
+          const count=Math.max(1,Math.min(4,Math.ceil(massKg)));
+          const loadW=plateW*.75;
+          const layerH=Math.max(2.4,Math.min(5,(h*.28)/count));
+          for(let i=0;i<count;i++)finishPlate(ctx,cx-loadW/2,top+h*.08-i*layerH,loadW,layerH+2,['#E8D3A1','#C5A56A','#8B7449'],1,'#89764F',false);
         }
+        const bumperW=Math.min(w*.1,7);
+        for(const bx of [left,left+w-bumperW]) finishPlate(ctx,bx,top+h*.58,bumperW,h*.32,darkFinish,2,'#536A74');
+        for(const wheelX of [left+w*.20,left+w*.80]){
+          const wheelY=railY-wheelR;
+          const tire=ctx.createRadialGradient(wheelX-wheelR*.3,wheelY-wheelR*.3,1,wheelX,wheelY,wheelR);
+          tire.addColorStop(0,'#67777E');tire.addColorStop(.5,'#34464D');tire.addColorStop(1,'#162930');
+          ctx.fillStyle=tire;ctx.strokeStyle='#152A32';ctx.lineWidth=.8;ctx.beginPath();ctx.arc(wheelX,wheelY,wheelR,0,Math.PI*2);ctx.fill();ctx.stroke();
+          screwHead(ctx,wheelX,wheelY,wheelR*.36);
+        }
+        if(w>19){
+          ctx.fillStyle='#F4F8F6';ctx.textAlign='center';ctx.font=`700 ${w>45?12:9}px system-ui,sans-serif`;
+          ctx.fillText(label,cx,top+h*.81,w-5);
+        }
+        if(showVecRef.current)drawMomentumArrow(ctx,cx,top-(cool?24:49),massKg*velMs,stroke,`p=${(massKg*velMs).toFixed(2)}`);
         ctx.restore();
       };
+      drawCart(s.x1M,cur.m1Kg,s.v1Ms,'#265F87','Т1');
+      drawCart(s.x2M,cur.m2Kg,s.v2Ms,'#2B715D','Т2');
 
-      drawCart(s.x1M, cur.m1Kg, s.v1Ms, '#E0F2FE', '#0284C7', 'Т1');
-      drawCart(s.x2M, cur.m2Kg, s.v2Ms, '#D1FAE5', '#059669', 'Т2');
+      const gaugeW=Math.min(180,Math.floor((width-36)/2));
+      digitalGauge(ctx,12,40,gaugeW,54,`Т1 · ${cur.m1Kg.toFixed(1)} кг`,`v=${s.v1Ms.toFixed(2)} м/с`,'#85C7EB');
+      digitalGauge(ctx,width-gaugeW-12,40,gaugeW,54,`Т2 · ${cur.m2Kg.toFixed(1)} кг`,`v=${s.v2Ms.toFixed(2)} м/с`,'#8DCCAF');
+      ctx.fillStyle='#516873';ctx.font='600 10px system-ui,sans-serif';ctx.textAlign='center';
+      ctx.fillText('Динамическая дорожка',width/2,feetY+34,width-14);
 
       ctx.save();
       ctx.fillStyle = s.collided ? '#059669' : '#475569';

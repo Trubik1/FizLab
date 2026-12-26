@@ -223,10 +223,10 @@ export const ArchimedesLab: React.FC = () => {
 
         {/* Live Graph F_A(V_погр) */}
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="mb-2 flex items-center justify-between">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex items-center gap-2">
               <BarChart3 className="h-4 w-4 text-sky-600" />
-              <h3 className="text-xs font-bold tracking-wide text-slate-800 uppercase">
+              <h3 className="text-xs font-bold text-slate-800">
                 Зависимость Fₐ(Vпогр) по вашим замерам
               </h3>
             </div>
@@ -249,14 +249,15 @@ export const ArchimedesLab: React.FC = () => {
       {/* Right: Controls, Formulas / LabWork, Table */}
       <aside className="flex flex-col gap-4 lg:col-span-5 xl:col-span-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
               <Droplets className="h-4 w-4 text-sky-600" />
               Параметры среды и тела
             </h3>
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+            <div className="inline-flex max-w-full rounded-lg border border-slate-200 bg-slate-50 p-0.5">
               <button
                 type="button"
+                aria-pressed={isSuspended}
                 onClick={() => {
                   labAudio.playClick();
                   setIsSuspended(true);
@@ -269,6 +270,7 @@ export const ArchimedesLab: React.FC = () => {
               </button>
               <button
                 type="button"
+                aria-pressed={!isSuspended}
                 onClick={() => {
                   labAudio.playClick();
                   setIsSuspended(false);
@@ -290,6 +292,7 @@ export const ArchimedesLab: React.FC = () => {
                 <button
                   key={liq.id}
                   type="button"
+                  aria-pressed={liquid.id === liq.id}
                   onClick={() => {
                     labAudio.playClick();
                     setLiquid(liq);
@@ -315,6 +318,7 @@ export const ArchimedesLab: React.FC = () => {
                 <button
                   key={mat.id}
                   type="button"
+                  aria-pressed={material.id === mat.id}
                   onClick={() => {
                     labAudio.playClick();
                     setMaterial(mat);

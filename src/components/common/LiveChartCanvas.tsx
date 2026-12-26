@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { axisRange, axisTicks, chartFormat, finitePoints, mapPoint, type ChartPoint } from './chartMath';
+import { axisRange, niceAxis, chartFormat, finitePoints, mapPoint, type ChartPoint } from './chartMath';
 
 interface WaveformChartProps {
   mode: 'waveform';
@@ -129,13 +129,13 @@ export const LiveChartCanvas: React.FC<LiveChartProps> = (props) => {
     const xs = dataPoints.map(p => p.x).concat(theory.map(p=>p.x));
     const ys = dataPoints.map(p => p.y).concat(theory.map(p=>p.y));
     if (waveform && props.referenceLine !== undefined) ys.push(props.referenceLine);
-    const xRange = waveform ? axisRange(xs, hasTimes && xs.length ? Math.min(...xs) : 0, hasTimes && xs.length ? Math.max(...xs) : Math.max(1,xs.length-1)) : axisRange(xs,props.minX,props.maxX);
-    const yRange = waveform ? axisRange(ys,props.minVal,props.maxVal) : axisRange(ys,props.minY,props.maxY);
+    const xBounds = waveform ? axisRange(xs, hasTimes && xs.length ? Math.min(...xs) : 0, hasTimes && xs.length ? Math.max(...xs) : Math.max(1,xs.length-1)) : axisRange(xs,props.minX,props.maxX);
+    const yBounds = waveform ? axisRange(ys,props.minVal,props.maxVal) : axisRange(ys,props.minY,props.maxY);
     const xLabel = waveform ? props.xLabel ?? (hasTimes ? 't, с' : '№ отсчёта') : props.xLabel;
     const yLabel = waveform ? props.unitLabel || 'N' : props.yLabel;
 
-    const xTicks = axisTicks(xRange,width<330?2:4);
-    const yTicks = axisTicks(yRange,3);
+    const {range:xRange, ticks:xTicks} = niceAxis(xBounds, width < 330 ? 2 : 4, !waveform);
+    const {range:yRange, ticks:yTicks} = niceAxis(yBounds, 3);
     ctx.font=FONT;
     const yTickWidth = Math.max(...yTicks.map(y=>ctx.measureText(chartFormat(y)).width));
     const left=Math.max(42,Math.ceil(yTickWidth)+12);

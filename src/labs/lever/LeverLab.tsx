@@ -6,6 +6,7 @@ import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { computeLever } from '../../physics/lever';
 import { labAudio } from '../../utils/sound';
+import { laboratoryBench, contactShadow, finishPlate, screwHead, engravedWeight, steelFinish, darkFinish, brassFinish } from '../mechanicsScene';
 import type { LabMode, LabPreset } from '../types';
 
 const LEVER_PRESETS: LabPreset[] = [
@@ -68,74 +69,46 @@ export const LeverLab: React.FC = () => {
       const cur = targetRef.current;
       tiltRef.current += (cur.metrics.targetTiltDeg - tiltRef.current) * 0.12;
 
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, width, height);
-
-      const gridStep = 24;
-      ctx.lineWidth = 1;
-      for (let x = 0; x < width; x += gridStep) {
-        ctx.strokeStyle = 'rgba(148,163,184,0.14)';
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
-      }
-      for (let y = 0; y < height; y += gridStep) {
-        ctx.strokeStyle = 'rgba(148,163,184,0.14)';
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
-        ctx.stroke();
-      }
-
+      laboratoryBench(ctx,width,height);
       const cx = Math.round(width * 0.5);
       const cy = Math.round(height * 0.44);
-      const armPx = Math.min(200, Math.round(width * 0.36));
+      const armPx=Math.min(290,Math.round(width*.36));
       const tableY = height - 30;
 
-      // Table base + tall fulcrum stand (keeps hanging weights well clear of base)
-      ctx.save();
-      ctx.fillStyle = '#CBD5E1';
-      ctx.fillRect(24, tableY, width - 48, 10);
-      ctx.fillStyle = '#334155';
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(cx - 20, tableY);
-      ctx.lineTo(cx + 20, tableY);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+      // Weighted foot, polished vertical post and rigid triangular bearing.
+      const standBaseW=Math.min(150,width*.42);
+      contactShadow(ctx,cx+4,tableY+10,standBaseW*.68,14,.24);
+      finishPlate(ctx,cx-standBaseW/2,tableY-5,standBaseW,17,darkFinish,5);
+      finishPlate(ctx,cx-10,cy+12,20,tableY-cy-8,steelFinish,4,'#617781',false);
+      const support=ctx.createLinearGradient(cx-26,cy,cx+27,tableY);
+      support.addColorStop(0,'#506B77');support.addColorStop(.5,'#9BAEB6');support.addColorStop(1,'#455C66');
+      ctx.fillStyle=support;ctx.strokeStyle='#4D6570';ctx.lineWidth=1.3;
+      ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx-26,cy+58);ctx.lineTo(cx+26,cy+58);ctx.closePath();ctx.fill();ctx.stroke();
+      screwHead(ctx,cx,cy+47,4.5);
 
       // Rotated beam + calibrated ticks + hanging weights on hooks
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate((tiltRef.current * Math.PI) / 180);
 
-      // Beam
-      ctx.fillStyle = '#E2E8F0';
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(-armPx - 14, -9, (armPx + 14) * 2, 18, 4);
-      ctx.fill();
-      ctx.stroke();
-
-      // Scale ticks every 0.2 m
-      ctx.strokeStyle = '#64748B';
-      ctx.lineWidth = 1.2;
-      for (let f = -1.0; f <= 1.01; f += 0.2) {
-        const tx = f * armPx;
-        ctx.beginPath();
-        ctx.moveTo(tx, -9);
-        ctx.lineTo(tx, -2);
-        ctx.stroke();
+      // Duralumin balance beam with a warm engraved measuring strip, through-holes and axis pin.
+      finishPlate(ctx,-armPx-12,-11,(armPx+12)*2,22,['#BBCBD2','#EDF3F3','#91A8B2'],4,'#596E78');
+      finishPlate(ctx,-armPx-8,-9,(armPx+8)*2,11,['#EBDCB6','#F7F0D8','#D9C59A'],2,'#A99A75');
+      ctx.font='600 8.5px ui-monospace,Consolas,monospace';ctx.textAlign='center';
+      for(let tick=-10;tick<=10;tick++){
+        const x=tick/10*armPx; const major=tick%2===0;
+        ctx.strokeStyle='#766C59';ctx.lineWidth=major?1.1:.7;
+        ctx.beginPath();ctx.moveTo(x,-9);ctx.lineTo(x,major?-2:-5);ctx.stroke();
+        if(major && (width>=450||tick%4===0||Math.abs(tick)===10)){
+          ctx.fillStyle='#435561';ctx.fillText(Math.abs(tick/10).toFixed(tick===0?0:1),x,-15);
+        }
+        if(major && tick!==0){
+          ctx.fillStyle='#6C8390';ctx.beginPath();ctx.arc(x,6,1.7,0,Math.PI*2);ctx.fill();
+          ctx.fillStyle='#DCE7EA';ctx.beginPath();ctx.arc(x-.4,5.6,.8,0,Math.PI*2);ctx.fill();
+        }
       }
-
-      // Pivot pin
-      ctx.fillStyle = '#0284C7';
-      ctx.beginPath();
-      ctx.arc(0, 0, 5, 0, Math.PI * 2);
-      ctx.fill();
+      finishPlate(ctx,-8,-8,16,16,brassFinish,4,'#8C7951');
+      screwHead(ctx,0,0,5);
 
       // Lever arm distance is measured along the horizontal beam at equilibrium.
       const x1 = -cur.l1M * armPx;
@@ -157,20 +130,18 @@ export const LeverLab: React.FC = () => {
         ctx.beginPath();ctx.moveTo(x,y+dy);ctx.lineTo(x-4,y+dy-Math.sign(dy)*8);
         ctx.lineTo(x+4,y+dy-Math.sign(dy)*8);ctx.closePath();ctx.fill();
         ctx.font='700 10.5px system-ui,sans-serif';ctx.textAlign='left';
-        ctx.fillText(label, Math.min(width - 28, x+7), y+dy);
+        ctx.fillText(label, Math.min(width - 28, x+7), y+dy-(label==='N'?4:0));
       };
       const drawHangingWeight = (x: number, m: number, color: string, label: string): void => {
         // Transform only the anchor. The suspended weight hangs vertically in world coordinates.
         const anchorX = cx + x * Math.cos(angle) - 9 * Math.sin(angle);
         const anchorY = cy + x * Math.sin(angle) + 9 * Math.cos(angle);
         const hookLen = 24;
-        const size = width < 450 ? 23 + m * 2.5 : 28 + m * 4.5;
+        const size = Math.max(32,width < 450 ? 24 + m * 2.5 : 28 + m * 4.5);
         ctx.strokeStyle = '#475569';ctx.lineWidth = 2;
         ctx.beginPath();ctx.moveTo(anchorX,anchorY);ctx.lineTo(anchorX,anchorY+hookLen);ctx.stroke();
-        ctx.fillStyle=color;ctx.strokeStyle='#0F172A';ctx.lineWidth=1.8;
-        ctx.beginPath();ctx.roundRect(anchorX-size/2,anchorY+hookLen,size,size*0.85,5);ctx.fill();ctx.stroke();
-        ctx.fillStyle='#FFFFFF';ctx.font='700 10.5px system-ui,sans-serif';ctx.textAlign='center';
-        ctx.fillText(`${m.toFixed(1)} кг`,anchorX,anchorY+hookLen+size*0.48);
+        // Cylindrical slotted masses with contrasting engraved mass plates.
+        engravedWeight(ctx,anchorX-size/2,anchorY+hookLen,size,size*.85,`${m.toFixed(1)} кг`,color==='#0284C7'?'cool':'green');
         if (cur.showVectors) arrow(anchorX,anchorY+hookLen+size*0.85, Math.max(12, m * 5), '#DC2626', label);
       };
       drawHangingWeight(x1,cur.m1Kg,'#0284C7','F₁');

@@ -54,22 +54,29 @@ export const SpectraLab: React.FC = () => {
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      ctx.fillStyle = '#0B1324';
-      ctx.fillRect(0, 0, width, height);
-
-      // Energy levels n = 1..6 (equal visual spacing so n=4,5,6 never crowd)
-      const leftX = 56;
-      const rightX = width - 82;
-      const levelToY = (n: number): number => {
-        const norm = (n - 1) / 5;
-        return height - 116 - norm * (height - 172);
-      };
-
+      // A spectrometer display, not a photograph of an atom. Frame and
+      // rulings keep the scale legible even on a narrow screen.
+      const outer=ctx.createLinearGradient(0,0,0,height);outer.addColorStop(0,'#314856');outer.addColorStop(1,'#142934');
+      ctx.fillStyle=outer;ctx.fillRect(0,0,width,height);
+      ctx.fillStyle='#203541';ctx.strokeStyle='#506776';ctx.lineWidth=1;
+      ctx.beginPath();ctx.roundRect(8,8,width-16,height-16,15);ctx.fill();ctx.stroke();
+      const screen=ctx.createLinearGradient(0,40,0,height-16);screen.addColorStop(0,'#12283a');screen.addColorStop(1,'#071523');
+      ctx.fillStyle=screen;ctx.strokeStyle='#102330';ctx.beginPath();ctx.roundRect(16,39,width-32,height-56,10);ctx.fill();ctx.stroke();
+      ctx.fillStyle='#a8c8d9';ctx.font='700 10px system-ui,sans-serif';ctx.textAlign='left';
+      ctx.fillText('СПЕКТРОСКОП • ВОДОРОД',24,27);
+      ctx.fillStyle='#58b4c4';ctx.beginPath();ctx.arc(width-25,23,3.2,0,2*Math.PI);ctx.fill();
+      // Equal spacing is explicit: real levels converge toward ionization.
+      const leftX=width<360?50:66;
+      const rightX=width-(width<360?76:98);
+      const levelToY=(n:number):number=>height-139-((n-1)/5)*(height-222);
+      ctx.strokeStyle='rgba(116,156,181,.11)';ctx.lineWidth=1;
+      for(let x=leftX;x<=rightX;x+=Math.max(22,(rightX-leftX)/12)){ctx.beginPath();ctx.moveTo(x,levelToY(6)-9);ctx.lineTo(x,levelToY(1)+9);ctx.stroke();}
       for (let n = 1; n <= 6; n++) {
         const y = levelToY(n);
         const isActive = n === nFrom || n === nTo;
-        ctx.strokeStyle = isActive ? '#38BDF8' : 'rgba(148, 163, 184, 0.4)';
-        ctx.lineWidth = isActive ? 2.4 : 1.2;
+        ctx.strokeStyle = isActive ? '#64c9ec' : 'rgba(159, 187, 205, .49)';
+        ctx.lineWidth = isActive ? 2.4 : 1.1;
+        if(isActive){ctx.save();ctx.fillStyle='rgba(65,177,218,.10)';ctx.fillRect(leftX,y-8,rightX-leftX,16);ctx.restore();}
         ctx.beginPath();
         ctx.moveTo(leftX, y);
         ctx.lineTo(rightX, y);
@@ -91,6 +98,7 @@ export const SpectraLab: React.FC = () => {
       ctx.strokeStyle = transition.colorHex;
       ctx.fillStyle = transition.colorHex;
       ctx.lineWidth = 3.2;
+      ctx.shadowColor=transition.colorHex;ctx.shadowBlur=8;
       ctx.beginPath();
       ctx.moveTo(arrowX, yFrom);
       ctx.lineTo(arrowX, yTo);
@@ -103,57 +111,63 @@ export const SpectraLab: React.FC = () => {
       ctx.lineTo(arrowX + 6, yTo - dir * 10);
       ctx.closePath();
       ctx.fill();
+      ctx.shadowBlur=0;
 
       if (showLabels) {
         ctx.fillStyle = '#CBD5E1';
         ctx.font = '600 10.5px system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('Схема уровней (расстояния не в масштабе)', width / 2, 20, width - 32);
+        ctx.fillText('Уровни энергии (расстояния не в масштабе)', width / 2, 57, width - 42);
         ctx.fillStyle = '#F8FAFC';
         ctx.font = '700 11.5px system-ui, sans-serif';
-        ctx.fillText(transition.process === 'emission' ? 'Излучение фотона' : 'Поглощение фотона', width / 2, height - 91);
+        ctx.fillText(transition.process === 'emission' ? 'Излучение фотона' : 'Поглощение фотона', width / 2, height - 117);
         ctx.fillText(`${transition.seriesName} • λ = ${transition.wavelengthNm.toFixed(1)} нм`,
-          width / 2, height - 75, width - 28);
+          width / 2, height - 101, width - 28);
       }
 
       // Bottom spectroscope scale (380..750 nm)
-      const specTop = height - 54;
-      const specW = width - 80;
-      const specX = 40;
+      const specTop=height-81;
+      const specW=width-68;
+      const specX=34;
+      const spectrum=ctx.createLinearGradient(specX,0,specX+specW,0);
+      // Stops correspond to wavelengths, not equal color blocks.
+      for(const [nm,c] of [[380,'#3f1b87'],[420,'#6343de'],[450,'#3656df'],[480,'#2097e8'],[505,'#21bbad'],[540,'#22b940'],[575,'#e6d334'],[600,'#f69a28'],[640,'#e74631'],[750,'#731727']] as const) spectrum.addColorStop((nm-380)/370,c);
+      ctx.fillStyle='#142c3a';ctx.beginPath();ctx.roundRect(specX-7,specTop-5,specW+14,50,6);ctx.fill();
+
       ctx.fillStyle = '#020617';
       ctx.strokeStyle = '#334155';
       ctx.lineWidth = 1.5;
-      ctx.fillRect(specX, specTop, specW, 26);
-      ctx.strokeRect(specX, specTop, specW, 26);
+      ctx.fillRect(specX,specTop,specW,23);
+      ctx.strokeRect(specX,specTop,specW,23);
+      ctx.fillStyle=spectrum;ctx.fillRect(specX,specTop+28,specW,7);
+
 
       if (transition.wavelengthNm >= 380 && transition.wavelengthNm <= 750) {
         const absorption = transition.process === 'absorption';
         if (absorption) {
-          const gradient = ctx.createLinearGradient(specX, 0, specX + specW, 0);
-          [['0','#4F46E5'],['0.18','#2563EB'],['0.33','#06B6D4'],['0.45','#16A34A'],['0.55','#FACC15'],['0.67','#F97316'],['1','#DC2626']].forEach(([at,color]) => gradient.addColorStop(Number(at),color));
-          ctx.fillStyle = gradient;
-          ctx.fillRect(specX + 1, specTop + 1, specW - 2, 24);
+          ctx.fillStyle=spectrum;
+          ctx.fillRect(specX+1,specTop+1,specW-2,21);
         }
         const lineX = specX + ((transition.wavelengthNm - 380) / (750 - 380)) * specW;
         ctx.strokeStyle = absorption ? '#020617' : transition.colorHex;
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 2.8;
+        if(!absorption){ctx.shadowColor=transition.colorHex;ctx.shadowBlur=9;}
         ctx.beginPath();
         ctx.moveTo(lineX, specTop + 2);
-        ctx.lineTo(lineX, specTop + 24);
-        ctx.stroke();
+        ctx.lineTo(lineX, specTop + 21);
+        ctx.stroke();ctx.shadowBlur=0;
       } else {
-        ctx.fillStyle = '#94A3B8';
-        ctx.font = '600 10.5px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(transition.rangeLabel, width / 2, specTop + 17);
+        ctx.fillStyle='#b4c8d5';ctx.font='600 10.5px system-ui,sans-serif';ctx.textAlign='center';
+        ctx.fillText(transition.rangeLabel,width/2,specTop+15,specW-10);
       }
-
-      ctx.fillStyle = '#94A3B8';
-      ctx.font = '500 9.5px ui-monospace, Consolas, monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText('380 нм', specX, height - 10);
-      ctx.textAlign = 'right';
-      ctx.fillText('750 нм', specX + specW, height - 10);
+      // A separate reference ribbon is calibrated in nanometres. It does
+      // not pretend that an infrared/UV transition is a visible line.
+      ctx.fillStyle='#c0cfdb';ctx.font='500 9.2px ui-monospace,monospace';ctx.textAlign='center';
+      for(const nm of [380,450,550,650,750]){
+        const x=specX+(nm-380)/370*specW;ctx.strokeStyle='#abc5cf';ctx.lineWidth=.7;
+        ctx.beginPath();ctx.moveTo(x,specTop+35);ctx.lineTo(x,specTop+39);ctx.stroke();
+        ctx.fillText(nm===750?'750 нм':String(nm),x,specTop+51,36);
+      }
     };
 
     draw();

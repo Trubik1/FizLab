@@ -7,6 +7,7 @@ import {
   stepPendulum,
 } from '../../physics/pendulum';
 import { labAudio } from '../../utils/sound';
+import { laboratoryBench, footedStand, digitalGauge, contactShadow, finishPlate, darkFinish, screwHead } from '../mechanicsScene';
 
 export interface PendulumTelemetry {
   metrics: PendulumMetrics;
@@ -60,8 +61,9 @@ function drawVector(
 
   ctx.font = '600 11px system-ui, sans-serif';
   const tw = ctx.measureText(label).width;
-  const lx = x2 + (dx >= 0 ? 8 : -tw - 18);
-  const ly = y2 - 10;
+  const canvasW=ctx.canvas.width/ctx.getTransform().a, canvasH=ctx.canvas.height/ctx.getTransform().d;
+  const lx=Math.max(5,Math.min(canvasW-tw-17,x2 + (dx>=0?8:-tw-18)));
+  const ly=Math.max(5,Math.min(canvasH-25,y2-10));
 
   ctx.fillStyle = 'rgba(255,255,255,0.94)';
   ctx.strokeStyle = color;
@@ -207,82 +209,42 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
         );
       }
 
-      // 1. Background + grid
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, width, height);
-
-      const gridStep = 24;
-      ctx.lineWidth = 1;
-      for (let x = 0; x < width; x += gridStep) {
-        ctx.strokeStyle = x % (gridStep * 4) === 0 ? 'rgba(148,163,184,0.24)' : 'rgba(148,163,184,0.12)';
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
-      }
-      for (let y = 0; y < height; y += gridStep) {
-        ctx.strokeStyle = y % (gridStep * 4) === 0 ? 'rgba(148,163,184,0.24)' : 'rgba(148,163,184,0.12)';
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
-        ctx.stroke();
-      }
-
-      // Pivot & Stand
-      const pivotX = Math.round(width * 0.5);
-      const pivotY = 48;
-      const maxVisualLen = Math.max(80, Math.min(height - pivotY - 70, (width / 2 - 58) / Math.sin(55 * Math.PI / 180)));
-      const stringPx = Math.min(maxVisualLen, Math.max(80, curParams.lengthM * 165));
-
+      laboratoryBench(ctx,width,height);
+      // Wider desktop scene uses the entire height for a short string; mobile fits
+      // the maximum allowed swing without changing the simulation or its drag angle.
+      const pivotX = Math.round(width * .50);
+      const pivotY = width < 430 ? 68 : 62;
+      const maxVisualLen = Math.max(80, Math.min(height - pivotY - 108, (width/2-50) / Math.sin(55*Math.PI/180)));
+      const stringPx = Math.min(maxVisualLen, Math.max(78, maxVisualLen*curParams.lengthM / Math.max(.95,curParams.lengthM)));
       dragRef.current.pivotX = pivotX;
       dragRef.current.pivotY = pivotY;
+      const rodX = width < 430 ? 14 : Math.max(45,pivotX-Math.min(280,width*.36));
+      const baseY=height-26;
+      footedStand(ctx,rodX,pivotY-10,baseY,pivotX+7,width<430?32:108);
+      const protR=Math.min(89,Math.max(56,stringPx*.55));
 
-      // Top bracket
-      ctx.save();
-      ctx.fillStyle = '#334155';
-      ctx.beginPath();
-      ctx.roundRect(pivotX - 44, pivotY - 14, 88, 12, 4);
-      ctx.fill();
-
-      // Protractor arc
-      const protR = 64;
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.9)';
-      ctx.strokeStyle = '#94A3B8';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc(pivotX, pivotY, protR, 0, Math.PI);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Protractor ticks (-60..+60 deg)
-      ctx.font = '600 9.5px ui-monospace, Consolas, monospace';
-      ctx.fillStyle = '#475569';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      for (let deg = -60; deg <= 60; deg += 15) {
-        const rad = (deg * Math.PI) / 180;
-        const x1 = pivotX + Math.sin(rad) * (protR - 8);
-        const y1 = pivotY + Math.cos(rad) * (protR - 8);
-        const x2 = pivotX + Math.sin(rad) * protR;
-        const y2 = pivotY + Math.cos(rad) * protR;
-        ctx.strokeStyle = deg === 0 ? '#0284C7' : '#64748B';
-        ctx.lineWidth = deg === 0 ? 1.8 : 1;
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
+      // Clear acrylic protractor with etched calibrated tick marks and center hinge.
+      const acrylic=ctx.createLinearGradient(pivotX-protR,pivotY,pivotX+protR,pivotY+protR);
+      acrylic.addColorStop(0,'rgba(210,230,238,.83)');acrylic.addColorStop(.42,'rgba(250,253,254,.86)');acrylic.addColorStop(1,'rgba(195,219,228,.82)');
+      ctx.fillStyle=acrylic;ctx.strokeStyle='#829CA7';ctx.lineWidth=1.2;
+      ctx.beginPath();ctx.arc(pivotX,pivotY,protR,0,Math.PI);ctx.lineTo(pivotX+protR,pivotY);ctx.closePath();ctx.fill();ctx.stroke();
+      ctx.strokeStyle='rgba(255,255,255,.88)';ctx.beginPath();ctx.arc(pivotX,pivotY,protR-3,0,Math.PI);ctx.stroke();
+      for(let deg=-80;deg<=80;deg+=5) {
+        const theta=deg*Math.PI/180;const major=deg%20===0;
+        const xi=pivotX+Math.sin(theta)*(protR-(major?9:4)), yi=pivotY+Math.cos(theta)*(protR-(major?9:4));
+        const xo=pivotX+Math.sin(theta)*protR,yo=pivotY+Math.cos(theta)*protR;
+        ctx.strokeStyle=deg===0?'#087C99':'#607780';ctx.lineWidth=major?1.4:.85;
+        ctx.beginPath();ctx.moveTo(xi,yi);ctx.lineTo(xo,yo);ctx.stroke();
+        if(major && Math.abs(deg)<=60){
+          const labelR=protR-19;ctx.font='600 9px ui-monospace,Consolas,monospace';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#405761';
+          ctx.fillText(`${Math.abs(deg)}°`,pivotX+Math.sin(theta)*labelR,pivotY+Math.cos(theta)*labelR);
+        }
       }
-
-      // Vertical reference dashed line
-      ctx.strokeStyle = 'rgba(2, 132, 199, 0.35)';
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(pivotX, pivotY);
-      ctx.lineTo(pivotX, pivotY + stringPx + 22);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
+      ctx.save();ctx.setLineDash([4,5]);ctx.strokeStyle='rgba(21,108,143,.32)';ctx.lineWidth=1;
+      ctx.beginPath();ctx.moveTo(pivotX,pivotY);ctx.lineTo(pivotX,pivotY+stringPx+22);ctx.stroke();ctx.restore();
+      // A short colored arc identifies the *actual* angle, using the same pivot as the thread.
+      ctx.strokeStyle='#087C99';ctx.lineWidth=2.2;
+      ctx.beginPath();ctx.arc(pivotX,pivotY,Math.max(20,protR*.38),Math.PI/2-Math.max(0,state.angleRad),Math.PI/2-Math.min(0,state.angleRad));ctx.stroke();
 
       // Bob position
       const bobX = pivotX + Math.sin(state.angleRad) * stringPx;
@@ -292,39 +254,36 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
 
       // String
       ctx.save();
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = '#435B64';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.moveTo(pivotX, pivotY);
       ctx.lineTo(bobX, bobY);
       ctx.stroke();
 
-      // Pivot pin
-      ctx.fillStyle = '#0284C7';
-      ctx.beginPath();
-      ctx.arc(pivotX, pivotY, 4.5, 0, Math.PI * 2);
-      ctx.fill();
+      // Pivot bearing and thread attachment.
+      finishPlate(ctx,pivotX-10,pivotY-10,20,17,darkFinish,4);
+      screwHead(ctx,pivotX,pivotY,5);
 
       // Bob sphere
-      const bobR = Math.min(26, 13 + Math.round(curParams.massKg * 10));
+      const bobR = Math.min(width < 430 ? 25 : 35, (width<430?17:23)+Math.round(curParams.massKg * 10));
+      contactShadow(ctx,bobX+8,baseY-2,bobR*1.5,7,.09);
       const grad = ctx.createRadialGradient(bobX - bobR * 0.3, bobY - bobR * 0.3, 2, bobX, bobY, bobR);
-      grad.addColorStop(0, '#BAE6FD');
-      grad.addColorStop(0.55, '#0284C7');
-      grad.addColorStop(1, '#0369A1');
+      grad.addColorStop(0,'#FFF1C8');grad.addColorStop(.25,'#E3D0A3');grad.addColorStop(.68,'#B19561');grad.addColorStop(1,'#725B35');
 
       ctx.fillStyle = grad;
-      ctx.strokeStyle = '#0F172A';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#726746';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.arc(bobX, bobY, bobR, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '700 10.5px system-ui, sans-serif';
+      ctx.fillStyle = '#3D3421';
+      ctx.font = '700 11px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`${Math.round(curParams.massKg * 1000)}г`, bobX, bobY);
+      ctx.fillText(`${Math.round(curParams.massKg * 1000)} г`, bobX, bobY);
       ctx.restore();
 
       // Force & velocity vectors — start at bob perimeter so "200г" is never covered
@@ -362,13 +321,13 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
         }
       }
 
-      // Hint
-      ctx.save();
-      ctx.fillStyle = '#475569';
-      ctx.font = '500 11px system-ui, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText('Потяните шарик мышью, чтобы задать угол', 14, 22);
-      ctx.restore();
+      // Small measurement screen positioned on the bench, outside the swing.
+      const gaugeW=width<430?118:150;
+      digitalGauge(ctx,width-gaugeW-12,height-69,gaugeW,56,'УГОЛ НИТИ',`${metrics.angleDeg.toFixed(1)}°`);
+      if(width>=600)digitalGauge(ctx,18,18,150,56,'ДЛИНА НИТИ',`${curParams.lengthM.toFixed(2)} м`);
+      else {ctx.fillStyle='#3F5660';ctx.font='600 11px system-ui,sans-serif';ctx.textAlign='left';ctx.fillText(`l = ${curParams.lengthM.toFixed(2)} м`,14,20);}
+      ctx.fillStyle='#455B65';ctx.font='500 11px system-ui,sans-serif';ctx.textAlign='center';
+      ctx.fillText('Потяните груз, чтобы изменить угол',width/2,width<430?38:19,Math.min(225,width-16));
 
       animId = requestAnimationFrame(render);
     };

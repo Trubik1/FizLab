@@ -72,26 +72,22 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       const cur = paramsRef.current;
       const res = computeOptics(cur);
 
-      // 1. Background + Grid
-      ctx.fillStyle = '#FFFFFF';
+      // The bench is a side elevation of a real optical instrument.
+      const wall = ctx.createLinearGradient(0, 0, 0, height);
+      wall.addColorStop(0, '#E9EEF1');
+      wall.addColorStop(.66, '#FBFCFD');
+      wall.addColorStop(1, '#E1E8EC');
+      ctx.fillStyle = wall;
       ctx.fillRect(0, 0, width, height);
-
-      const gridStep = 24;
-      ctx.lineWidth = 1;
-      for (let x = 0; x < width; x += gridStep) {
-        ctx.strokeStyle = x % (gridStep * 4) === 0 ? 'rgba(148,163,184,0.22)' : 'rgba(148,163,184,0.1)';
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
-      }
-      for (let y = 0; y < height; y += gridStep) {
-        ctx.strokeStyle = y % (gridStep * 4) === 0 ? 'rgba(148,163,184,0.22)' : 'rgba(148,163,184,0.1)';
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
-        ctx.stroke();
-      }
+      const tableY = height - 74;
+      const tabletop = ctx.createLinearGradient(0, tableY, 0, height);
+      tabletop.addColorStop(0, '#B9C7CE');
+      tabletop.addColorStop(.12, '#DBE3E7');
+      tabletop.addColorStop(1, '#9EAFB9');
+      ctx.fillStyle = tabletop;
+      ctx.fillRect(0, tableY, width, height - tableY);
+      ctx.fillStyle = '#A0B1BB';
+      ctx.fillRect(0, tableY, width, 1.5);
 
       const lensX = Math.round(width * 0.5);
       const axisY = Math.round(height * 0.52);
@@ -106,13 +102,29 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       // 2. Optical Bench & Ruler
       const benchY = height - 34;
       ctx.save();
-      ctx.fillStyle = '#F8FAFC';
-      ctx.strokeStyle = '#94A3B8';
-      ctx.lineWidth = 1.2;
+      // Machined aluminium rail and engraved ruler.
+      ctx.fillStyle = 'rgba(22,37,48,.15)';
       ctx.beginPath();
-      ctx.roundRect(14, benchY, width - 28, 22, 4);
+      ctx.ellipse(width/2, benchY + 23, width*.47, 7, 0, 0, Math.PI*2);
+      ctx.fill();
+      const rail = ctx.createLinearGradient(0, benchY-5, 0, benchY+23);
+      rail.addColorStop(0, '#F9FCFD');
+      rail.addColorStop(.12, '#BCC9D0');
+      rail.addColorStop(.28, '#EBF0F3');
+      rail.addColorStop(.72, '#C5D0D6');
+      rail.addColorStop(.8, '#889AA6');
+      rail.addColorStop(1, '#5F737E');
+      ctx.fillStyle = rail;
+      ctx.strokeStyle = '#71838D';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(10, benchY-5, width - 20, 28, 3);
       ctx.fill();
       ctx.stroke();
+      ctx.fillStyle = '#485C68';
+      ctx.fillRect(15, benchY-2, width-30, 2);
+      ctx.fillStyle = '#A6B6BF';
+      ctx.fillRect(15, benchY+20, width-30, 1);
 
       ctx.font = '500 9.5px ui-monospace, Consolas, monospace';
       ctx.fillStyle = '#475569';
@@ -146,50 +158,60 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       ctx.setLineDash([]);
       ctx.restore();
 
-      // 4. Focal points F and 2F
-      if (!hideFocalRef.current) {
-        const fAbs = cur.focalLengthAbsCm;
-        [
-          { cm: -fAbs, lbl: 'F' },
-          { cm: fAbs, lbl: 'F' },
-          { cm: -2 * fAbs, lbl: '2F' },
-          { cm: 2 * fAbs, lbl: '2F' },
-        ].forEach((pt) => {
-          const x = lensX + pt.cm * pxPerCm;
-          if (x > 20 && x < width - 20) {
-            ctx.fillStyle = '#0284C7';
-            ctx.beginPath();
-            ctx.arc(x, axisY, 3.5, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.font = '700 11px system-ui, sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText(pt.lbl, x, axisY - 12);
-          }
-        });
-      }
-
-      // 5. Thin Lens Symbol
-      const lensHalfH = Math.min(130, height * 0.36);
+      // Optical components sit on sliding holders; the glass centre is
+      // exactly the thin-lens plane used in the construction.
+      const lensHalfH = Math.min(118, height * 0.31);
+      const drawStand = (x: number, startY: number, halfWidth: number) => {
+        ctx.save();
+        const post = ctx.createLinearGradient(x-3,0,x+3,0);
+        post.addColorStop(0,'#677C88'); post.addColorStop(.35,'#EBF2F5'); post.addColorStop(1,'#718592');
+        ctx.fillStyle=post;
+        if (startY < benchY-5) ctx.fillRect(x-2.5,startY,5,benchY-startY-5);
+        const foot = ctx.createLinearGradient(0,benchY-12,0,benchY+2);
+        foot.addColorStop(0,'#4E6876'); foot.addColorStop(.3,'#77909A'); foot.addColorStop(1,'#233A46');
+        ctx.fillStyle=foot;
+        ctx.beginPath(); ctx.roundRect(x-halfWidth,benchY-12,2*halfWidth,14,3); ctx.fill();
+        ctx.strokeStyle='#1E3440'; ctx.lineWidth=.8; ctx.stroke();
+        if (halfWidth > 5) {
+          ctx.fillStyle='#233B47'; ctx.beginPath(); ctx.arc(x+halfWidth-3,benchY-6,2.5,0,Math.PI*2); ctx.fill();
+        }
+        ctx.restore();
+      };
+      const lensTop = axisY-lensHalfH, lensBottom = axisY+lensHalfH;
+      const objectSpacing = cur.objectDistanceCm*pxPerCm;
+      const screenSpacing = cur.screenDistanceCm*pxPerCm;
+      const lensThickness = Math.max(3.5,Math.min(14,objectSpacing*.44,screenSpacing*.44));
+      drawStand(lensX,lensBottom,Math.min(15,Math.max(5,objectSpacing*.4),Math.max(5,screenSpacing*.4)));
       ctx.save();
-      ctx.strokeStyle = '#0284C7';
-      ctx.fillStyle = 'rgba(14, 165, 233, 0.14)';
-      ctx.lineWidth = 2.6;
+      const lensGlass = ctx.createLinearGradient(lensX-lensThickness,axisY,lensX+lensThickness,axisY);
+      lensGlass.addColorStop(0,'rgba(79,160,188,.40)');
+      lensGlass.addColorStop(.22,'rgba(237,252,255,.92)');
+      lensGlass.addColorStop(.58,'rgba(160,222,238,.35)');
+      lensGlass.addColorStop(.86,'rgba(200,241,249,.75)');
+      lensGlass.addColorStop(1,'rgba(76,143,175,.56)');
+      ctx.fillStyle=lensGlass; ctx.strokeStyle='#5B9CB4'; ctx.lineWidth=1.25;
       ctx.beginPath();
-      ctx.moveTo(lensX, axisY - lensHalfH);
-      ctx.lineTo(lensX, axisY + lensHalfH);
-      ctx.stroke();
-
-      // Lens arrowheads
-      const arrowSize = 10;
-      const dir = cur.lensType === 'converging' ? 1 : -1;
-      [axisY - lensHalfH, axisY + lensHalfH].forEach((yEnd, idx) => {
-        const signY = idx === 0 ? 1 : -1;
-        ctx.beginPath();
-        ctx.moveTo(lensX - arrowSize * 0.7, yEnd + signY * arrowSize * dir);
-        ctx.lineTo(lensX, yEnd);
-        ctx.lineTo(lensX + arrowSize * 0.7, yEnd + signY * arrowSize * dir);
-        ctx.stroke();
-      });
+      if(cur.lensType === 'converging') {
+        ctx.moveTo(lensX,lensTop);
+        ctx.bezierCurveTo(lensX+lensThickness*1.65,lensTop+28,lensX+lensThickness*1.65,lensBottom-28,lensX,lensBottom);
+        ctx.bezierCurveTo(lensX-lensThickness*1.65,lensBottom-28,lensX-lensThickness*1.65,lensTop+28,lensX,lensTop);
+      } else {
+        ctx.moveTo(lensX-lensThickness,lensTop);
+        ctx.bezierCurveTo(lensX-lensThickness*.23,lensTop+52,lensX-lensThickness*.23,lensBottom-52,lensX-lensThickness,lensBottom);
+        ctx.lineTo(lensX+lensThickness,lensBottom);
+        ctx.bezierCurveTo(lensX+lensThickness*.23,lensBottom-52,lensX+lensThickness*.23,lensTop+52,lensX+lensThickness,lensTop);
+      }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      // Brackets at the very edges avoid blocking either ray.
+      const mountW = Math.max(9,lensThickness*2+6);
+      const mount = ctx.createLinearGradient(lensX-mountW/2,0,lensX+mountW/2,0);
+      mount.addColorStop(0,'#253D4A'); mount.addColorStop(.45,'#78939E'); mount.addColorStop(1,'#29414D');
+      ctx.fillStyle=mount;
+      ctx.beginPath(); ctx.roundRect(lensX-mountW/2,lensTop-6,mountW,6,2); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(lensX-mountW/2,lensBottom,mountW,7,2); ctx.fill();
+      // A subtle plane indicator makes the idealization explicit.
+      ctx.strokeStyle='rgba(37,111,140,.55)'; ctx.lineWidth=1; ctx.setLineDash([3,4]);
+      ctx.beginPath(); ctx.moveTo(lensX,lensTop+4); ctx.lineTo(lensX,lensBottom-4); ctx.stroke();
       ctx.restore();
 
       // 6. Object Arrow
@@ -197,7 +219,16 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       const objTipY = axisY - cur.objectHeightCm * pxPerCmY;
       dragRef.current.objX = objX;
 
+      // Illuminated arrow target mounted on its sliding carriage.
+      const targetHalfW = Math.max(2,Math.min(10,(lensX-objX)*.32));
+      drawStand(objX,axisY+4,Math.min(13,Math.max(4,objectSpacing*.32)));
       ctx.save();
+      ctx.fillStyle='#354D58';
+      ctx.beginPath();
+      ctx.roundRect(objX-targetHalfW,objTipY-5,targetHalfW*2,axisY-objTipY+9,2); ctx.fill();
+      ctx.strokeStyle='#7D959E'; ctx.lineWidth=1; ctx.stroke();
+      ctx.fillStyle='#E9F1F3';
+      ctx.fillRect(objX-targetHalfW+1,objTipY-3,Math.max(2,2*targetHalfW-2),axisY-objTipY+6);
       ctx.strokeStyle = '#DC2626';
       ctx.fillStyle = '#DC2626';
       ctx.lineWidth = 3;
@@ -219,13 +250,20 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       // 7. Screen (draggable)
       const screenX = lensX + cur.screenDistanceCm * pxPerCm;
       dragRef.current.screenX = screenX;
+      const screenTop=axisY-lensHalfH*.88, screenBottom=axisY+lensHalfH*.88;
+      drawStand(screenX,screenBottom,Math.min(14,Math.max(4,screenSpacing*.33)));
       ctx.save();
-      ctx.strokeStyle = res.isFocusedOnScreen ? '#059669' : '#475569';
-      ctx.lineWidth = res.isFocusedOnScreen ? 4 : 3;
-      ctx.beginPath();
-      ctx.moveTo(screenX, axisY - lensHalfH * 0.88);
-      ctx.lineTo(screenX, axisY + lensHalfH * 0.88);
-      ctx.stroke();
+      const plateW=Math.max(3,Math.min(13,screenSpacing*.42));
+      ctx.fillStyle='#627782';
+      ctx.beginPath();ctx.moveTo(screenX,screenTop);ctx.lineTo(screenX+plateW,screenTop+5);
+      ctx.lineTo(screenX+plateW,screenBottom+5);ctx.lineTo(screenX,screenBottom);ctx.closePath();ctx.fill();
+      const plate=ctx.createLinearGradient(screenX,0,screenX+plateW,0);
+      plate.addColorStop(0,'#F5FAFA');plate.addColorStop(.55,'#C8D5D9');plate.addColorStop(1,'#9AACB5');
+      ctx.fillStyle=plate;
+      ctx.fillRect(screenX-1,screenTop+2,plateW-2,screenBottom-screenTop-4);
+      ctx.strokeStyle=res.isFocusedOnScreen?'#0C936E':'#526975';
+      ctx.lineWidth=res.isFocusedOnScreen?2.5:1.3;
+      ctx.beginPath();ctx.moveTo(screenX,screenTop);ctx.lineTo(screenX,screenBottom);ctx.stroke();
       ctx.fillStyle = res.isFocusedOnScreen ? '#059669' : '#475569';
       ctx.font = '700 10.5px system-ui, sans-serif';
       ctx.textAlign = 'center';
@@ -236,6 +274,47 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       );
       ctx.restore();
 
+      // 4. Focal points F and 2F
+      if (!hideFocalRef.current) {
+        const fAbs = cur.focalLengthAbsCm;
+        [
+          { cm: -fAbs, lbl: 'F' },
+          { cm: fAbs, lbl: 'F' },
+          { cm: -2 * fAbs, lbl: '2F' },
+          { cm: 2 * fAbs, lbl: '2F' },
+        ].forEach((pt) => {
+          const x = lensX + pt.cm * pxPerCm;
+          if (x > 20 && x < width - 20) {
+            ctx.fillStyle = '#0284C7';
+            ctx.beginPath();
+            ctx.arc(x, axisY, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.font = '700 11px system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            const markerY=axisY+15+(pt.lbl==='2F' && fAbs*pxPerCm<23?12:0);
+            const labelW=ctx.measureText(pt.lbl).width+5;
+            ctx.fillStyle='rgba(246,250,252,.94)';
+            ctx.beginPath();ctx.roundRect(x-labelW/2,markerY-10,labelW,13,2);ctx.fill();
+            ctx.fillStyle='#08678E';ctx.fillText(pt.lbl,x,markerY);
+          }
+        });
+      }
+
+      // Solid rays carry light as far as the screen if they hit it. In free
+      // exploration, thin dashed continuations show the ideal construction
+      // beyond the screen, never additional light.
+      const drawOutgoing=(startY:number,slope:number,color:string)=>{
+        const endX=width-14;
+        const yAtScreen=startY+slope*(screenX-lensX);
+        const intercepted=screenX<endX && yAtScreen>=screenTop && yAtScreen<=screenBottom;
+        const stopX=intercepted?screenX:endX;
+        ctx.strokeStyle=color;
+        ctx.beginPath();ctx.moveTo(lensX,startY);ctx.lineTo(stopX,startY+slope*(stopX-lensX));ctx.stroke();
+        if(intercepted&&!hideFocalRef.current&&!res.isFocusedOnScreen){
+          ctx.save();ctx.globalAlpha=.55;ctx.setLineDash([5,4]);
+          ctx.beginPath();ctx.moveTo(screenX,yAtScreen);ctx.lineTo(endX,startY+slope*(endX-lensX));ctx.stroke();ctx.restore();
+        }
+      };
       // 8. Rays & Image
       if (res.isAtFocus) {
         if (showRaysRef.current) {
@@ -246,24 +325,23 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
           const fX = lensX + cur.focalLengthAbsCm * pxPerCm;
           ctx.beginPath();
           ctx.moveTo(objX, objTipY);
-          ctx.lineTo(lensX, objTipY);
+          ctx.lineTo(lensX, objTipY);ctx.stroke();
           const slope1 = (axisY - objTipY) / (fX - lensX);
-          ctx.lineTo(width - 14, objTipY + slope1 * (width - 14 - lensX));
-          ctx.stroke();
+          drawOutgoing(objTipY,slope1,'#D97706');
 
           // Ray 2: through optical center
           const slope2 = (axisY - objTipY) / (lensX - objX);
           ctx.beginPath();
           ctx.moveTo(objX, objTipY);
-          ctx.lineTo(width - 14, objTipY + slope2 * (width - 14 - objX));
-          ctx.stroke();
+          ctx.lineTo(lensX,axisY);ctx.stroke();
+          drawOutgoing(axisY,slope2,'#D97706');
           ctx.restore();
         }
         ctx.save();
         ctx.fillStyle = '#B45309';
         ctx.font = '700 12px system-ui, sans-serif';
         ctx.textAlign = 'right';
-        ctx.fillText('d = F: выходят параллельные лучи', width - 14, 23);
+        ctx.fillText('d = F: выходят параллельные лучи', width - 14, 29);
         ctx.restore();
       } else if (res.imageDistanceCm !== null && res.imageHeightCm !== null) {
         const bCm = res.imageDistanceCm;
@@ -279,24 +357,17 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
           ctx.strokeStyle = '#D97706';
           ctx.beginPath();
           ctx.moveTo(objX, objTipY);
-          ctx.lineTo(lensX, objTipY);
-          if (cur.lensType === 'converging') {
-            const slope = (axisY - objTipY) / (cur.focalLengthAbsCm * pxPerCm);
-            ctx.lineTo(width - 14, objTipY + slope * (width - 14 - lensX));
-          } else {
-            const leftFX = lensX - cur.focalLengthAbsCm * pxPerCm;
-            const slope = (objTipY - axisY) / (lensX - leftFX);
-            ctx.lineTo(width - 14, objTipY + slope * (width - 14 - lensX));
-          }
-          ctx.stroke();
+          ctx.lineTo(lensX, objTipY);ctx.stroke();
+          const focalSlope=(cur.lensType==='converging'?1:-1)*(axisY-objTipY)/(cur.focalLengthAbsCm*pxPerCm);
+          drawOutgoing(objTipY,focalSlope,'#D97706');
 
           // Ray 2: Through optical center
           ctx.strokeStyle = '#0284C7';
           const slopeCenter = (axisY - objTipY) / (lensX - objX);
           ctx.beginPath();
           ctx.moveTo(objX, objTipY);
-          ctx.lineTo(width - 14, objTipY + slopeCenter * (width - 14 - objX));
-          ctx.stroke();
+          ctx.lineTo(lensX,axisY);ctx.stroke();
+          drawOutgoing(axisY,slopeCenter,'#0284C7');
 
           // Virtual dashed extensions if virtual image (b < 0)
           if (!res.isReal && !hideFocalRef.current) {
@@ -335,7 +406,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
           ctx.fillStyle = '#0369A1';
           ctx.font = '700 11.5px system-ui, sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText(`За краем схемы: b = ${bCm.toFixed(1)} см`, lensX, 22);
+          ctx.fillText(`За краем схемы: b = ${bCm.toFixed(1)} см`, lensX, 29);
           ctx.restore();
         } else {
           // Draw image arrow
@@ -361,11 +432,13 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
 
           ctx.font = '700 10.5px system-ui, sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText(
-            res.isReal ? `Действ. (b=${bCm.toFixed(0)} см)` : `Мнимое (b=${bCm.toFixed(0)} см)`,
-            Math.max(64, Math.min(width - 64, imgX)),
-            res.isInverted ? Math.min(benchY - 3, imgTipY + 16) : Math.max(75, imgTipY - 14)
-          );
+          const imageLabel=res.isReal ? `Действ. (b=${bCm.toFixed(0)} см)` : `Мнимое (b=${bCm.toFixed(0)} см)`;
+          const labelX=Math.max(64,Math.min(width-64,imgX));
+          const labelY=res.isInverted?Math.min(benchY-16,Math.max(imgTipY+18,axisY+55)):Math.max(75,Math.min(imgTipY-14,axisY-27));
+          const labelW=ctx.measureText(imageLabel).width+8;
+          ctx.fillStyle='rgba(245,250,252,.93)';
+          ctx.beginPath();ctx.roundRect(labelX-labelW/2,labelY-11,labelW,15,3);ctx.fill();
+          ctx.fillStyle=imgColor;ctx.fillText(imageLabel,labelX,labelY);
           ctx.restore();
         }
       }
@@ -374,7 +447,8 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       ctx.fillStyle = '#475569';
       ctx.font = '500 11px system-ui, sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText('Вертикальный масштаб отдельный', 14, height - 39);
+      ctx.font = '500 10px system-ui, sans-serif';
+      ctx.fillText('Вертикальный масштаб отдельный', 14, 15);
       ctx.restore();
     };
 

@@ -207,50 +207,71 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
         });
       }
 
-      // 1. Background
-      ctx.fillStyle = '#FFFFFF';
+      // Neutral laboratory bench, with depth but no distraction from the measurement.
+      const compact = width < 460;
+      const bg = ctx.createLinearGradient(0, 0, 0, height);
+      bg.addColorStop(0, '#e9eff3');
+      bg.addColorStop(.72, '#f7fafb');
+      bg.addColorStop(.73, '#dce5e9');
+      bg.addColorStop(1, '#c7d4db');
+      ctx.fillStyle = bg;
       ctx.fillRect(0, 0, width, height);
+      const light = ctx.createRadialGradient(width * .46, height * .26, 8, width * .46, height * .26, width * .65);
+      light.addColorStop(0, 'rgba(255,255,255,.78)');
+      light.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = light; ctx.fillRect(0, 0, width, height);
+      ctx.strokeStyle = 'rgba(71,85,105,.13)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(0,height*.73); ctx.lineTo(width,height*.73); ctx.stroke();
 
-      const gridStep = 24;
-      ctx.lineWidth = 1;
-      for (let x = 0; x < width; x += gridStep) {
-        ctx.strokeStyle = 'rgba(148,163,184,0.14)';
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
-      }
-      for (let y = 0; y < height; y += gridStep) {
-        ctx.strokeStyle = 'rgba(148,163,184,0.14)';
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
-        ctx.stroke();
-      }
-
-      // Vessel geometry centered cleanly
+      // The vessel uses the same normalized liquid-level mapping as the physical model.
       const centerX = Math.round(width * 0.5);
-      const vesselW = Math.min(180, Math.round(width * 0.36));
+      const vesselW = Math.min(232, Math.round(width * (compact ? .46 : .39)));
       const vesselLeft = centerX - vesselW / 2;
       const vesselRight = centerX + vesselW / 2;
       const vesselTop = 104;
       const vesselBottom = height - 28;
       const vesselH = vesselBottom - vesselTop;
+      const glassTop = vesselTop + 20;
+      const glassRadius = Math.min(11,vesselW*.055);
+
+      // Stand: weighted steel foot, upright rod and a horizontal clamp.
+      if (curParams.isSuspended) {
+        const rodX = Math.max(20,vesselLeft-(compact?26:68));
+        const footW = compact?47:86;
+        const rodGrad = ctx.createLinearGradient(rodX-5,0,rodX+6,0);
+        rodGrad.addColorStop(0,'#52616c');rodGrad.addColorStop(.38,'#f1f5f7');rodGrad.addColorStop(.7,'#acbac3');rodGrad.addColorStop(1,'#475762');
+        ctx.fillStyle='rgba(36,50,60,.16)';ctx.beginPath();ctx.ellipse(rodX, vesselBottom+10,footW*.7,8,0,0,Math.PI*2);ctx.fill();
+        const footGrad=ctx.createLinearGradient(0,vesselBottom-13,0,vesselBottom+8);
+        footGrad.addColorStop(0,'#647783');footGrad.addColorStop(1,'#263943');
+        ctx.fillStyle=footGrad;ctx.beginPath();ctx.roundRect(rodX-footW/2,vesselBottom-11,footW,17,5);ctx.fill();
+        ctx.fillStyle=rodGrad;ctx.beginPath();ctx.roundRect(rodX-4,12,9,vesselBottom-17,4);ctx.fill();
+        ctx.fillStyle='#526571';ctx.beginPath();ctx.roundRect(rodX-8,12,centerX-rodX+13,9,3);ctx.fill();
+        ctx.fillStyle='#dce6eb';ctx.fillRect(rodX,14,centerX-rodX,2);
+        ctx.fillStyle='#334856';ctx.beginPath();ctx.roundRect(rodX-11,8,23,20,4);ctx.fill();
+        ctx.fillStyle='#96aab5';ctx.beginPath();ctx.arc(rodX-5,18,3,0,Math.PI*2);ctx.fill();
+      }
+      // Beaker back and foot shadow.
+      ctx.fillStyle='rgba(34,62,79,.16)';ctx.beginPath();ctx.ellipse(centerX,vesselBottom+5,vesselW*.57,8,0,0,Math.PI*2);ctx.fill();
+      const glass=ctx.createLinearGradient(vesselLeft,0,vesselRight,0);
+      glass.addColorStop(0,'rgba(126,177,196,.26)');glass.addColorStop(.12,'rgba(255,255,255,.78)');
+      glass.addColorStop(.3,'rgba(225,245,251,.23)');glass.addColorStop(.82,'rgba(237,248,250,.34)');glass.addColorStop(1,'rgba(100,153,177,.28)');
+      ctx.fillStyle=glass;ctx.beginPath();ctx.roundRect(vesselLeft,glassTop,vesselW,vesselBottom-glassTop,[0,0,glassRadius,glassRadius]);ctx.fill();
+      ctx.strokeStyle='rgba(65,108,129,.48)';ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(centerX,glassTop,vesselW/2,7,0,0,Math.PI*2);ctx.stroke();
 
       const normToY = (n: number): number => vesselTop + n * vesselH;
       const surfaceY = normToY(stepRes.surfaceYNorm);
 
-      // 2. Liquid inside vessel (cleanly clipped rectangle — no sticking corners!)
+      // Liquid level stays horizontal and calibrated to the scale; depth is illustrative.
       ctx.save();
-      ctx.fillStyle = curLiquid.color;
-      ctx.fillRect(vesselLeft + 2, surfaceY, vesselW - 4, vesselBottom - surfaceY - 1);
-
-      ctx.strokeStyle = curLiquid.surfaceColor;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(vesselLeft + 2, surfaceY);
-      ctx.lineTo(vesselRight - 2, surfaceY);
-      ctx.stroke();
+      ctx.beginPath();ctx.roundRect(vesselLeft+2,glassTop,vesselW-4,vesselBottom-glassTop-1,[0,0,glassRadius,glassRadius]);ctx.clip();
+      const fluid=ctx.createLinearGradient(0,surfaceY,0,vesselBottom);
+      fluid.addColorStop(0,curLiquid.color);fluid.addColorStop(1,curLiquid.surfaceColor);
+      ctx.fillStyle=fluid;ctx.fillRect(vesselLeft+2,surfaceY,vesselW-4,vesselBottom-surfaceY);
+      const glint=ctx.createLinearGradient(vesselLeft,0,vesselRight,0);
+      glint.addColorStop(0,'rgba(255,255,255,.26)');glint.addColorStop(.19,'rgba(255,255,255,.02)');glint.addColorStop(.8,'rgba(255,255,255,.02)');glint.addColorStop(1,'rgba(15,70,100,.15)');
+      ctx.fillStyle=glint;ctx.fillRect(vesselLeft+2,surfaceY,vesselW-4,vesselBottom-surfaceY);
+      ctx.fillStyle=curLiquid.color;ctx.beginPath();ctx.ellipse(centerX,surfaceY,vesselW/2-3,4.5,0,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle=curLiquid.surfaceColor;ctx.lineWidth=1.7;ctx.beginPath();ctx.moveTo(vesselLeft+3,surfaceY);ctx.lineTo(vesselRight-3,surfaceY);ctx.stroke();
       ctx.restore();
 
       // 3. Body
@@ -276,55 +297,58 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
         } else ctx.lineTo(centerX, bodyY);
         ctx.stroke();
 
-        ctx.fillStyle = '#F8FAFC';
-        ctx.strokeStyle = '#0284C7';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.roundRect(centerX - dynaW / 2, dynaY, dynaW, dynaH, 8);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = '#334155';
-        ctx.font = '700 9.5px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('ДИНАМОМЕТР', centerX, dynaY + 15);
-
-        ctx.fillStyle = '#0369A1';
-        ctx.font = '700 15px ui-monospace, Consolas, monospace';
-        ctx.fillText(`${stepRes.forces.dynamometerN.toFixed(2)} Н`, centerX, dynaY + 38);
+        // Handheld digital dynamometer, backlit instrument display.
+        const housing=ctx.createLinearGradient(0,dynaY,0,dynaY+dynaH);
+        housing.addColorStop(0,'#536776');housing.addColorStop(.28,'#354c59');housing.addColorStop(1,'#203540');
+        ctx.fillStyle=housing;ctx.strokeStyle='#203641';ctx.lineWidth=1;
+        ctx.beginPath();ctx.roundRect(centerX-dynaW/2,dynaY+5,dynaW,dynaH,8);ctx.fill();ctx.stroke();
+        ctx.fillStyle='#c5d7dd';ctx.beginPath();ctx.roundRect(centerX-dynaW/2+7,dynaY+24,dynaW-14,27,4);ctx.fill();
+        ctx.fillStyle='#d6e1e6';ctx.font='600 8.8px system-ui, sans-serif';ctx.textAlign='center';
+        ctx.fillText('ДИНАМОМЕТР',centerX,dynaY+18);
+        ctx.fillStyle='#173643';ctx.font='700 16px ui-monospace, Consolas, monospace';
+        ctx.fillText(`${stepRes.forces.dynamometerN.toFixed(2)} Н`,centerX,dynaY+43);
+        ctx.fillStyle='#7dbd92';ctx.beginPath();ctx.arc(centerX+dynaW/2-9,dynaY+13,2,0,Math.PI*2);ctx.fill();
         ctx.restore();
       }
 
-      // Draw body block
+      // Bevel and material tone make the body look like a physical specimen.
       ctx.save();
-      ctx.fillStyle = curMaterial.fillColor;
-      ctx.strokeStyle = curMaterial.strokeColor;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.roundRect(bodyX, bodyY, bodyW, bodyH, 6);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#0F172A';
-      ctx.font = '700 11.5px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const labelY = bodyW >= 80 ? bodyCenterY - 8 : bodyY - 23;
-      ctx.fillText(curMaterial.name, centerX, labelY);
-      ctx.font = '600 10.5px ui-monospace, Consolas, monospace';
-      ctx.fillText(`${curParams.bodyVolumeCm3} см³`, centerX, labelY + 16);
+      const sample=ctx.createLinearGradient(bodyX,bodyY,bodyX+bodyW,bodyY+bodyH*.16);
+      sample.addColorStop(0,curMaterial.strokeColor);sample.addColorStop(.18,curMaterial.fillColor);
+      sample.addColorStop(.55,curMaterial.fillColor);sample.addColorStop(1,curMaterial.strokeColor);
+      ctx.fillStyle=sample;ctx.strokeStyle=curMaterial.strokeColor;ctx.lineWidth=1.5;
+      ctx.beginPath();ctx.roundRect(bodyX,bodyY,bodyW,bodyH,Math.min(5,bodyW*.2));ctx.fill();ctx.stroke();
+      ctx.strokeStyle='rgba(255,255,255,.64)';ctx.lineWidth=1;ctx.beginPath();
+      ctx.moveTo(bodyX+3,bodyY+bodyH-4);ctx.lineTo(bodyX+3,bodyY+4);ctx.lineTo(bodyX+bodyW-4,bodyY+4);ctx.stroke();
+      // Visible water tint on the submerged portion of the specimen.
+      if (surfaceY < bodyY+bodyH) {
+        ctx.save();ctx.beginPath();ctx.roundRect(bodyX,bodyY,bodyW,bodyH,Math.min(5,bodyW*.2));ctx.clip();
+        ctx.globalAlpha=.28;ctx.fillStyle=curLiquid.surfaceColor;
+        ctx.fillRect(bodyX,Math.max(surfaceY,bodyY),bodyW,bodyY+bodyH-Math.max(surfaceY,bodyY));ctx.restore();
+      }
+      ctx.fillStyle='#20343e';ctx.font='700 11px system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+      const labelY=bodyW>=85 ? bodyCenterY-8 : bodyY-22;
+      const labelX=bodyW>=85 ? centerX : Math.min(vesselRight+44,width-49);
+      const specimenInfoY=glassTop+29;
+      const actualLabelY=bodyW>=85 ? labelY : (Math.abs(surfaceY-specimenInfoY)<37 ? specimenInfoY+52 : specimenInfoY);
+      ctx.fillStyle='#20343e';ctx.fillText(curMaterial.name,labelX,actualLabelY,Math.max(68,Math.min(95,width-labelX+45)));
+      ctx.font='600 10.5px ui-monospace, Consolas, monospace';
+      ctx.fillText(`${curParams.bodyVolumeCm3} см³`,labelX,actualLabelY+15);
       ctx.restore();
 
       // 4. Glass vessel walls & graduated ml scale
       ctx.save();
-      ctx.strokeStyle = '#1E293B';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(vesselLeft, vesselTop + 20);
-      ctx.lineTo(vesselLeft, vesselBottom);
-      ctx.lineTo(vesselRight, vesselBottom);
-      ctx.lineTo(vesselRight, vesselTop + 20);
-      ctx.stroke();
+      ctx.strokeStyle = '#587b8b';ctx.lineWidth=2;
+      ctx.beginPath();ctx.moveTo(vesselLeft,glassTop);
+      ctx.lineTo(vesselLeft,vesselBottom-glassRadius);
+      ctx.quadraticCurveTo(vesselLeft,vesselBottom,vesselLeft+glassRadius,vesselBottom);
+      ctx.lineTo(vesselRight-glassRadius,vesselBottom);
+      ctx.quadraticCurveTo(vesselRight,vesselBottom,vesselRight,vesselBottom-glassRadius);
+      ctx.lineTo(vesselRight,glassTop);ctx.stroke();
+      ctx.strokeStyle='rgba(255,255,255,.88)';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(vesselLeft+5,glassTop+10);ctx.lineTo(vesselLeft+5,vesselBottom-13);ctx.stroke();
+      ctx.strokeStyle='rgba(68,117,140,.58)';ctx.lineWidth=1.5;ctx.beginPath();ctx.ellipse(centerX,glassTop,vesselW/2,7,0,0,Math.PI*2);ctx.stroke();
+      // Pouring lip and glass reflection without changing measurement geometry.
+      ctx.strokeStyle='rgba(255,255,255,.85)';ctx.beginPath();ctx.ellipse(centerX,glassTop,vesselW/2-3,4,0,0,Math.PI*2);ctx.stroke();
 
       ctx.font = '600 10px ui-monospace, Consolas, monospace';
       ctx.fillStyle = '#334155';
@@ -337,8 +361,8 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
         ctx.strokeStyle = '#475569';
         ctx.lineWidth = isMajor ? 1.5 : 1;
         ctx.beginPath();
-        ctx.moveTo(vesselLeft, y);
-        ctx.lineTo(vesselLeft + (isMajor ? 12 : 7), y);
+        ctx.moveTo(vesselLeft+8, y);
+        ctx.lineTo(vesselLeft + (isMajor ? 21 : 15), y);
         ctx.stroke();
         if (isMajor) {
           ctx.fillText(`${ml}`, vesselLeft - 6, y);
@@ -350,7 +374,7 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
       ctx.fillStyle = '#0369A1';
       ctx.font = '700 11px ui-monospace, Consolas, monospace';
       ctx.textAlign = 'left';
-      ctx.fillText(`◄ ${liquidLevelMl.toFixed(0)} мл`, vesselRight + 8, surfaceY);
+      ctx.fillText(`◄ ${liquidLevelMl.toFixed(0)} мл`, Math.min(vesselRight + 8,width-68), surfaceY);
       ctx.restore();
 
       // 5. Force Vectors — arrows start at top/bottom edge of body, labels sit cleanly OUTSIDE the vessel!
@@ -367,8 +391,8 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
           fgEnd,
           '#DC2626',
           `Fтяж = ${stepRes.forces.gravityN.toFixed(2)} Н`,
-          vesselRight + 12,
-          Math.min(vesselBottom - 26, Math.max(surfaceY + 22, bodyCenterY + 12))
+          compact ? width - 105 : vesselRight + 12,
+          compact ? 84 : Math.min(vesselBottom - 26, Math.max(surfaceY + 22, bodyCenterY + 12))
         );
 
         const faLen = Math.min(72, stepRes.forces.buoyancyN * scale);
@@ -386,8 +410,8 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
             faEnd,
             '#059669',
             faLabel,
-            Math.max(10, vesselLeft - 42 - faPillW),
-            Math.max(vesselTop + 20, bodyCenterY - 24)
+            compact ? 8 : Math.max(10, vesselLeft - 80 - faPillW),
+            compact ? 84 : Math.max(vesselTop + 20, bodyCenterY - 24)
           );
         }
       }

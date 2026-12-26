@@ -27,10 +27,13 @@ function drawRayArrow(
   ctx.fillStyle = color;
   ctx.lineWidth = lineWidth;
   ctx.lineCap = 'round';
+  // A faint optical glow surrounds an exact, crisp geometric centreline.
+  ctx.shadowColor = color; ctx.shadowBlur = 7;
   ctx.beginPath();
   ctx.moveTo(x1, y1);
   ctx.lineTo(x2, y2);
   ctx.stroke();
+  ctx.shadowBlur = 0;
 
   // Midpoint directional arrowhead
   const head = 9;
@@ -97,22 +100,45 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
       dragRef.current.cx = cx;
       dragRef.current.cy = cy;
 
-      // Optical table background
-      ctx.fillStyle = '#0F172A';
-      ctx.fillRect(0, 0, width, height);
-
-      // Medium 2 lower half-space tint
-      ctx.fillStyle =
-        cur.n2 > cur.n1 ? 'rgba(56, 189, 248, 0.12)' : 'rgba(148, 163, 184, 0.04)';
-      ctx.fillRect(0, cy, width, height - cy);
-
+      // Overhead view of a dark optical worktable. Mounting holes are
+      // deliberately subdued so light rays and angle marks stay dominant.
+      const table = ctx.createRadialGradient(cx,cy,6,cx,cy,Math.max(width,height)*.66);
+      table.addColorStop(0,'#243843');
+      table.addColorStop(.72,'#142630');
+      table.addColorStop(1,'#0F1D25');
+      ctx.fillStyle=table;
+      ctx.fillRect(0,0,width,height);
+      for(let x=18;x<width-10;x+=28) for(let y=15;y<height-12;y+=28){
+        ctx.fillStyle='rgba(5,13,18,.26)'; ctx.beginPath();ctx.arc(x,y,1.5,0,2*Math.PI);ctx.fill();
+        ctx.fillStyle='rgba(211,230,234,.08)';ctx.beginPath();ctx.arc(x,y+1,1,0,Math.PI);ctx.fill();
+      }
       const rDisk = Math.min(width, height) * 0.36;
+      const outerR=rDisk+18;
+      const ring=ctx.createLinearGradient(cx-outerR,cy-outerR,cx+outerR,cy+outerR);
+      ring.addColorStop(0,'#607682');ring.addColorStop(.3,'#A0B0B8');ring.addColorStop(.48,'#435B67');
+      ring.addColorStop(.8,'#859AA4');ring.addColorStop(1,'#304550');
+      ctx.save();ctx.shadowColor='rgba(0,0,0,.6)';ctx.shadowBlur=12;ctx.shadowOffsetY=5;
+      ctx.fillStyle=ring;ctx.beginPath();ctx.arc(cx,cy,outerR,0,2*Math.PI);ctx.fill();ctx.restore();
+      ctx.strokeStyle='#A5B7C0';ctx.lineWidth=1.1;ctx.beginPath();ctx.arc(cx,cy,outerR-1,0,2*Math.PI);ctx.stroke();
+      ctx.fillStyle='#192D39';ctx.beginPath();ctx.arc(cx,cy,rDisk+13,0,2*Math.PI);ctx.fill();
+      ctx.strokeStyle='#58717E';ctx.lineWidth=1.4;ctx.beginPath();ctx.arc(cx,cy,rDisk+13,0,2*Math.PI);ctx.stroke();
+      // Engraved face below the glass; show the density difference only in
+      // the actual sample, rather than painting an infinite block.
+      const face=ctx.createRadialGradient(cx-12,cy-10,2,cx,cy,rDisk);
+      face.addColorStop(0,'#2C4350');face.addColorStop(1,'#152A34');
+      ctx.fillStyle=face;ctx.beginPath();ctx.arc(cx,cy,rDisk-2,0,2*Math.PI);ctx.fill();
 
       // Semicircular glass prism block (in denser medium side)
       ctx.save();
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
-      ctx.strokeStyle = '#38BDF8';
-      ctx.lineWidth = 2;
+      const glass=ctx.createLinearGradient(cx-rDisk,cy-rDisk*.2,cx+rDisk,cy+rDisk*.5);
+      glass.addColorStop(0,'rgba(139,214,236,.48)');
+      glass.addColorStop(.13,'rgba(209,246,250,.35)');
+      glass.addColorStop(.42,'rgba(86,181,215,.22)');
+      glass.addColorStop(.78,'rgba(102,208,227,.28)');
+      glass.addColorStop(1,'rgba(206,250,255,.48)');
+      ctx.fillStyle=glass;
+      ctx.strokeStyle='#88CADB';
+      ctx.lineWidth=1.65;
       ctx.beginPath();
       if (cur.n2 !== cur.n1) {
         if (cur.n2 > cur.n1) {
@@ -121,44 +147,48 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
           ctx.arc(cx, cy, rDisk * 0.86, Math.PI, Math.PI * 2, false);
         }
         ctx.closePath();
-        ctx.fill();
+        ctx.shadowColor='rgba(41,143,177,.25)';ctx.shadowBlur=4;
+        ctx.fill();ctx.shadowBlur=0;ctx.stroke();
+        ctx.strokeStyle='rgba(209,250,255,.55)';ctx.lineWidth=1.25;
+        ctx.beginPath();
+        ctx.arc(cx,cy,rDisk*.86-3,cur.n2>cur.n1?0:Math.PI,cur.n2>cur.n1?Math.PI:2*Math.PI);
         ctx.stroke();
       }
       ctx.restore();
 
       // Goniometer ring
       ctx.save();
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.4)';
+      ctx.strokeStyle = 'rgba(182,207,216,.6)';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.arc(cx, cy, rDisk, 0, Math.PI * 2);
       ctx.stroke();
 
       ctx.font = '500 9.5px ui-monospace, Consolas, monospace';
-      ctx.fillStyle = '#94A3B8';
+      ctx.fillStyle = '#D0E2E8';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      for (let deg = 0; deg < 360; deg += 15) {
+      for (let deg = 0; deg < 360; deg += 5) {
         const rad = (deg * Math.PI) / 180;
-        const inner = deg % 30 === 0 ? rDisk - 10 : rDisk - 5;
-        ctx.strokeStyle = deg % 90 === 0 ? '#64748B' : 'rgba(148, 163, 184, 0.35)';
+        const inner = deg % 30 === 0 ? rDisk - 10 : deg % 15 === 0 ? rDisk-6 : rDisk - 3;
+        ctx.strokeStyle = deg % 30 === 0 ? '#ABCDD7' : 'rgba(185,210,219,.42)';
         ctx.beginPath();
         ctx.moveTo(cx + Math.cos(rad) * inner, cy + Math.sin(rad) * inner);
         ctx.lineTo(cx + Math.cos(rad) * rDisk, cy + Math.sin(rad) * rDisk);
         ctx.stroke();
         if (deg % 30 === 0) {
           const fromNormal = Math.abs(90 - (deg % 180));
-          ctx.fillText(String(fromNormal), cx + Math.cos(rad) * (rDisk + 10), cy + Math.sin(rad) * (rDisk + 10));
+          ctx.fillText(String(fromNormal), cx + Math.cos(rad) * (rDisk + 8), cy + Math.sin(rad) * (rDisk + 8));
         }
       }
       ctx.restore();
 
       // Interface & Normal
-      ctx.strokeStyle = '#38BDF8';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#7AC5DA';
+      ctx.lineWidth = 1.25;
       ctx.beginPath();
-      ctx.moveTo(24, cy);
-      ctx.lineTo(width - 24, cy);
+      ctx.moveTo(cx-outerR, cy);
+      ctx.lineTo(cx+outerR, cy);
       ctx.stroke();
 
       ctx.save();
@@ -166,13 +196,13 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
       ctx.setLineDash([5, 4]);
       ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.moveTo(cx, 18);
-      ctx.lineTo(cx, height - 18);
+      ctx.moveTo(cx, cy-outerR-2);
+      ctx.lineTo(cx, cy+outerR+2);
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.restore();
 
-      const rayLen = rDisk * 1.15;
+      const rayLen = Math.min(rDisk * 1.16, width/2-35, height/2-48);
       const aRad = (res.incidentDeg * Math.PI) / 180;
       const srcX = cx - Math.sin(aRad) * rayLen;
       const srcY = cy - Math.cos(aRad) * rayLen;
@@ -180,21 +210,24 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
       // Incident ray
       drawRayArrow(ctx, srcX, srcY, cx, cy, '#FB7185', 3);
 
-      // Laser pointer body
+      // Cylindrical laser tube with ribbed adjustment ring and glass aperture.
       ctx.save();
-      ctx.translate(srcX, srcY);
-      ctx.rotate(Math.atan2(cy - srcY, cx - srcX));
-      ctx.fillStyle = '#334155';
-      ctx.strokeStyle = '#FB7185';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(-28, -9, 32, 18, 4);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#FB7185';
-      ctx.beginPath();
-      ctx.arc(4, 0, 4, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.translate(srcX,srcY);
+      ctx.rotate(Math.atan2(cy-srcY,cx-srcX));
+      const tube=ctx.createLinearGradient(0,-9,0,9);
+      tube.addColorStop(0,'#8DA3AE');tube.addColorStop(.18,'#A7B7BD');
+      tube.addColorStop(.35,'#4C6470');tube.addColorStop(.72,'#344A56');tube.addColorStop(1,'#182A34');
+      ctx.fillStyle=tube;ctx.strokeStyle='#617C89';ctx.lineWidth=.8;
+      ctx.beginPath();ctx.roundRect(-29,-9,29,18,4);ctx.fill();ctx.stroke();
+      ctx.fillStyle='#203744';ctx.fillRect(-28,-9,7,18);
+      for(let i=-22;i<=-12;i+=3){
+        ctx.fillStyle='rgba(11,25,34,.68)';ctx.fillRect(i,-8,1,16);
+      }
+      ctx.fillStyle='#63818F';ctx.fillRect(-6,-9,5,18);
+      ctx.fillStyle='#172631';ctx.beginPath();ctx.ellipse(0,0,2.3,7,0,0,2*Math.PI);ctx.fill();
+      ctx.fillStyle='#FF9BA9';ctx.shadowColor='#FB7185';ctx.shadowBlur=7;
+      ctx.beginPath();ctx.ellipse(0,0,1.75,3.4,0,0,2*Math.PI);ctx.fill();ctx.shadowBlur=0;
+      ctx.fillStyle='#D3E0E5';ctx.fillRect(-18,-5,7,2);
       ctx.restore();
 
       // Reflected ray
@@ -256,7 +289,7 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
       ctx.fillStyle = '#94A3B8';
       ctx.font = '500 11px system-ui, sans-serif';
       ctx.textAlign = 'right';
-      ctx.fillText('Перемещайте лазер', width - 16, 24);
+      ctx.fillText(width < 315 ? 'Двигайте лазер' : 'Перемещайте лазер', width - 16, 24);
 
       if (res.isTotalInternalReflection) {
         ctx.fillStyle = '#FDA4AF';

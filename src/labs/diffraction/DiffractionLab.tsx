@@ -80,8 +80,12 @@ export const DiffractionLab: React.FC = () => {
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      ctx.fillStyle = '#0F172A';
-      ctx.fillRect(0, 0, width, height);
+      const backdrop=ctx.createLinearGradient(0,0,0,height);
+      backdrop.addColorStop(0,'#253743');backdrop.addColorStop(.6,'#142831');backdrop.addColorStop(1,'#12212A');
+      ctx.fillStyle=backdrop;ctx.fillRect(0,0,width,height);
+      for(let x=14;x<width-10;x+=24) for(let y=55;y<height-40;y+=24){
+        ctx.fillStyle='rgba(6,16,22,.19)';ctx.beginPath();ctx.arc(x,y,1.3,0,2*Math.PI);ctx.fill();
+      }
 
       // Two independent views: correct ray angles (left); a calibrated screen
       // plane (right). The left is angular, not a scale drawing of L.
@@ -94,6 +98,8 @@ export const DiffractionLab: React.FC = () => {
       const angularWidth = Math.max(0, dividerX - gratingX - 12);
       const rulerX = width - 18;
       const screenX = Math.round((dividerX + rulerX) / 2) - 8;
+      const frameHalf=Math.max(18, Math.min(54, Math.round((width-dividerX)*.14)));
+      const activeHalf=frameHalf-6;
       const halfScreenHeight = Math.min(cy - panelTop, panelBottom - cy);
       const pxPerCm = halfScreenHeight / SCREEN_HALF_WIDTH_CM;
 
@@ -116,35 +122,55 @@ export const DiffractionLab: React.FC = () => {
       ctx.setLineDash([]);
       ctx.restore();
 
-      // Source, collimated beam, and grating.
-      ctx.fillStyle = '#334155';
-      ctx.strokeStyle = '#94A3B8';
-      ctx.lineWidth = 1.4;
-      const sourceWidth = Math.max(28, Math.min(56, gratingX - sourceX - 10));
-      ctx.beginPath();
-      ctx.roundRect(sourceX, cy - 13, sourceWidth, 26, 4);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#E2E8F0';
-      ctx.font = '700 9px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(white ? 'БЕЛЫЙ' : 'ЛАЗЕР', sourceX + sourceWidth / 2, cy + 3);
-
-      ctx.strokeStyle = beamColor;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(sourceX + sourceWidth, cy);
-      ctx.lineTo(gratingX, cy);
-      ctx.stroke();
-
-      ctx.strokeStyle = '#38BDF8';
-      ctx.lineWidth = 2.5;
-      for (let sy = cy - 69; sy <= cy + 69; sy += 12) {
-        ctx.beginPath();
-        ctx.moveTo(gratingX, sy);
-        ctx.lineTo(gratingX, sy + 6);
-        ctx.stroke();
+      // Angular schematic drawn over the actual emitter / grating
+      // hardware, not a fictitious perspective ray path.
+      const sourceWidth = Math.max(24, Math.min(78, gratingX - sourceX - 11));
+      const railY=height-48;
+      const rail=ctx.createLinearGradient(0,railY,0,railY+10);
+      rail.addColorStop(0,'#7D929B');rail.addColorStop(.3,'#ADBBC0');rail.addColorStop(.5,'#586E79');rail.addColorStop(1,'#213A47');
+      ctx.fillStyle=rail;ctx.beginPath();ctx.roundRect(9,railY,dividerX-18,10,2);ctx.fill();
+      ctx.strokeStyle='#7E929B';ctx.lineWidth=.8;ctx.stroke();
+      const base=(x:number,y:number,half:number)=>{
+        const steel=ctx.createLinearGradient(x-2,0,x+2,0);
+        steel.addColorStop(0,'#526D7A');steel.addColorStop(.4,'#B6C5CB');steel.addColorStop(1,'#546E7C');
+        ctx.fillStyle=steel; if(y<railY-4)ctx.fillRect(x-2,y,4,railY-4-y);
+        ctx.fillStyle='#304A57';ctx.beginPath();ctx.roundRect(x-half,railY-4,half*2,8,2);ctx.fill();
+        ctx.strokeStyle='#6F8590';ctx.lineWidth=1;ctx.stroke();
+      };
+      base(sourceX+sourceWidth*.45,cy+14,Math.min(14,sourceWidth*.3));
+      base(gratingX,cy+77,7);
+      const emitter=ctx.createLinearGradient(0,cy-15,0,cy+15);
+      emitter.addColorStop(0,'#A7B7BE');emitter.addColorStop(.12,'#627A87');emitter.addColorStop(.55,'#273E4B');emitter.addColorStop(1,'#142A37');
+      ctx.fillStyle=emitter;ctx.strokeStyle='#7C939E';ctx.lineWidth=1;
+      ctx.beginPath();ctx.roundRect(sourceX,cy-14,sourceWidth,28,3);ctx.fill();ctx.stroke();
+      ctx.fillStyle='#253D48';ctx.fillRect(sourceX,cy-12,5,24);
+      ctx.fillStyle='#172A35';ctx.fillRect(sourceX+sourceWidth-8,cy-12,8,24);
+      ctx.fillStyle='#66828F';ctx.fillRect(sourceX+sourceWidth-8,cy-13,2,26);
+      ctx.fillStyle=beamColor;
+      ctx.shadowColor=beamColor;ctx.shadowBlur=5;
+      ctx.fillRect(sourceX+sourceWidth-1,cy-3,2,6);
+      ctx.shadowBlur=0;
+      if(sourceWidth>=43){
+        ctx.fillStyle='#DAE9EF';ctx.font='600 9px system-ui,sans-serif';ctx.textAlign='center';
+        ctx.fillText(white?'БЕЛЫЙ':'ЛАЗЕР',sourceX+sourceWidth*.5-2,cy+3,sourceWidth-16);
+      }else{
+        ctx.fillStyle='#CBD5E1';ctx.font='600 10px system-ui,sans-serif';ctx.textAlign='center';
+        ctx.fillText(white?'Белый':'Лазер',sourceX+sourceWidth/2,cy-22);
       }
+      const gratingBody=ctx.createLinearGradient(gratingX-6,0,gratingX+6,0);
+      gratingBody.addColorStop(0,'#344C58');gratingBody.addColorStop(.25,'#A1B6BE');gratingBody.addColorStop(.6,'#4F6975');gratingBody.addColorStop(1,'#1A303A');
+      ctx.fillStyle=gratingBody;ctx.beginPath();ctx.roundRect(gratingX-6,cy-76,12,152,3);ctx.fill();
+      ctx.strokeStyle='#A7B8C1';ctx.lineWidth=.9;ctx.stroke();
+      const ruled=ctx.createLinearGradient(gratingX-2,0,gratingX+2,0);
+      ruled.addColorStop(0,'rgba(197,233,241,.72)');ruled.addColorStop(1,'rgba(89,137,162,.68)');
+      ctx.fillStyle=ruled;ctx.fillRect(gratingX-2,cy-70,4,140);
+      ctx.strokeStyle='#254854';ctx.lineWidth=.7;
+      for(let y=cy-68;y<cy+70;y+=4){ctx.beginPath();ctx.moveTo(gratingX-2,y);ctx.lineTo(gratingX+2,y);ctx.stroke();}
+      ctx.strokeStyle=beamColor;ctx.lineWidth=2.5;ctx.shadowColor=beamColor;ctx.shadowBlur=7;
+      ctx.beginPath();ctx.moveTo(sourceX+sourceWidth,cy);ctx.lineTo(gratingX,cy);ctx.stroke();ctx.shadowBlur=0;
+      ctx.fillStyle='#B5CAD2';ctx.font='600 10px system-ui,sans-serif';ctx.textAlign='center';
+      const gratingLabelX=width>520?gratingX-32:gratingX;
+      ctx.fillText('Решётка',gratingLabelX,cy-85);
 
       const drawRay = (thetaDeg: number, color: string, weight: number) => {
         const theta = thetaDeg * Math.PI / 180;
@@ -152,10 +178,11 @@ export const DiffractionLab: React.FC = () => {
         const visibleX = Math.min(angularWidth, (halfScreenHeight - 4) / Math.max(Math.abs(tan), 1e-12));
         ctx.strokeStyle = color;
         ctx.lineWidth = weight;
+        ctx.shadowColor=color;ctx.shadowBlur=weight>1.5?5:1.5;
         ctx.beginPath();
         ctx.moveTo(gratingX, cy);
         ctx.lineTo(gratingX + visibleX, cy - visibleX * tan);
-        ctx.stroke();
+        ctx.stroke();ctx.shadowBlur=0;
       };
       if (showRays) {
         if (white) {
@@ -173,12 +200,19 @@ export const DiffractionLab: React.FC = () => {
         }
       }
 
-      // The screen projection uses its own physical coordinate scale.
-      ctx.fillStyle = '#172554';
-      ctx.fillRect(screenX - 17, cy - halfScreenHeight, 34, 2 * halfScreenHeight);
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 1.25;
-      ctx.strokeRect(screenX - 17, cy - halfScreenHeight, 34, 2 * halfScreenHeight);
+      // Matte screen in a slim anodized frame; the calibrated active surface
+      // spans exactly ±40 cm. Bright marks below remain at true positions.
+      const screenTop=cy-halfScreenHeight, screenBottom=cy+halfScreenHeight;
+      const frame=ctx.createLinearGradient(screenX-frameHalf,0,screenX+frameHalf,0);
+      frame.addColorStop(0,'#203845');frame.addColorStop(.12,'#A4B4BC');frame.addColorStop(.26,'#59717D');frame.addColorStop(.82,'#97AAB2');frame.addColorStop(1,'#304954');
+      ctx.fillStyle=frame;ctx.beginPath();ctx.roundRect(screenX-frameHalf,screenTop-3,frameHalf*2,2*halfScreenHeight+6,3);ctx.fill();
+      ctx.strokeStyle='#8CA1AC';ctx.lineWidth=.8;ctx.stroke();
+      const matte=ctx.createLinearGradient(screenX-frameHalf+4,0,screenX+frameHalf-4,0);
+      matte.addColorStop(0,'#334C59');matte.addColorStop(.48,'#192D3A');matte.addColorStop(1,'#293F4B');
+      ctx.fillStyle=matte;ctx.fillRect(screenX-frameHalf+4,screenTop,frameHalf*2-8,2*halfScreenHeight);
+      const screenBaseY=screenBottom+5;
+      ctx.fillStyle='#6E838E';
+      ctx.beginPath();ctx.moveTo(screenX-6,screenBottom+2);ctx.lineTo(screenX+6,screenBottom+2);ctx.lineTo(screenX+11,screenBaseY+6);ctx.lineTo(screenX-11,screenBaseY+6);ctx.closePath();ctx.fill();
 
       ctx.font = '500 9px ui-monospace, Consolas, monospace';
       ctx.fillStyle = '#CBD5E1';
@@ -187,15 +221,15 @@ export const DiffractionLab: React.FC = () => {
         const y = cy - cm * pxPerCm;
         ctx.strokeStyle = '#64748B';
         ctx.beginPath();
-        ctx.moveTo(screenX + 18, y);
+        ctx.moveTo(screenX + frameHalf, y);
         ctx.lineTo(rulerX - 23, y);
         ctx.stroke();
         ctx.fillText(cm > 0 ? `+${cm}` : String(cm), rulerX, y + 3);
       }
 
       if (white) {
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(screenX - 12, cy - 2, 24, 4);
+        ctx.fillStyle = '#FFFFFF';ctx.shadowColor='#FFF';ctx.shadowBlur=4;
+        ctx.fillRect(screenX-activeHalf,cy-2,activeHalf*2, 4);ctx.shadowBlur=0;
         // Continuous first-order spectra; map wavelength through tan(theta).
         for (const sign of [-1, 1]) {
           for (let nm = VIOLET_NM; nm < RED_NM; nm += 2) {
@@ -205,15 +239,15 @@ export const DiffractionLab: React.FC = () => {
             const yB = Math.max(cy - halfScreenHeight, Math.min(cy + halfScreenHeight, cy - sign * distance * Math.tan(b) * 100 * pxPerCm));
             if (Math.abs(yB - yA) < 1e-6) continue;
             ctx.fillStyle = nmToCss(nm);
-            ctx.fillRect(screenX - 12, Math.min(yA, yB), 24, Math.max(1, Math.abs(yB - yA)));
+            ctx.fillRect(screenX-activeHalf,Math.min(yA,yB),activeHalf*2, Math.max(1, Math.abs(yB - yA)));
           }
         }
       } else {
         const visible = res.orders.filter((o) => Math.abs(o.positionCm) <= SCREEN_HALF_WIDTH_CM + 1e-9);
         for (const ord of visible) {
           const sy = cy - ord.positionCm * pxPerCm;
-          ctx.fillStyle = beamColor;
-          ctx.fillRect(screenX - 12, sy - 1, 24, ord.order === 0 ? 3 : 2);
+          ctx.fillStyle = beamColor;ctx.shadowColor=beamColor;ctx.shadowBlur=ord.order===0?5:2;
+          ctx.fillRect(screenX-activeHalf,sy-1,activeHalf*2, ord.order === 0 ? 3 : 2);ctx.shadowBlur=0;
         }
         // All resolvable lines remain visible; only labels that fit are drawn.
         let lastY = -Infinity;
@@ -224,7 +258,7 @@ export const DiffractionLab: React.FC = () => {
           ctx.font = '600 9px ui-monospace, Consolas, monospace';
           ctx.fillStyle = '#E2E8F0';
           ctx.textAlign = 'right';
-          ctx.fillText(String(ord.order), screenX - 21, sy + 3);
+          ctx.fillText(String(ord.order), screenX-frameHalf-3,sy+3);
           lastY = sy;
         }
         ctx.font = '500 10px system-ui, sans-serif';

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { drawDisk, makeSky, makeSun } from './skyVisuals';
 import {
   computeOrbitSummary,
   evaluateKeplerOrbit,
@@ -128,6 +129,8 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
 
     let width = container.clientWidth;
     let height = container.clientHeight;
+    let sky: HTMLCanvasElement;
+    const sunTexture=makeSun();
 
     const resize = (): void => {
       const rect = container.getBoundingClientRect();
@@ -139,6 +142,7 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      sky=makeSky(width,height);
     };
 
     resize();
@@ -204,35 +208,18 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
         );
       }
 
-      // 1. Deep space backdrop inside card
-      ctx.fillStyle = '#0B1324';
-      ctx.fillRect(0, 0, width, height);
-
-      // Subtle coordinate grid
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.07)';
-      ctx.lineWidth = 1;
-      for (let x = 0; x < width; x += 32) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
-      }
-      for (let y = 0; y < height; y += 32) {
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
-        ctx.stroke();
-      }
-
-      // Scale AU -> px so full orbit fits comfortably
-      const maxRadiusAu = radialRef.current ? 0.3 : Math.max(1.0, summary.apoapsisAu * 1.15);
-      const pxPerAu = Math.min(width, height) * (radialRef.current ? 0.38 : 0.42) / maxRadiusAu;
-
-      // Place ellipse center so star focus is well-positioned
-      const starX = radialRef.current
-        ? Math.round(width * 0.25)
-        : Math.round(width * 0.5 + cur.semiMajorAu * cur.eccentricity * pxPerAu * 0.72);
-      const starY = Math.round(height * 0.5);
+      // Center the full ellipse, not its focus. Scale is fixed across one
+      // orbit and uniform in X/Y; the instrument scale bar uses the same value.
+      ctx.drawImage(sky,0,0,width,height);
+      const radial=radialRef.current;
+      const sideMargin=width<400?38:75;
+      const usableW=Math.max(80,width-2*sideMargin);
+      const usableH=Math.max(120,height-132);
+      const pxPerAu=radial?usableW/.31:Math.min(usableW/(2*cur.semiMajorAu),usableH/(2*summary.semiMinorAu));
+      const starX=radial?Math.round(width*.20):Math.round(width/2+cur.semiMajorAu*cur.eccentricity*pxPerAu);
+      const starY=Math.round(height*.51);
+      ctx.save();ctx.strokeStyle='rgba(137,181,208,.13)';ctx.lineWidth=1;ctx.setLineDash([3,5]);
+      ctx.beginPath();ctx.moveTo(sideMargin/2,starY);ctx.lineTo(width-sideMargin/2,starY);ctx.moveTo(starX,60);ctx.lineTo(starX,height-60);ctx.stroke();ctx.restore();
 
       const toScreenX = (xAu: number): number => starX + xAu * pxPerAu;
       const toScreenY = (yAu: number): number => starY - yAu * pxPerAu;
@@ -244,6 +231,7 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
           const drawSector = (tStart: number, color: string): void => {
             ctx.save();
             ctx.fillStyle = color;
+            ctx.strokeStyle = color.replace('.25','.75');ctx.lineWidth=1;
             ctx.beginPath();
             ctx.moveTo(starX, starY);
             const steps = 16;
@@ -252,7 +240,7 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
               ctx.lineTo(toScreenX(p.xAu), toScreenY(p.yAu));
             }
             ctx.closePath();
-            ctx.fill();
+            ctx.fill();ctx.stroke();
             ctx.restore();
           };
           // Sector near periapsis (t=0) and near apoapsis (t=T/2)
@@ -262,8 +250,8 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
 
         // 3. Orbit Ellipse
         ctx.save();
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = 'rgba(162, 200, 219, .68)';
+        ctx.lineWidth = 1.3;
         ctx.beginPath();
         for (let i = 0; i <= 120; i++) {
           const t = (i / 120) * summary.periodYears;
@@ -282,8 +270,10 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
         ctx.fillStyle = '#38BDF8';
         ctx.font = '600 10.5px system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(`rₚ=${summary.periapsisAu.toFixed(2)}`, rpX, starY + 16);
-        ctx.fillText(`rₐ=${summary.apoapsisAu.toFixed(2)}`, raX, starY + 16);
+        for(const x of [rpX,raX]){ctx.strokeStyle='#83c9df';ctx.beginPath();ctx.moveTo(x,starY-4);ctx.lineTo(x,starY+4);ctx.stroke();}
+        const px1=Math.max(39,Math.min(width-39,rpX)),px2=Math.max(39,Math.min(width-39,raX));
+        ctx.fillText(`rₚ=${summary.periapsisAu.toFixed(2)}`,px1,starY+26,76);
+        ctx.fillText(`rₐ=${summary.apoapsisAu.toFixed(2)}`,px2,starY+26,76);
         ctx.restore();
       } else {
         // Radial infall track
@@ -297,26 +287,14 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
         ctx.restore();
       }
 
-      // 4. Star at Focus
-      const visualStarR = radialRef.current
-        ? Math.max(8, SOLAR_RADIUS_AU * pxPerAu)
-        : 12;
-      ctx.save();
-      const starGrad = ctx.createRadialGradient(starX, starY, 2, starX, starY, visualStarR * 1.9);
-      starGrad.addColorStop(0, '#FEF08A');
-      starGrad.addColorStop(0.5, '#F59E0B');
-      starGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
-      ctx.fillStyle = starGrad;
-      ctx.beginPath();
-      ctx.arc(starX, starY, visualStarR * 1.9, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#FBBF24';
-      ctx.beginPath();
-      ctx.arc(starX, starY, visualStarR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
+      // Star at the exact focus of the mathematical ellipse. Its visible
+      // radius is amplified and explicitly identified as such.
+      const visualStarR=radial?Math.max(11,SOLAR_RADIUS_AU*pxPerAu):Math.min(21,width*.055);
+      const glow=ctx.createRadialGradient(starX,starY,visualStarR*.6,starX,starY,visualStarR*2.65);
+      glow.addColorStop(0,'rgba(255,212,113,.68)');glow.addColorStop(.37,'rgba(245,161,64,.27)');glow.addColorStop(1,'rgba(255,170,80,0)');
+      ctx.fillStyle=glow;ctx.beginPath();ctx.arc(starX,starY,visualStarR*2.65,0,Math.PI*2);ctx.fill();
+      drawDisk(ctx,sunTexture,starX,starY,visualStarR);
+      ctx.strokeStyle='#f7d285';ctx.lineWidth=.8;ctx.beginPath();ctx.arc(starX,starY,visualStarR,0,Math.PI*2);ctx.stroke();
       // 5. Planet / Comet
       const px = toScreenX(pt.xAu);
       const py = toScreenY(pt.yAu);
@@ -331,44 +309,44 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
       ctx.stroke();
       ctx.restore();
 
-      ctx.save();
-      ctx.fillStyle = impacted ? '#EF4444' : '#38BDF8';
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(px, py, 7, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
+      // A small lit globe; its centre is the model point. The lighting
+      // follows the star, and never moves the point or alters the orbit.
+      const pr=width<400?7:9;
+      const lightAngle=Math.atan2(starY-py,starX-px);
+      const lx=Math.cos(lightAngle),ly=Math.sin(lightAngle);
+      const planet=ctx.createRadialGradient(px+lx*pr*.55,py+ly*pr*.55,1,px,py,pr*1.08);
+      planet.addColorStop(0,impacted?'#ffb4a5':'#cceaf2');planet.addColorStop(.4,impacted?'#ed685e':'#4b9fc2');planet.addColorStop(.76,impacted?'#902b35':'#285975');planet.addColorStop(1,'#142a3e');
+      ctx.fillStyle=planet;ctx.beginPath();ctx.arc(px,py,pr,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle='rgba(209,237,250,.65)';ctx.lineWidth=.85;ctx.stroke();
 
       // 6. Velocity & Acceleration vectors
       if (showVecRef.current && !impacted) {
-        const vScale = 5.5;
+        const vScale=Math.min(8,(width<400?41:68)/Math.max(1,radial?pt.speedAuYr:summary.speedPeriapsisAuYr));
         drawVec(ctx, px, py, pt.vxAuYr * vScale, -pt.vyAuYr * vScale, '#34D399', 'v');
 
         const dirX = -pt.xAu / Math.max(0.01, pt.rAu);
         const dirY = pt.yAu / Math.max(0.01, pt.rAu);
-        const aLen = Math.min(55, Math.max(14, pt.accelAuYr2 * 0.9));
+        const aLen = Math.min(width<400?36:55, Math.max(8, pt.accelAuYr2 * .85));
         drawVec(ctx, px, py, dirX * aLen, dirY * aLen, '#FB7185', 'a');
       }
 
-      // Legend / Note
-      ctx.save();
-      ctx.fillStyle = '#94A3B8';
-      ctx.font = '500 10.5px system-ui, sans-serif';
-      ctx.textAlign = 'left';
-      if (width < 400) {
-        ctx.fillText('Размер звезды увеличен для наглядности', 12, 18);
-        ctx.fillText('Единицы: а.е., год', 12, 32);
-      } else {
-        ctx.fillText('Размер звезды увеличен для наглядности • Единицы: а.е., год', 12, 20);
+      // Readable calibrated scale, and an honest size/vector note.
+      const target=(width<400?65:120)/pxPerAu;
+      const scaleAU=[.01,.02,.05,.1,.2,.5,1,2,5].reduce((best,v)=>v<=target?v:best,.01);
+      const scalePx=scaleAU*pxPerAu;
+      const scaleX=18,scaleY=height-24;
+      ctx.strokeStyle='#9ebdcd';ctx.fillStyle='#c4dbe5';ctx.lineWidth=1.2;
+      ctx.beginPath();ctx.moveTo(scaleX,scaleY-3);ctx.lineTo(scaleX,scaleY+3);ctx.moveTo(scaleX,scaleY);ctx.lineTo(scaleX+scalePx,scaleY);ctx.moveTo(scaleX+scalePx,scaleY-3);ctx.lineTo(scaleX+scalePx,scaleY+3);ctx.stroke();
+      ctx.font='600 10px ui-monospace,monospace';ctx.textAlign='left';ctx.fillText(`${scaleAU} а.е.`,scaleX,scaleY-8);
+      ctx.fillStyle='#d4e2eb';ctx.font='700 11px system-ui,sans-serif';ctx.fillText(radial?'РАДИАЛЬНОЕ ПАДЕНИЕ':'ПЛОСКОСТЬ ОРБИТЫ',13,19);
+      ctx.fillStyle='#8faec0';ctx.font='500 10px system-ui,sans-serif';
+      ctx.fillText('Размеры тел и длины стрелок условны',13,34,width-26);
+      if(showSecRef.current&&!radial){
+        ctx.fillStyle='#81caef';ctx.fillRect(width-113,height-40,7,7);
+        ctx.fillStyle='#75d7b7';ctx.fillRect(width-113,height-25,7,7);
+        ctx.fillStyle='#d1e4ec';ctx.font='500 10px system-ui,sans-serif';ctx.fillText('S₁ за T/12',width-100,height-33);ctx.fillText('S₂ = S₁',width-100,height-18);
       }
-      if (impacted) {
-        ctx.fillStyle = '#FCA5A5';
-        ctx.font = '700 12px system-ui, sans-serif';
-        ctx.fillText(width < 400 ? 'Касание звезды (R☉ ≈ 0.00465 а.е.)' : 'Касание поверхности звезды (R☉ ≈ 0.00465 а.е.)', 12, width < 400 ? 48 : 40, width - 24);
-      }
-      ctx.restore();
+      if(impacted){ctx.fillStyle='#f8c6b7';ctx.font='700 11px system-ui,sans-serif';ctx.fillText('Касание поверхности звезды',13,50,width-26);}
 
       animId = requestAnimationFrame(render);
     };

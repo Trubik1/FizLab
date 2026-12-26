@@ -7,6 +7,7 @@ import {
   stepHooke,
 } from '../../physics/hooke';
 import { labAudio } from '../../utils/sound';
+import { laboratoryBench, footedStand, digitalGauge, engravedWeight, finishPlate, darkFinish, screwHead } from '../mechanicsScene';
 
 export interface HookeTelemetry {
   extensionCm: number;
@@ -328,25 +329,7 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
         );
       }
 
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, width, height);
-
-      const gridStep = 24;
-      ctx.lineWidth = 1;
-      for (let x = 0; x < width; x += gridStep) {
-        ctx.strokeStyle = x % (gridStep * 4) === 0 ? 'rgba(148,163,184,0.24)' : 'rgba(148,163,184,0.12)';
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
-      }
-      for (let y = 0; y < height; y += gridStep) {
-        ctx.strokeStyle = y % (gridStep * 4) === 0 ? 'rgba(148,163,184,0.24)' : 'rgba(148,163,184,0.12)';
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
-        ctx.stroke();
-      }
+      laboratoryBench(ctx,width,height);
 
       const centerX = Math.round(width * 0.5);
       const standRodX = Math.round(centerX - Math.min(132, width * 0.27));
@@ -362,23 +345,13 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
       const clampedExtPx = state.extensionM * pixelsPerMeter;
       const springBottomY = state.isBroken ? baseY - 62 : zeroExtensionY + clampedExtPx;
 
-      // Stand
-      ctx.save();
-      ctx.fillStyle = 'rgba(15,23,42,0.12)';
-      ctx.beginPath();
-      ctx.roundRect(standRodX - 36, baseY + 4, 170, 12, 5);
-      ctx.fill();
-
-      ctx.fillStyle = '#334155';
-      ctx.beginPath();
-      ctx.roundRect(standRodX - 36, baseY, 166, 12, 4);
-      ctx.fill();
-
-      ctx.fillRect(standRodX - 6, topClampY - 18, 12, baseY - topClampY + 20);
-      ctx.beginPath();
-      ctx.roundRect(standRodX - 12, topClampY - 7, centerX - standRodX + 26, 14, 4);
-      ctx.fill();
-      ctx.restore();
+      // Heavy cast-metal foot, polished rod and a clamped crossbar.
+      footedStand(ctx,standRodX,topClampY-2,baseY+2,centerX+5,Math.min(156,width*.45));
+      finishPlate(ctx,centerX-7,topClampY-10,14,24,darkFinish,3);
+      screwHead(ctx,centerX,topClampY-2,3);
+      if (width >= 680) {
+        digitalGauge(ctx,width-180,24,158,56,'УДЛИНЕНИЕ',`${(state.extensionM*100).toFixed(2)} см`);
+      }
 
       // Millimeter ruler
       const rulerX = centerX - 78;
@@ -387,13 +360,9 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
       const maxCm = Math.floor((rulerHeight - 22) / (pixelsPerMeter / 100));
 
       ctx.save();
-      ctx.fillStyle = '#F8FAFC';
-      ctx.strokeStyle = '#94A3B8';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.roundRect(rulerX - 40, rulerTop, 40, rulerHeight, 6);
-      ctx.fill();
-      ctx.stroke();
+      finishPlate(ctx,rulerX-40,rulerTop,40,rulerHeight,['#E7D8B4','#F8F0D7','#DECC9E'],3,'#928868',false);
+      screwHead(ctx,rulerX-31,rulerTop+6,2.5);
+      screwHead(ctx,rulerX-31,rulerTop+rulerHeight-6,2.5);
 
       ctx.strokeStyle = '#64748B';
       ctx.setLineDash([4, 3]);
@@ -420,7 +389,7 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
         const y = zeroExtensionY + (mm / 1000) * pixelsPerMeter;
         if (y > rulerTop + rulerHeight - 10) break;
         const major = index % 10 === 0;
-        ctx.strokeStyle = '#94A3B8';
+        ctx.strokeStyle = '#64716E';
         ctx.lineWidth = major ? 1.5 : 0.9;
         ctx.beginPath();
         ctx.moveTo(rulerX, y);
@@ -466,9 +435,9 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
 
       // Spring color reflects stress
       const springColor = state.isBroken || state.isDeformed || (curParams.extremeEnabled && forces.stressRatio > 0.85)
-        ? '#DC2626'
-        : '#0284C7';
-      const springHighlight = springColor === '#DC2626' ? '#FCA5A5' : '#7DD3FC';
+        ? '#A94C43'
+        : '#4C606B';
+      const springHighlight = springColor === '#A94C43' ? '#F2A79C' : '#F2F8FC';
 
       drawSpring(ctx, centerX, springTopY, springBottomY, springColor, springHighlight, state.isBroken);
 
@@ -491,19 +460,7 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
         ctx.stroke();
       }
 
-      ctx.fillStyle = '#E2E8F0';
-      ctx.strokeStyle = state.isBroken ? '#DC2626' : '#0369A1';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.roundRect(massX, massY, massW, massH, 8);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#0F172A';
-      ctx.font = '700 12.5px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`${Math.round(curParams.massKg * 1000)} г`, centerX, massY + massH * 0.54);
+      engravedWeight(ctx,massX,massY,massW,massH,`${Math.round(curParams.massKg*1000)} г`,'cool');
       ctx.restore();
 
       // Force Vectors — start cleanly at weight edges, pills placed outside ruler & weight

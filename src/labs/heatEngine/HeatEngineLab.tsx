@@ -1,3 +1,4 @@
+import { bench, flange, glass, glassHighlight, gradient, metal, metalBase, piston, readout, round } from '../thermoVisual';
 import React, { useEffect, useRef, useState } from 'react';
 import { Activity, Flame } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
@@ -88,26 +89,11 @@ export const HeatEngineLab: React.FC = () => {
         phaseRef.current = (phaseRef.current + realDt * 0.28 * cur.timeScale) % 1;
       }
 
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, width, height);
-
-      // Subtle grid
-      const gridStep = 24;
-      ctx.lineWidth = 1;
-      for (let x = 0; x < width; x += gridStep) {
-        ctx.strokeStyle = 'rgba(148,163,184,0.12)';
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
-      }
-      for (let y = 0; y < height; y += gridStep) {
-        ctx.strokeStyle = 'rgba(148,163,184,0.12)';
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
-        ctx.stroke();
-      }
+      const stacked = width < 550;
+      if(stacked) {
+        bench(ctx,width,300,236);
+        ctx.fillStyle='#e9eef2';ctx.fillRect(0,300,width,height-300);
+      } else bench(ctx,width,height,height-84);
 
       const t = phaseRef.current * 4;
       let curV = cur.vMinL;
@@ -137,61 +123,75 @@ export const HeatEngineLab: React.FC = () => {
       else if (!changing) stageLabel = 'На этом участке состояние постоянно';
       const isHeating = t < 2 && changing;
 
-      // Left: Animated Heat Engine (Cylinder + Piston + Connecting Rod + Flywheel + Heater/Cooler)
-      const stacked = width < 550;
-      const cylX = stacked ? Math.round((width - 96) / 2) : 48;
-      const cylW = 96;
-      const cylBot = stacked ? 224 : height - 86;
-      const maxH = stacked ? 152 : 210;
-      const gasH = (curV / 3.0) * maxH;
-      const pisY = cylBot - gasH;
+      // Variable-volume thermodynamic cylinder on a hot/cold jacket (not a crankshaft).
+      const leftPanelW=stacked?width:Math.max(205,Math.round(width*.40));
+      const cylW=stacked?Math.min(131,leftPanelW*.47):Math.min(158,leftPanelW*.48);
+      const cylX=Math.round(stacked?(leftPanelW-cylW)/2:leftPanelW*.46-cylW/2);
+      const cylBot=stacked?215:height-99;
+      const topY=stacked?70:76, maxH=cylBot-topY-6;
+      const gasH=(curV/3)*maxH, pisY=cylBot-gasH;
+      metalBase(ctx,cylX-12,cylBot+28,cylW+24,11);
+      glass(ctx,cylX,topY,cylW,cylBot-topY,4);
 
-      // Heater flame or Cooler block underneath cylinder
-      if (isHeating) {
-        ctx.fillStyle = '#F97316';
-        for (let i = 0; i < 3; i++) {
-          const fx = cylX + 22 + i * 26;
-          ctx.beginPath();
-          ctx.moveTo(fx - 8, cylBot + 24);
-          ctx.quadraticCurveTo(fx, cylBot + 2, fx + 8, cylBot + 24);
-          ctx.fill();
-        }
-      } else if (changing) {
-        ctx.fillStyle = '#E0F2FE';
-        ctx.strokeStyle = '#0284C7';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.roundRect(cylX + 8, cylBot + 8, cylW - 16, 16, 4);
-        ctx.fill();
-        ctx.stroke();
+      // Temperature of gas tracks p*V. Heating/cooling effect in the heat exchanger
+      // reflects Q direction rather than pretending instantaneous gas temperature reverses.
+      const tNorm=Math.max(0,Math.min(1,(curP*curV-100)/572));
+      const r=Math.round(116+103*tNorm),g=Math.round(176-58*tNorm),b=Math.round(201-103*tNorm);
+      ctx.save();ctx.beginPath();ctx.rect(cylX+3,pisY,cylW-6,gasH);ctx.clip();
+      ctx.fillStyle=gradient(ctx,0,pisY,0,cylBot,[[0,`rgba(${r},${g},${b},.14)`],[1,`rgba(${r},${g},${b},.31)`]]);
+      ctx.fillRect(cylX+3,pisY,cylW-6,gasH);
+      // Schematic particles: their count is constant, spacing follows cylinder volume.
+      ctx.fillStyle=`rgba(${r-23},${g-32},${b-26},.75)`;
+      for(let i=0;i<28;i++){
+        const q=((i*0.6180339+.07)%1),u=((i*.41421356+.21)%1);
+        const px=cylX+8+q*(cylW-16),py=pisY+5+u*Math.max(1,gasH-10);
+        ctx.beginPath();ctx.arc(px,py,2,0,Math.PI*2);ctx.fill();
+      } ctx.restore();
+      piston(ctx,cylX+3,pisY,cylW-6,stacked?35:45);
+      flange(ctx,cylX-4,topY-3,cylW+8,9);
+      round(ctx,cylX+cylW/2-10,topY-11,20,13,3,metal(ctx,cylX+cylW/2-10,20),'#6b8790');
+      flange(ctx,cylX-5,cylBot-5,cylW+10,10);
+      glassHighlight(ctx,cylX,topY+6,cylW,cylBot-topY-11);
+
+      // Controlled heater/cooler fins. The warm or cool glow is local to the block.
+      const blockY=cylBot+6, heatColor=changing?(isHeating?'#b85c2d':'#337da1'):'#728690';
+      round(ctx,cylX+5,blockY,cylW-10,18,3,gradient(ctx,0,blockY,0,blockY+18,[[0,'#a6b7be'],[.4,heatColor],[1,'#536b75']]),'#576e78');
+      for(let x=cylX+10;x<cylX+cylW-12;x+=8){
+        round(ctx,x,blockY+3,4,12,1,gradient(ctx,x,0,x+4,0,[[0,'rgba(255,255,255,.38)'],[1,'rgba(36,55,63,.19)']]));
+      }
+      if(changing){
+        const arrowX=cylX+cylW+16, y1=blockY+(isHeating?10:-14),y2=blockY+(isHeating?-16:10);
+        ctx.strokeStyle=heatColor;ctx.fillStyle=heatColor;ctx.lineWidth=2;
+        ctx.beginPath();ctx.moveTo(arrowX,y1);ctx.lineTo(arrowX,y2);ctx.stroke();
+        ctx.beginPath();ctx.moveTo(arrowX,y2);ctx.lineTo(arrowX-4,y2+(isHeating?6:-6));ctx.lineTo(arrowX+4,y2+(isHeating?6:-6));ctx.closePath();ctx.fill();
+        ctx.fillStyle=heatColor;ctx.font='700 10px system-ui,sans-serif';ctx.textAlign='left';ctx.fillText(isHeating?'Q +':'Q −',arrowX+5,blockY);
+      }
+      if (stacked) {
+        ctx.fillStyle='#243e49';ctx.font='700 10.5px ui-monospace,Consolas,monospace';ctx.textAlign='center';
+        ctx.fillText(`p = ${curP.toFixed(1)} кПа  V = ${curV.toFixed(2)} л`,cylX+cylW/2,cylBot+56);
+      } else {
+        const rw=Math.min(146,leftPanelW-24), rx=cylX+cylW/2-rw/2;
+        readout(ctx,rx,cylBot+44,rw,'ПАРАМЕТРЫ ГАЗА',`${curP.toFixed(1)} кПа  ·  ${curV.toFixed(2)} л`);
       }
 
-      // Gas chamber
-      ctx.fillStyle = !changing ? 'rgba(148,163,184,0.18)' : isHeating ? 'rgba(239, 68, 68, 0.16)' : 'rgba(14, 165, 233, 0.16)';
-      ctx.fillRect(cylX, pisY, cylW, gasH);
-      ctx.fillStyle = '#475569';
-      ctx.fillRect(cylX, pisY - 12, cylW, 12);
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 2.5;
-      ctx.strokeRect(cylX, cylBot - maxH - 12, cylW, maxH + 12);
-
-      // The diagram represents heat exchange in a variable-volume cylinder;
-      // a rigid crank mechanism would not be compatible with the ideal rectangular cycle.
-      ctx.fillStyle = '#94A3B8';
-      ctx.fillRect(cylX + cylW / 2 - 6, stacked ? 46 : 68, 12, pisY - (stacked ? 46 : 68) - 12);
-      ctx.fillStyle = '#334155';
-      ctx.font = '600 11px ui-monospace, Consolas, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(`p = ${curP.toFixed(1)} кПа`, cylX + cylW / 2, cylBot + 44);
-      ctx.fillText(`V = ${curV.toFixed(2)} л`, cylX + cylW / 2, cylBot + 60);
-
       // Right: p-V Indicator Diagram
-      const pvLeft = stacked ? 43 : Math.max(210, Math.round(width * 0.42));
+      const pvLeft = stacked ? 48 : Math.max(236, Math.round(width * 0.44));
       const pvRight = width - 28;
-      const pvTop = stacked ? 304 : 52;
+      const pvTop = stacked ? 325 : 62;
       const pvBot = height - 48;
       const pvW = pvRight - pvLeft;
       const pvH = pvBot - pvTop;
+      // Separate indicator diagram on a light chart surface, with calibrated lattice.
+      round(ctx,pvLeft-37,pvTop-22,pvW+49,pvH+62,6,'#fbfdfe','#b4c6ce');
+      ctx.strokeStyle='#e2eaef';ctx.lineWidth=1;
+      for(let i=0;i<=5;i++){
+        const y=pvBot-i/5*250/260*pvH;
+        ctx.beginPath();ctx.moveTo(pvLeft,y);ctx.lineTo(pvRight,y);ctx.stroke();
+      }
+      for(let i=0;i<=6;i++){
+        const xx=pvLeft+i/6*pvW;
+        ctx.beginPath();ctx.moveTo(xx,pvTop);ctx.lineTo(xx,pvBot);ctx.stroke();
+      }
 
       const vToX = (v: number): number => pvLeft + (v / 3.0) * pvW;
       const pToY = (p: number): number => pvBot - (p / 260) * pvH;
@@ -201,7 +201,7 @@ export const HeatEngineLab: React.FC = () => {
       const y1 = pToY(cur.pMinKpa);
       const y2 = pToY(cur.pMaxKpa);
 
-      ctx.fillStyle = 'rgba(14, 165, 233, 0.16)';
+      ctx.fillStyle = gradient(ctx,0,y2,0,y1===y2?y1+1:y1,[[0,'rgba(63,154,191,.21)'],[1,'rgba(63,154,191,.08)']]);
       ctx.strokeStyle = '#0284C7';
       ctx.lineWidth = 2.4;
       ctx.fillRect(x1, y2, x2 - x1, y1 - y2);

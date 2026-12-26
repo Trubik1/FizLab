@@ -1,3 +1,4 @@
+import { bench, cable, flange, glass, glassHighlight, gradient, metal, metalBase, readout, round, screw } from '../thermoVisual';
 import React, { useEffect, useRef, useState } from 'react';
 import { Droplets } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
@@ -113,105 +114,76 @@ export const HumidityLab: React.FC = () => {
         if (d.y < 0.04 || d.y > 0.88) { d.y = Math.max(0.04, Math.min(0.88, d.y)); d.vy *= -1; }
       }
 
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, width, height);
+      const compact = width<500;
+      bench(ctx,width,height,height-84);
+      const assemblyW=compact?Math.min(260,width-18):Math.min(478,width-36);
+      const left=(width-assemblyW)/2;
+      const boxW=Math.round(assemblyW*.58), boxH=Math.min(248,height-128);
+      const boxX=left+10, boxY=Math.max(18,(height-boxH-62)/2);
+      const boxBottom=boxY+boxH;
 
-      const boxW = Math.min(310, Math.round(width * 0.56));
-      const boxH = 225;
-      const boxX = Math.round(width * 0.42 - boxW / 2);
-      const boxY = Math.round((height - boxH) / 2);
+      // Chamber on an anodised base, sealed glass and machined corner fittings.
+      metalBase(ctx,boxX-8,boxBottom+39,boxW+16,15);
+      round(ctx,boxX-3,boxBottom-2,boxW+6,45,5,gradient(ctx,0,boxBottom,0,boxBottom+43,[[0,'#7d909a'],[.3,'#4e6875'],[1,'#344d59']]),'#304650');
+      glass(ctx,boxX,boxY,boxW,boxH,6);
+      ctx.save();ctx.beginPath();ctx.rect(boxX+6,boxY+6,boxW-12,boxH-12);ctx.clip();
+      ctx.fillStyle=gradient(ctx,0,boxY,0,boxBottom,[[0,'rgba(173,207,223,.04)'],[1,`rgba(137,194,215,${.04+cur.res.effectiveRhAtPlatePct/100*.14})`]]);
+      ctx.fillRect(boxX,boxY,boxW,boxH);
 
-      // Glass Hygrometer Chamber
-      ctx.fillStyle = `rgba(14, 165, 233, ${0.04 + (cur.res.effectiveRhAtPlatePct / 100) * 0.14})`;
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.roundRect(boxX, boxY, boxW, boxH, 14);
-      ctx.fill();
-      ctx.stroke();
-
-      // Animated water vapor molecules
-      const visibleCount = Math.max(2, Math.round(cur.res.absoluteHumidityGm3 / 52 * dotsRef.current.length));
-      ctx.fillStyle = 'rgba(2, 132, 199, 0.55)';
-      for (let i = 0; i < visibleCount; i++) {
-        const d = dotsRef.current[i];
-        ctx.beginPath();
-        ctx.arc(boxX + 12 + d.x * (boxW - 24), boxY + 12 + d.y * (boxH - 60), 3, 0, Math.PI * 2);
-        ctx.fill();
+      const visibleCount=Math.max(2,Math.round(cur.res.absoluteHumidityGm3/52*dotsRef.current.length));
+      for(let i=0;i<visibleCount;i++) {
+        const d=dotsRef.current[i],x=boxX+12+d.x*(boxW-24),y=boxY+18+d.y*(boxH-80);
+        ctx.fillStyle=gradient(ctx,x-2,y-2,x+2,y+2,[[0,'rgba(244,254,255,.8)'],[.35,'rgba(80,149,173,.72)'],[1,'rgba(43,112,145,.67)']]);
+        ctx.beginPath();ctx.arc(x,y,2.6,0,Math.PI*2);ctx.fill();
       }
 
-      // Cooled metallic mirror + Peltier cooler underneath
-      const plateY = boxY + boxH - 36;
-      ctx.fillStyle = cur.res.hasCondensation ? '#0284C7' : '#94A3B8';
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.roundRect(boxX + 24, plateY, boxW - 48, 16, 4);
-      ctx.fill();
-      ctx.stroke();
-
-      // Cooler block label
-      ctx.fillStyle = '#E0F2FE';
-      ctx.strokeStyle = '#0369A1';
-      ctx.beginPath();
-      ctx.roundRect(boxX + 44, boxY + boxH + 6, boxW - 88, 24, 5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#0369A1';
-      ctx.font = '700 10.5px ui-monospace, Consolas, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(`${cur.plateTempC.toFixed(1)} °C`, boxX + boxW / 2, boxY + boxH + 22);
-
-      // Dew droplets on mirror
-      if (cur.res.hasCondensation) {
-        ctx.fillStyle = '#38BDF8';
-        ctx.strokeStyle = '#0284C7';
-        ctx.lineWidth = 1;
-        const dropCount = Math.min(24, Math.max(5, Math.round((cur.res.dewPointC - cur.plateTempC) * 3)));
-        for (let i = 0; i < dropCount; i++) {
-          const dx = boxX + 34 + ((i * 39) % (boxW - 68));
-          const dy = plateY - 3 - (i % 2) * 3;
-          ctx.beginPath();
-          ctx.arc(dx, dy, 3.8, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
+      // Cold polished mirror on a Peltier module (shown in cross-section).
+      const plateY=boxBottom-49, plateLeft=boxX+13, plateW=boxW-26;
+      round(ctx,plateLeft,plateY+11,plateW,14,1,gradient(ctx,plateLeft,0,plateLeft+plateW,0,[[0,'#707c84'],[.28,'#c2cdd0'],[.8,'#879da6'],[1,'#4a616d']]),'#6c8791');
+      for(let i=1;i<Math.floor(plateW/9);i++){ctx.fillStyle=i%2?'#b1c5cb':'#4b7587';ctx.fillRect(plateLeft+i*9,plateY+14,5,10);}
+      round(ctx,plateLeft,plateY,plateW,11,2,gradient(ctx,0,plateY,0,plateY+11,[[0,'#f2f9f9'],[.3,'#a7bac1'],[.52,'#d9e7e9'],[1,'#657f8a']]),'#8198a2');
+      ctx.fillStyle='rgba(255,255,255,.84)';ctx.fillRect(plateLeft+3,plateY+2,plateW-6,1);
+      // Frost is not implied: transparent bead highlights indicate liquid condensation only.
+      if(cur.res.hasCondensation) {
+        const dropCount=Math.min(24,Math.max(5,Math.round((cur.res.dewPointC-cur.plateTempC)*3)));
+        for(let i=0;i<dropCount;i++){
+          const dx=plateLeft+7+((i*43+3)%(plateW-14)),r=3.6+(i%4)*.61, dy=plateY-r*.70;
+          const bead=ctx.createRadialGradient(dx-r*.28,dy-r*.36,.35,dx,dy,r+1);
+          bead.addColorStop(0,'rgba(255,255,255,.99)');bead.addColorStop(.45,'rgba(174,226,239,.92)');bead.addColorStop(1,'rgba(67,135,163,.87)');
+          ctx.fillStyle=bead;ctx.strokeStyle='#638fa3';ctx.lineWidth=.55;
+          ctx.beginPath();ctx.ellipse(dx,dy,r,r*.79,0,0,Math.PI*2);ctx.fill();ctx.stroke();
         }
       }
+      ctx.restore();
 
-      // Side-by-side Digital Hygrometer & Thermometer on the right
-      const gaugeX = boxX + boxW + Math.min(82, Math.round((width - (boxX + boxW)) * 0.52));
-      if (cur.showLabels && gaugeX + 38 < width) {
-        // Hygrometer
-        ctx.fillStyle = '#F8FAFC';
-        ctx.strokeStyle = '#0284C7';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.roundRect(gaugeX - 38, boxY + 20, 76, 54, 8);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#64748B';
-        ctx.font = '700 9.5px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('ГИГРОМЕТР', gaugeX, boxY + 36);
-        ctx.fillStyle = '#0369A1';
-        ctx.font = '700 14px ui-monospace, Consolas, monospace';
-        ctx.fillText(`${cur.res.effectiveRhAtPlatePct.toFixed(0)}%`, gaugeX, boxY + 58);
-
-        // Thermometer
-        ctx.fillStyle = '#F8FAFC';
-        ctx.strokeStyle = '#DC2626';
-        ctx.beginPath();
-        ctx.roundRect(gaugeX - 38, boxY + 94, 76, 54, 8);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#64748B';
-        ctx.font = '700 9.5px system-ui, sans-serif';
-        ctx.fillText('ВОЗДУХ', gaugeX, boxY + 110);
-        ctx.fillStyle = '#DC2626';
-        ctx.font = '700 14px ui-monospace, Consolas, monospace';
-        ctx.fillText(`${cur.initialTempC} °C`, gaugeX, boxY + 132);
+      // Front glass reflection and welded seals (not filled with liquid).
+      glassHighlight(ctx,boxX,boxY,boxW,boxH);
+      flange(ctx,boxX-3,boxY-3,boxW+6,10);
+      flange(ctx,boxX-3,boxBottom-7,boxW+6,12);
+      for(const x of [boxX+10,boxX+boxW-10]){
+        screw(ctx,x,boxY+14,3); screw(ctx,x,boxBottom-16,3);
+      }
+      const baseCenter=boxX+boxW/2;
+      round(ctx,baseCenter-37,boxBottom+11,74,22,3,'#182e37','#66828c');
+      round(ctx,baseCenter-31,boxBottom+14,62,16,2,'#c7dce0');
+      ctx.fillStyle='#254451';ctx.font='700 10.5px ui-monospace,Consolas,monospace';ctx.textAlign='center';ctx.fillText(`${cur.plateTempC.toFixed(1)} °C`,baseCenter,boxBottom+26);
+      if(!compact && cur.showLabels){
+        ctx.fillStyle='#3a5866';ctx.font='600 10px system-ui,sans-serif';ctx.fillText('ТЕМПЕРАТУРА ЗЕРКАЛА',baseCenter,boxBottom+71);
       }
 
+      // Right side: room-temperature probe and local hygrometer, wired into chamber.
+      const gaugeW=compact?78:116,gaugeX=left+assemblyW-gaugeW+3,gaugeY=boxY+32;
+      if(cur.showLabels&&gaugeX+gaugeW<=width-4){
+        const sx=boxX+boxW-1;
+        // Probe leads enter near the cold mirror and in the room-air zone respectively.
+        const rhY=boxBottom-59,airY=boxY+38;
+        cable(ctx,sx,rhY,gaugeX,gaugeY+31);
+        cable(ctx,sx,airY,gaugeX,gaugeY+97,'#bd8063');
+        round(ctx,sx-3,rhY-4,8,8,2,metal(ctx,sx-3,8),'#708793',.8);
+        round(ctx,sx-3,airY-4,8,8,2,metal(ctx,sx-3,8),'#708793',.8);
+        readout(ctx,gaugeX,gaugeY,gaugeW,'RH У ЗЕРКАЛА',`${cur.res.effectiveRhAtPlatePct.toFixed(0)}%`);
+        readout(ctx,gaugeX,gaugeY+66,gaugeW,'T ВОЗДУХА',`${cur.initialTempC} °C`,'#d2ae80');
+      }
       animId = requestAnimationFrame(render);
     };
 

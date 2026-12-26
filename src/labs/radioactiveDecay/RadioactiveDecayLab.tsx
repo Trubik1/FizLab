@@ -86,6 +86,18 @@ export const RadioactiveDecayLab: React.FC = () => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const bead = (colors: [string,string,string]) => {
+      const tile=document.createElement('canvas');tile.width=32;tile.height=32;
+      const t=tile.getContext('2d')!;
+      const g=t.createRadialGradient(11,9,1,16,16,15);
+      g.addColorStop(0,colors[0]);g.addColorStop(.55,colors[1]);g.addColorStop(1,colors[2]);
+      t.fillStyle=g;t.beginPath();t.arc(16,16,14,0,Math.PI*2);t.fill();
+      t.strokeStyle='rgba(20,47,65,.20)';t.lineWidth=1.2;t.stroke();
+      return tile;
+    };
+    const aliveBead=bead(['#d5f4fd','#459fbc','#176283']);
+    const recentBead=bead(['#fff1cd','#e8a250','#9a5a28']);
+    const decayedBead=bead(['#f1f5f6','#b7c5ce','#869da8']);
     let width = container.clientWidth;
     let height = container.clientHeight;
     const resize = (): void => {
@@ -142,39 +154,38 @@ export const RadioactiveDecayLab: React.FC = () => {
         }
       }
 
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, width, height);
-
-      // Draw grid of nuclei
-      const n = times.length;
-      const cols = Math.ceil(Math.sqrt(n * (width / height)));
-      const rows = Math.ceil(n / cols);
-      const pad = 20;
-      const cellW = (width - pad * 2) / cols;
-      const cellH = (height - 48 - pad) / rows;
-      const r = Math.max(1.5, Math.min(cellW, cellH) * 0.36);
-
-      for (let i = 0; i < n; i++) {
-        const col = i % cols;
-        const row = Math.floor(i / cols);
-        const cx = pad + (col + 0.5) * cellW;
-        const cy = 38 + (row + 0.5) * cellH;
-        const isAlive = times[i] > t;
-        const justDecayed = !isAlive && t - times[i] < 0.25;
-
-        ctx.fillStyle = isAlive ? '#0284C7' : justDecayed ? '#F59E0B' : '#E2E8F0';
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.fill();
+      // Each visible bead corresponds to exactly one simulated nucleus.
+      // The tray is an educational counting model, not literal atomic imaging.
+      const bg=ctx.createLinearGradient(0,0,0,height);
+      bg.addColorStop(0,'#eaf1f4');bg.addColorStop(.7,'#f5f7f8');bg.addColorStop(1,'#d7e1e6');
+      ctx.fillStyle=bg;ctx.fillRect(0,0,width,height);
+      const trayW=Math.min(width-28,height*2),trayH=height-93;
+      const trayX=(width-trayW)/2,trayY=50;
+      ctx.save();ctx.shadowColor='rgba(40,71,87,.22)';ctx.shadowBlur=15;ctx.shadowOffsetY=6;
+      const frame=ctx.createLinearGradient(0,trayY,0,trayY+trayH);frame.addColorStop(0,'#94acb7');frame.addColorStop(.08,'#e1e8ea');frame.addColorStop(.78,'#d5e0e6');frame.addColorStop(1,'#96aebc');
+      ctx.fillStyle=frame;ctx.strokeStyle='#8ca6b1';ctx.lineWidth=1;ctx.beginPath();ctx.roundRect(trayX,trayY,trayW,trayH,13);ctx.fill();ctx.stroke();ctx.restore();
+      ctx.fillStyle='#f1f6f7';ctx.strokeStyle='#a7bdc8';ctx.beginPath();ctx.roundRect(trayX+11,trayY+11,trayW-22,trayH-22,8);ctx.fill();ctx.stroke();
+      const n=times.length;
+      const usableW=trayW-38,usableH=trayH-38;
+      const cols=Math.ceil(Math.sqrt(n*usableW/usableH)),rows=Math.ceil(n/cols);
+      const cell=Math.min(usableW/cols,usableH/rows);
+      const x0=trayX+(trayW-cols*cell)/2,y0=trayY+(trayH-rows*cell)/2;
+      const r=Math.min(13,cell*.39);
+      // At very dense grids, keep crisp circles rather than upscaled gradients.
+      for(let i=0;i<n;i++){
+        const cx=x0+(i%cols+.5)*cell,cy=y0+(Math.floor(i/cols)+.5)*cell;
+        const isAlive=times[i]>t,justDecayed=!isAlive&&t-times[i]<.25;
+        if(r>=2.4)ctx.drawImage(isAlive?aliveBead:justDecayed?recentBead:decayedBead,cx-r,cy-r,r*2,r*2);
+        else {ctx.fillStyle=isAlive?'#2086ae':justDecayed?'#d99042':'#b9cad2';ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.fill();}
       }
-
-      ctx.fillStyle = '#0F172A';
-      ctx.font = '700 11.5px system-ui, sans-serif';
-      ctx.textAlign = 'left';
-      if (cur.showVectors) ctx.fillText(
-        `Осталось ${alive} из ${n} ядер • t = ${t.toFixed(1)} с`,
-        16, 22, width - 32
-      );
+      ctx.textAlign='left';ctx.fillStyle='#405d6b';ctx.font='700 10px system-ui,sans-serif';
+      ctx.fillText('УЧЕБНЫЙ ОБРАЗЕЦ',trayX+3,19);
+      ctx.fillStyle='#193a50';ctx.font='700 13px ui-monospace,monospace';
+      if(cur.showVectors)ctx.fillText(`N = ${alive} / ${n}`,trayX+3,36,trayW-100);
+      ctx.fillStyle='#476473';ctx.textAlign='right';ctx.font='600 11px ui-monospace,monospace';
+      if(cur.showVectors)ctx.fillText(`t = ${t.toFixed(1)} с`,trayX+trayW-3,36);
+      ctx.fillStyle='#536d7a';ctx.textAlign='center';ctx.font='600 10px system-ui,sans-serif';
+      ctx.fillText('Одна точка = одно ядро в модели',width/2,height-17,width-24);
 
       animId = requestAnimationFrame(render);
     };
@@ -248,7 +259,7 @@ export const RadioactiveDecayLab: React.FC = () => {
             <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label="Синие ядра ещё не распались, оранжевые только что распались, серые уже распались" />
           </div>
 
-          <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 px-4 py-2 text-[11px] text-slate-700"><span>🔵 Не распалось</span><span>🟠 Только что распалось</span><span>⚪ Распалось</span></div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 px-4 py-2 text-[11px] text-slate-700"><span><i aria-hidden="true" className="mr-1.5 inline-block size-2.5 rounded-full bg-sky-600" />Не распалось</span><span><i aria-hidden="true" className="mr-1.5 inline-block size-2.5 rounded-full bg-amber-500" />Только что распалось</span><span><i aria-hidden="true" className="mr-1.5 inline-block size-2.5 rounded-full bg-slate-300" />Распалось</span></div>
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
             <div>
               <div className="text-[11px] font-medium text-slate-500">Осталось N(t)</div>

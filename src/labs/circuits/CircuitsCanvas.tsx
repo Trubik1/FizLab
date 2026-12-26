@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { type CircuitMetrics, type CircuitParams } from '../../physics/circuits';
 import { labAudio } from '../../utils/sound';
+import { bench, casing, digitalMeter, fastener, groundedShadow, knife, path, roundBox, shade, terminal, text, wire, type Point } from '../electrical/bench';
 
 interface CircuitsCanvasProps {
   params: CircuitParams;
@@ -15,7 +16,7 @@ export const CircuitsCanvas: React.FC<CircuitsCanvasProps> = (props) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const state = useRef(props);
   useEffect(()=>{state.current=props;},[props]);
-  const switchPos = useRef({ x: 0, y: 0 });
+  const switchPos = useRef({ x: 0, y: 0, half:20 });
   const phase = useRef(0);
 
   useEffect(() => {
@@ -45,89 +46,91 @@ export const CircuitsCanvas: React.FC<CircuitsCanvasProps> = (props) => {
       const { params: p, metrics: m, hideSourceLabels, showVectors } = state.current;
       const dt = Math.min(.033, (now - last) / 1000); last = now;
       if (p.isClosed && m.currentA > 0) phase.current = (phase.current + dt * Math.min(1.5, .18 + m.currentA * .13)) % 1;
-      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, width, height);
-      ctx.strokeStyle = '#e9eef4'; ctx.lineWidth = 1;
-      for (let x = 0; x < width; x += 24) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke(); }
-      for (let y = 0; y < height; y += 24) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke(); }
+      bench(ctx,width,height,height*.69);
+      // Front view of a mounted teaching circuit. Meter branches remain exact;
+      // the source's translucent insert exposes the ideal emf and series r.
+      const boardW=Math.max(1,Math.min(width-14,660)), bx=(width-boardW)/2;
+      const by=29, bh=height-by-17;
+      const wide=Math.min(1,Math.max(0,(boardW-270)/320));
+      groundedShadow(ctx,width/2,height-12,boardW*.52,13,.3);
+      roundBox(ctx,bx+1,by+4,boardW,bh,8,'#a0b1b6');
+      roundBox(ctx,bx,by,boardW,bh,8,shade(ctx,bx,by,bx+boardW,by+bh,[[0,'#f8fbfc'],[.55,'#e9eff1'],[1,'#dce6e8']]),'#9eb0b7',1.1);
+      for(const xx of [bx+9,bx+boardW-9])for(const yy of [by+9,by+bh-9])fastener(ctx,xx,yy,2.8);
 
-      // Compact, scalable circuit: ideal V is connected to the real source terminals.
-      // No branch crosses another component; both battery leads touch their plates.
-      const left = Math.max(92, width * .30);
-      const right = Math.min(width - 30, width * .81);
-      const top = Math.max(65, height * .17), bottom = height - 51;
-      const middle = (top + bottom) / 2;
-      const voltX = Math.max(29, left - Math.min(90, width * .22));
-      const amX = left + (right - left) * .59;
-      const swX = (left + right) / 2;
-      const w = right - left, h = bottom - top;
-      switchPos.current = { x: swX, y: bottom };
-      const stroke = m.isShortCircuit ? '#dc2626' : '#334155';
-      const line = (points: number[][], color = stroke, lineWidth = 2.6) => {
-        ctx.strokeStyle = color; ctx.lineWidth = lineWidth; ctx.beginPath();
-        points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
-      };
-      const meter = (x: number, y: number, symbol: string, value: string, color: string) => {
-        ctx.fillStyle = '#fff'; ctx.strokeStyle = color; ctx.lineWidth = 2.2;
-        ctx.beginPath(); ctx.arc(x, y, 23, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
-        ctx.textAlign = 'center'; ctx.fillStyle = color; ctx.font = '700 12px system-ui';
-        ctx.fillText(symbol, x, y - 5);
-        ctx.fillStyle = '#0f172a'; ctx.font = '700 10px system-ui'; ctx.fillText(value, x, y + 10);
-      };
-      const mask = (x: number, y: number, w: number, h: number) => {
-        ctx.fillStyle = '#fff'; ctx.fillRect(x, y, w, h);
-      };
-      const label = (s: string, x: number, y: number, color = '#334155', align: CanvasTextAlign = 'center') => {
-        ctx.textAlign = align; ctx.fillStyle = color; ctx.font = '600 11px system-ui'; ctx.fillText(s, x, y);
-      };
+      const left=bx+boardW*.34,right=bx+boardW*(.85+.015*wide);
+      const top=by+40,bottom=by+bh-49,mid=(top+bottom)/2;
+      const voltX=bx+boardW*.115,ammX=(left+right)/2+8;
+      const swX=(left+right)/2, swHalf=20+12*wide;
+      const tapTop=mid-61,tapBottom=mid+61;
+      switchPos.current={x:swX,y:bottom,half:swHalf};
+      const cable=m.isShortCircuit?'#ad4946':'#536675';
+      const route:Point[]=[[left,tapTop],[left,top],[right,top],[right,bottom],[swX+swHalf,bottom]];
+      wire(ctx,route,cable,3.8);
+      wire(ctx,[[swX-swHalf,bottom],[left,bottom],[left,tapBottom]],cable,3.8);
+      // Voltmeter across both real source terminals. Its thin independent leads
+      // never pass through the load resistor or the knife switch.
+      wire(ctx,[[left,tapTop],[voltX,tapTop],[voltX,tapBottom],[left,tapBottom]],'#83959c',2.3);
+      // Source power connections, nodes on the outside of its explanatory cutaway.
+      for(const yy of [tapTop,tapBottom])terminal(ctx,left,yy,4.3,'#beccd0');
 
-      line([[left, middle-24], [left, top], [right, top], [right, bottom], [left, bottom], [left, middle+13]]);
-      // Voltmeter branch taps above and below the entire real source (including r).
-      const tapTop = middle-54, tapBottom = middle+56;
-      line([[left, tapTop], [voltX, tapTop], [voltX, tapBottom], [left, tapBottom]], '#64748b', 1.8);
-      for (const y of [tapTop, tapBottom]) { ctx.fillStyle = stroke; ctx.beginPath();ctx.arc(left,y,3.5,0,2*Math.PI);ctx.fill(); }
-
-      if (showVectors && p.isClosed && m.currentA > 0) {
-        const perimeter = 2 * (h + w);
-        for (let k = 0; k < 14; k++) {
-          const d = ((k / 14 + phase.current) % 1) * perimeter;
-          const [x,y] = d < w ? [left+d,top] : d < w+h ? [right,top+d-w] : d < 2*w+h ? [right-(d-w-h),bottom] : [left,bottom-(d-2*w-h)];
-          if ((Math.abs(x-left)<1 && y>middle-47 && y<middle+17) || (Math.abs(y-bottom)<1 && Math.abs(x-swX)<20)) continue;
-          ctx.fillStyle = m.isShortCircuit ? '#ef4444':'#0284c7';ctx.beginPath();ctx.arc(x,y,3.3,0,2*Math.PI);ctx.fill();
+      if(showVectors&&p.isClosed&&m.currentA>0){
+        const w=right-left,h=bottom-top,perimeter=2*(w+h);
+        for(let n=0;n<15;n++){
+          const d=((n/15+phase.current)%1)*perimeter;
+          const [x,y]=d<w?[left+d,top]:d<w+h?[right,top+d-w]:d<2*w+h?[right-(d-w-h),bottom]:[left,bottom-(d-2*w-h)];
+          // The hidden path within solid devices is intentionally not drawn.
+          if((Math.abs(x-left)<1&&Math.abs(y-mid)<63)||(Math.abs(x-right)<1&&Math.abs(y-mid)<44+13*wide)||(Math.abs(y-bottom)<1&&Math.abs(x-swX)<swHalf+15)||(Math.abs(y-top)<1&&Math.abs(x-ammX)<38+10*wide))continue;
+          ctx.beginPath();ctx.arc(x,y,3.4,0,Math.PI*2);ctx.fillStyle=m.isShortCircuit?'#d94c47':'#076a93';ctx.fill();
+          ctx.beginPath();ctx.arc(x-.65,y-.65,1,0,Math.PI*2);ctx.fillStyle='#d9edf2';ctx.fill();
         }
       }
-      // Internal resistance in series with the ideal emf; both within the source.
-      mask(left-11,middle-39,22,27);
-      ctx.strokeStyle='#334155';ctx.fillStyle='#f1f5f9';ctx.lineWidth=1.8;
-      ctx.fillRect(left-8,middle-39,16,22);ctx.strokeRect(left-8,middle-39,16,22);
-      mask(left-19,middle-7,38,21);
-      line([[left,middle-17],[left,middle-5]],stroke);
-      line([[left-17,middle-5],[left+17,middle-5]],'#dc2626',3);
-      line([[left-9,middle+13],[left+9,middle+13]],'#0f172a',4);
-      label('+',left+25,middle-1,'#dc2626');
-      // Connect internal resistor top and battery bottom to the real source leads.
-      line([[left,tapTop],[left,middle-39]],stroke);
-      const batteryLabelX = left+19;
-      label(hideSourceLabels ? 'r = ?' : `r=${p.internalResistanceOhm} Ом`,batteryLabelX,middle-28,'#334155','left');
-      label(hideSourceLabels ? 'ℰ = ?' : `ℰ=${p.emfV} В`,batteryLabelX,middle+31,'#334155','left');
-      meter(voltX,middle,'V',`${m.terminalVoltageV.toFixed(2)}В`,'#047857');
-      meter(amX,top,'A',`${m.currentA.toFixed(2)}А`,'#0369a1');
 
-      // Load resistor and marked virtual short circuit.
-      mask(right-15,middle-29,30,58);
-      if (m.isShortCircuit) {
-        line([[right,middle-29],[right,middle+29]],'#dc2626',3.5);
-      } else {
-        ctx.fillStyle='#f8fafc';ctx.strokeStyle=stroke;ctx.lineWidth=2;
-        ctx.fillRect(right-12,middle-29,24,58);ctx.strokeRect(right-12,middle-29,24,58);
+      const sourceW=67+27*wide,sourceH=110,sx=left-22,sy=mid-sourceH/2;
+      casing(ctx,sx,sy,sourceW,sourceH);
+      // Light inset combines a realistic source housing with its textbook model.
+      text(ctx,'ИСТОЧНИК',sx+sourceW/2,sy+12,{size:8.5,color:'#e1ebef',weight:700,maxWidth:sourceW-8});
+      roundBox(ctx,sx+5,sy+17,sourceW-10,sourceH-24,3,'#eef4f4','#78949c',.8);
+      wire(ctx,[[left,tapTop],[left,sy+22]],cable,3);
+      wire(ctx,[[left,sy+49],[left,mid+2]],cable,2.3);
+      wire(ctx,[[left,mid+19],[left,tapBottom]],cable,2.3);
+      roundBox(ctx,left-7,sy+25,14,24,1.5,shade(ctx,left-7,sy+25,left+7,sy+45,[[0,'#d6b88b'],[.55,'#f2e2c3'],[1,'#a68c6b']]),'#77654b');
+      path(ctx,[[left-13,mid+2],[left+13,mid+2]],'#b94c41',2.8);
+      path(ctx,[[left-8,mid+19],[left+8,mid+19]],'#293f48',3.8);
+      text(ctx,hideSourceLabels?'r = ?':`r=${p.internalResistanceOhm} Ω`,left+11,sy+42,{align:'left',size:10,maxWidth:sourceW-34});
+      text(ctx,hideSourceLabels?'ℰ = ?':`ℰ=${p.emfV} В`,left+14,mid+13,{align:'left',size:10,maxWidth:sourceW-35});
+      text(ctx,'+',left-11,mid-4,{color:'#b93d35',size:12});
+      text(ctx,'−',left-10,mid+30,{color:'#536675',size:12});
+      terminal(ctx,left,tapTop,4.5,'#bd6258');terminal(ctx,left,tapBottom,4.5,'#718a98');
+
+      digitalMeter(ctx,voltX,mid,57+27*wide,48,'V',m.terminalVoltageV.toFixed(2),'В','v','#8fb9ab');
+      digitalMeter(ctx,ammX,top,74+28*wide,48,'A',m.currentA.toFixed(2),'А','h','#92b8ce');
+
+      // Wire-wound rheostat: ceramic cylinder, copper turns, moving contact.
+      const rw=38+16*wide, rh=86+22*wide, rx=right-rw/2, ry=mid-rh/2;
+      casing(ctx,rx,ry,rw,rh,true);
+      terminal(ctx,right,ry,4.4,'#bdab85');terminal(ctx,right,ry+rh,4.4,'#bdab85');
+      if(m.isShortCircuit){
+        roundBox(ctx,right-6,ry+7,12,rh-14,5,'#cfaa6f','#8c744c',1);
+        path(ctx,[[right-3,ry+10],[right-3,ry+rh-10]],'#f2d8a1',2.1);
+      }else{
+        const coilY=ry+12,coilH=rh-24,coilW=20+10*wide, radius=coilW/2;
+        roundBox(ctx,right-coilW/2,coilY,coilW,coilH,6,shade(ctx,right-radius,coilY,right+radius,coilY,[[0,'#9aa9aa'],[.28,'#e0e6df'],[.7,'#c4cfc8'],[1,'#97a8a8']]),'#8c9b9a');
+        for(let i=0;i<11;i++){
+          const yy=coilY+3+i*(coilH-6)/10;
+          path(ctx,[[right-radius+1,yy-1],[right+radius-1,yy+1]],'#76563f',2.7);
+          path(ctx,[[right-radius+2,yy-1.6],[right+radius-2,yy+.4]],'#ddba82',1);
+        }
+        const cy=coilY+3+(coilH-6)*Math.min(1,p.loadResistanceOhm/100);
+        path(ctx,[[right+radius+3,coilY],[right+radius+3,coilY+coilH]],'#506775',2.5);
+        roundBox(ctx,right+radius-4,cy-6,13,12,2,shade(ctx,0,cy-6,0,cy+6,[[0,'#8aa0aa'],[1,'#314b58']]),'#314b58',.8);
+        path(ctx,[[right+radius-5,cy],[right-1,cy]],'#b1905a',3);
       }
-      label(`R=${p.loadResistanceOhm.toFixed(1)} Ом`,right-13,middle+49,m.isShortCircuit?'#b91c1c':'#334155','right');
+      text(ctx,m.isShortCircuit?'КЗ':'Реостат',rx-7,mid-9,{align:'right',size:10,color:m.isShortCircuit?'#ae3c37':'#354956',maxWidth:70});
+      text(ctx,`R=${p.loadResistanceOhm.toFixed(1)} Ом`,rx-7,mid+6,{align:'right',size:10,color:m.isShortCircuit?'#a93d36':'#283e4b',maxWidth:65+18*wide});
 
-      mask(swX-21,bottom-24,42,35);
-      for (const x of [swX-19,swX+19]) { ctx.fillStyle='#334155';ctx.beginPath();ctx.arc(x,bottom,3.6,0,2*Math.PI);ctx.fill(); }
-      line([[swX-19,bottom],[p.isClosed?swX+19:swX+14,p.isClosed?bottom:bottom-19]],p.isClosed?'#059669':'#dc2626',2.9);
-      label(p.isClosed?'Ключ замкнут':'Ключ разомкнут',swX,bottom+24,p.isClosed?'#047857':'#b91c1c');
-      ctx.fillStyle='#334155';ctx.textAlign='center';ctx.font='600 11px system-ui';
-      ctx.fillText('V измеряет напряжение на клеммах',width/2,22);
+      knife(ctx,swX-swHalf,swX+swHalf,bottom,p.isClosed,true,-21);
+      text(ctx,p.isClosed?'Ключ замкнут':'Ключ разомкнут',swX,bottom+29,{size:11,color:p.isClosed?'#276c57':'#a2473d',weight:700});
+      text(ctx,'V — на клеммах источника',width/2,18,{size:11,color:'#3b5460',weight:700,maxWidth:width-10});
       raf=requestAnimationFrame(draw);
     };
     raf=requestAnimationFrame(draw);
@@ -139,7 +142,7 @@ export const CircuitsCanvas: React.FC<CircuitsCanvasProps> = (props) => {
       <canvas ref={canvasRef} aria-label="Схема цепи с вольтметром на клеммах источника и амперметром в цепи"
         onPointerDown={e => {
           const rect=e.currentTarget.getBoundingClientRect();
-          if (Math.hypot(e.clientX-rect.left-switchPos.current.x,e.clientY-rect.top-switchPos.current.y)<30) {
+          if (Math.abs(e.clientX-rect.left-switchPos.current.x)<switchPos.current.half+15 && e.clientY-rect.top-switchPos.current.y>-34 && e.clientY-rect.top-switchPos.current.y<23) {
             labAudio.playClick(); state.current.onToggleSwitch();
           }
         }} className="block h-full w-full cursor-pointer touch-pan-y" />

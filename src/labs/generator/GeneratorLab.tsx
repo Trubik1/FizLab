@@ -6,6 +6,7 @@ import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { advanceGeneratorAngle, evaluateGeneratorAtAngle, type GeneratorParams } from '../../physics/generator';
 import { labAudio } from '../../utils/sound';
+import { bench, casing, fastener, groundedShadow, path, poly, roundBox, shade, terminal, text, wire } from '../electrical/bench';
 import type { LabMode, LabPreset } from '../types';
 
 const NOMINAL: GeneratorParams={turns:100, magneticFieldT:.2, areaCm2:100, frequencyHz:2, resistanceOhm:10, direction:1};
@@ -88,49 +89,134 @@ export const GeneratorLab: React.FC = () => {
         return same?prev:{instant:i,samples:[...sampleRef.current]};
       });}
 
-      ctx.fillStyle='#fff';ctx.fillRect(0,0,width,height);
-      const cx=width/2,cy=height*.46;
-      const margin=Math.max(12,Math.min(32,width*.05)),magW=Math.min(64,width*.18),magH=Math.min(160,height*.48);
-      const poleL=margin+magW,poleR=width-poleL;
-      const frameHalf=Math.max(12,Math.min(100,(poleR-poleL)/2-12)),frameH=Math.min(104,magH*.69);
-      const label=(text:string,x:number,y:number,size=11,color='#334155')=>{ctx.textAlign='center';ctx.fillStyle=color;ctx.font='600 '+size+'px system-ui';ctx.fillText(text,x,y);};
-      const line=(x:number,y:number,x2:number,y2:number,color:string,w=2)=>{ctx.strokeStyle=color;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke();};
-      const arrow=(x:number,y:number,x2:number,y2:number,color:string)=>{line(x,y,x2,y2,color,1.6);const a=Math.atan2(y2-y,x2-x);line(x2,y2,x2-7*Math.cos(a-.45),y2-7*Math.sin(a-.45),color,1.4);line(x2,y2,x2-7*Math.cos(a+.45),y2-7*Math.sin(a+.45),color,1.4);};
-      label(`ℰ(t) = ${i.emfV.toFixed(2)} В  •  I(t) = ${i.currentA.toFixed(2)} А`,cx,22,11);
-      label(`θ = ${(wrap(i.angleRad)*180/Math.PI).toFixed(0)}°  •  ${p.frequencyHz===0?'стоп':p.direction>0?'↻ вращение':'↺ вращение'}`,cx,41,11);
-      for(const [x,name,fill,color] of [[margin,'N','#fee2e2','#dc2626'],[width-margin-magW,'S','#e0f2fe','#0284c7']] as const){
-        ctx.fillStyle=fill;ctx.strokeStyle=color;ctx.lineWidth=2;ctx.fillRect(x,cy-magH/2,magW,magH);ctx.strokeRect(x,cy-magH/2,magW,magH);label(name,x+magW/2,cy+7,20,color);
+      bench(ctx,width,height,height*.68);
+      const stageW=Math.min(width-18,580),cx=width/2,left=cx-stageW/2;
+      const cy=height*.43, wide=Math.min(1,Math.max(0,(stageW-260)/300));
+      const magW=43+42*wide,magH=Math.min(height*.36,145);
+      const margin=8+15*wide,magLeft=left+margin,magRight=left+stageW-margin-magW;
+      const poleL=magLeft+magW,poleR=magRight;
+      const frameHalf=Math.max(16,Math.min(115,(poleR-poleL)/2-11)),frameH=magH*.70;
+      const depth=5+7*wide;
+      const baseY=height-12,baseH=15;
+      groundedShadow(ctx,cx,baseY-2,stageW/2,12,.31);
+      casing(ctx,left+5,baseY-baseH,stageW-10,baseH,true);
+      for(const x of [left+16,left+stageW-16])fastener(ctx,x,baseY-7,3.3);
+
+      // An oscilloscope-style LCD reads exactly the live model values.
+      const panelW=Math.min(240,stageW-8),panelH=42,panelY=7;
+      casing(ctx,cx-panelW/2,panelY,panelW,panelH);
+      text(ctx,'МГНОВЕННЫЕ ПОКАЗАНИЯ',cx,panelY+12,{size:9,color:'#d9e8ed',weight:700,maxWidth:panelW-20});
+      roundBox(ctx,cx-panelW/2+7,panelY+16,panelW-14,panelH-22,3,shade(ctx,0,panelY+16,0,panelY+panelH,[[0,'#c6d9d9'],[.5,'#e8f1ef'],[1,'#a4bec0']]),'#597b84',.8);
+      text(ctx,`ℰ(t) = ${i.emfV.toFixed(2)} В  •  I(t) = ${i.currentA.toFixed(2)} А`,cx,panelY+30,{size:12,mono:true,color:'#1d3d45',weight:700,maxWidth:panelW-21});
+      text(ctx,`θ = ${(wrap(i.angleRad)*180/Math.PI).toFixed(0)}°  ·  ${p.frequencyHz===0?'стоп':p.direction>0?'↻ вращение':'↺ вращение'}`,cx,64,{size:10.5,color:'#385362',weight:700,maxWidth:stageW});
+
+      // Cast magnet yoke in the background, with separately shaded pole shoes.
+      const rearX=magLeft+magW*.31,rearW=magRight+magW*.69-rearX;
+      const rearTop=cy+magH*.36,rearH=30+7*wide;
+      roundBox(ctx,rearX,rearTop,rearW,rearH,8,shade(ctx,0,rearTop,0,rearTop+rearH,[[0,'#859ba5'],[.42,'#596e79'],[.76,'#465b67'],[1,'#304650']]),'#536b75',1);
+      path(ctx,[[rearX+8,rearTop+2],[rearX+rearW-8,rearTop+2]],'rgba(241,248,250,.5)',1.5);
+      for(const x of [magLeft+magW/2,magRight+magW/2]){
+        roundBox(ctx,x-14,cy+magH*.40,28,baseY-baseH-(cy+magH*.40),5,shade(ctx,x-14,0,x+14,0,[[0,'#657e8a'],[.28,'#acbcc4'],[.56,'#dde5e7'],[1,'#627986']]),'#647b86',.8);
+        casing(ctx,x-22,baseY-baseH-7,44,10,true);
       }
+      const pole=(x:number,name:string,red:boolean)=>{
+        const y=cy-magH/2,h=magH,w=magW;
+        const face=red?shade(ctx,x,y,x+w,y+h,[[0,'#cf9188'],[.2,'#b86e63'],[.75,'#a45348'],[1,'#7b423e']]):shade(ctx,x,y,x+w,y+h,[[0,'#8faebd'],[.26,'#6894ab'],[.73,'#4f7f99'],[1,'#3a5b71']]);
+        const edge=red?'#a05c52':'#53788c',topColor=red?'#d7a099':'#a2bdca';
+        poly(ctx,[[x,y],[x+depth,y-depth],[x+w+depth,y-depth],[x+w,y]],topColor,edge);
+        const edgePts:[number,number][]=[[x+w,y],[x+w+depth,y-depth],[x+w+depth,y+h-depth],[x+w,y+h]];
+        poly(ctx,edgePts,red?'#83463f':'#3c5f75',edge);
+        roundBox(ctx,x,y,w,h,5,face,edge,1.1);
+        roundBox(ctx,x+3,y+3,w-6,h-6,4,'rgba(235,247,251,.07)','rgba(239,247,248,.35)',.8);
+        text(ctx,name,x+w/2,y+h*.58,{size:wide>.5?25:21,color:'#f8fafa',weight:800});
+        fastener(ctx,x+7,y+h-8,2.8);fastener(ctx,x+w-7,y+h-8,2.8);
+      };
+      pole(magLeft,'N',true);pole(magRight,'S',false);
+
+      const arrow=(x:number,y:number,x2:number,y2:number,color:string,w=1.5)=>{
+        path(ctx,[[x,y],[x2,y2]],color,w);
+        const a=Math.atan2(y2-y,x2-x),len=6;
+        poly(ctx,[[x2,y2],[x2-len*Math.cos(a-.45),y2-len*Math.sin(a-.45)],[x2-len*Math.cos(a+.45),y2-len*Math.sin(a+.45)]],color);
+      };
       if(state.showVectors){
-        for(let dy=-magH*.36;dy<=magH*.38;dy+=magH*.18){
-          arrow(poleL+5,cy+dy,poleR-5,cy+dy,'#94a3b8');
-        }
+        for(let j=-2;j<=2;j++)arrow(poleL+depth+4,cy+j*magH*.155,poleR-4,cy+j*magH*.155,'#74929e',1.1);
+        text(ctx,'B',poleL+depth+12,cy-magH*.43,{size:10,color:'#557581',weight:700});
       }
-      // View normal to the rotation axis: B points horizontally to the right.
-      // At θ=0 the normal is parallel to B, so the frame is seen edge-on.
+
+      // Rotor shaft and insulation. Projection of the coil onto the front view:
+      // θ=0 gives a narrow edge-on coil, θ=90° the full frame. The copper
+      // corner mark stays attached to the same end while rotation reverses.
+      const shaftTop=cy-frameH*.83,shaftBot=cy+frameH*.74;
+      roundBox(ctx,cx-4,shaftTop,8,shaftBot-shaftTop+17,3,shade(ctx,cx-4,0,cx+4,0,[[0,'#748b97'],[.33,'#e4edf0'],[.57,'#b4c7cf'],[1,'#546a76']]),'#687d89',.8);
+      casing(ctx,cx-11,shaftTop-5,22,9,true);
       const projected=Math.sin(i.angleRad)*frameHalf;
-      const perspective=Math.cos(i.angleRad)*12;
-      line(cx,cy-frameH*.7,cx,cy+frameH*.7,'#94a3b8',1);
-      ctx.strokeStyle='#b45309';ctx.lineWidth=3.5;ctx.beginPath();
-      ctx.moveTo(cx-projected,cy-frameH/2-perspective);ctx.lineTo(cx+projected,cy-frameH/2+perspective);
-      ctx.lineTo(cx+projected,cy+frameH/2+perspective);ctx.lineTo(cx-projected,cy+frameH/2-perspective);ctx.closePath();ctx.stroke();
-      ctx.fillStyle='#0f172a';ctx.beginPath();ctx.arc(cx+projected,cy-frameH/2+perspective,4,0,2*Math.PI);ctx.fill();
+      const perspective=Math.cos(i.angleRad)*(7+5*wide);
+      const corners=(off:number):[number,number][]=>[
+        [cx-projected-off*.3,cy-frameH/2-perspective-off],
+        [cx+projected+off*.3,cy-frameH/2+perspective-off],
+        [cx+projected+off*.3,cy+frameH/2+perspective+off],
+        [cx-projected-off*.3,cy+frameH/2-perspective+off],
+      ];
+      // The lower edge has a real break: the two ends of the winding feed
+      // separate insulated slip rings. They do not form a shorted copper loop.
+      const leadEnds=(off:number):[[number,number],[number,number]]=>[
+        [cx-projected*.08-off*.12,cy+frameH/2-perspective*.08+off],
+        [cx+projected*.08+off*.12,cy+frameH/2+perspective*.08+off],
+      ];
+      const winding=(off:number):[number,number][]=>{
+        const c=corners(off),[start,end]=leadEnds(off);
+        return [start,c[3],c[0],c[1],c[2],end];
+      };
+      poly(ctx,corners(1),shade(ctx,cx-frameHalf,cy-frameH/2,cx+frameHalf,cy+frameH/2,[[0,'rgba(226,240,242,.38)'],[.42,'rgba(243,249,249,.20)'],[1,'rgba(188,210,217,.37)']]),'#8399a1');
+      path(ctx,winding(2),'#624739',7);
+      path(ctx,winding(2),'#b77b46',5.5);
+      path(ctx,winding(1),'#e1b482',1.6);
+      for(let k=0;k<3;k++)path(ctx,winding(4+k*1.15),'#a5683d',1.15);
+      terminal(ctx,cx+projected,cy-frameH/2+perspective,3.4,'#55483b');
       if(state.showVectors){
-        const nlen=Math.min(frameHalf,42);arrow(cx,cy,cx+Math.cos(i.angleRad)*nlen,cy-Math.sin(i.angleRad)*12,'#047857');
+        const nlen=Math.min(frameHalf,43),nx=cx+Math.cos(i.angleRad)*nlen,ny=cy-Math.sin(i.angleRad)*12;
+        arrow(cx,cy,nx,ny,'#2a805e',2);
+        text(ctx,'n',nx+Math.sign(nx-cx||1)*8,ny-4,{size:10,color:'#27694f',weight:700});
       }
-      const y=height-55;
-      // Simplified two-lead connection from slip rings to load indicator.
-      const ringY=cy+frameH*.7;
-      for (const dx of [-9,9]) {
-        ctx.strokeStyle='#64748b';ctx.lineWidth=1.4;ctx.strokeRect(cx+dx-4,ringY-6,8,10);
-        line(cx+dx,ringY+4,cx+dx*2,ringY+17,'#64748b',1.4);
-        line(cx+dx*2,ringY+17,cx+dx*2,y,'#64748b',1.4);
-        line(cx+dx*2,y,cx+Math.sign(dx)*13,y,'#64748b',1.4);
+
+      // Two stacked slip rings, each contacted by a separate stationary brush.
+      // The insulated shaft is visible between them and both load leads are drawn.
+      const ringY=cy+frameH*.71;
+      const [leadA,leadB]=leadEnds(2);
+      path(ctx,[leadA,[cx-3,ringY-7],[cx-3,ringY]],'#a66e43',1.8);
+      path(ctx,[leadB,[cx+3,ringY-7],[cx+3,ringY+13]],'#80563a',1.8);
+      for(let k=0;k<2;k++){
+        const y=ringY+k*13;
+        roundBox(ctx,cx-12,y-3,24,8,3,shade(ctx,cx-12,y,cx+12,y,[[0,'#77522f'],[.27,'#dab580'],[.55,'#f1d4a2'],[1,'#9a7041']]),'#826039',1);
+        const side=k===0?-1:1,x=cx+side*15;
+        casing(ctx,x-5,y-3.5,10,8);
+        terminal(ctx,x+side*4,y,2.6,'#9db7bf');
       }
-      ctx.fillStyle=`rgba(245,158,11,${Math.min(1,i.currentA*i.currentA*p.resistanceOhm/.625)*.88+.08})`;
-      ctx.strokeStyle='#b45309';ctx.lineWidth=1.7;ctx.beginPath();ctx.arc(cx,y,13,0,2*Math.PI);ctx.fill();ctx.stroke();
-      line(cx-5,y-5,cx+5,y+5,'#b45309',1);line(cx+5,y-5,cx-5,y+5,'#b45309',1);
-      label('Лампа нагрузки · P = I²R',cx,y+28,11);
+      if(width>650){
+        const labelX=cx+52,labelY=ringY+21;
+        roundBox(ctx,labelX,labelY-9,111,17,4,'rgba(247,251,252,.95)','#a9bdc5',.6);
+        text(ctx,'Контактные кольца',labelX+55.5,labelY+3,{size:10,color:'#2e4958',weight:700});
+      }
+      const bulbX=cx,bulbY=height-60,bulbR=12+3*wide;
+      const leftWire=cx-40-12*wide,rightWire=cx+40+12*wide;
+      const baseLampY=bulbY+bulbR+9;
+      wire(ctx,[[cx-19,ringY],[leftWire,ringY],[leftWire,baseLampY],[bulbX-8,baseLampY]],'#526e7a',3);
+      wire(ctx,[[cx+19,ringY+13],[rightWire,ringY+13],[rightWire,baseLampY],[bulbX+8,baseLampY]],'#526e7a',3);
+      const power=i.currentA*i.currentA*p.resistanceOhm,glow=Math.min(1,power/.625);
+      groundedShadow(ctx,bulbX,baseLampY+9,27,8,.27);
+      if(glow>.001){
+        const g=ctx.createRadialGradient(bulbX,bulbY,bulbR*.4,bulbX,bulbY,bulbR*2.2);
+        g.addColorStop(0,`rgba(242,186,73,${glow*.32})`);g.addColorStop(1,'rgba(242,186,73,0)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(bulbX,bulbY,bulbR*2.2,0,2*Math.PI);ctx.fill();
+      }
+      casing(ctx,bulbX-13,baseLampY-5,26,12,true);
+      terminal(ctx,bulbX-10,baseLampY,3,'#bca67c');terminal(ctx,bulbX+10,baseLampY,3,'#bca67c');
+      roundBox(ctx,bulbX-7,bulbY+bulbR-1,14,11,3,shade(ctx,bulbX-7,0,bulbX+7,0,[[0,'#647782'],[.2,'#d3dce0'],[.7,'#a5b4bb'],[1,'#637983']]),'#758994');
+      for(let k=0;k<3;k++)path(ctx,[[bulbX-6,bulbY+bulbR+1+k*3],[bulbX+6,bulbY+bulbR+k*3]],'#788d94',.8);
+      const glass=ctx.createRadialGradient(bulbX-4,bulbY-7,1,bulbX,bulbY,bulbR+3);
+      glass.addColorStop(0,'rgba(255,255,255,.96)');glass.addColorStop(.45,`rgba(${glow>0?'245,210,126':'217,230,233'},${.55+glow*.30})`);glass.addColorStop(1,'rgba(173,194,201,.85)');
+      ctx.beginPath();ctx.ellipse(bulbX,bulbY,bulbR,bulbR+2,0,0,Math.PI*2);ctx.fillStyle=glass;ctx.fill();ctx.strokeStyle='#77929f';ctx.lineWidth=1.1;ctx.stroke();
+      path(ctx,[[bulbX-4,bulbY+bulbR-1],[bulbX-4,bulbY-2],[bulbX,bulbY-5],[bulbX+4,bulbY-2],[bulbX+4,bulbY+bulbR-1]],glow>.03?'#bb7e28':'#6d7d85',1.4);
+      text(ctx,'Лампа · P=I²R',cx,baseY-4,{size:10,color:'#3b5663',weight:700,maxWidth:stageW-12});
       raf=requestAnimationFrame(draw);
     };
     raf=requestAnimationFrame(draw);
@@ -165,7 +251,7 @@ export const GeneratorLab: React.FC = () => {
           showVectors={showVectors} vectorLabel="Линии B и нормаль" onToggleVectors={()=>setShowVectors(v=>!v)} isPaused={isPaused}
           onTogglePause={()=>setIsPaused(p=>!p)} timeScale={timeScale} onChangeTimeScale={setTimeScale} onReset={reset}/>
         <div ref={containerRef} className="h-[340px] lg:h-[410px]"><canvas ref={canvasRef} aria-label="Генератор с вращающейся рамкой, магнитными полюсами и лампой" className="block h-full w-full"/></div>
-        <p className="px-3 py-2 text-center text-xs text-slate-600">B направлено от N к S. θ — угол между B и нормалью к рамке; при θ=0 поток максимален. Реостат идеальный: I=ℰ/R.</p>
+        <p className="px-3 py-2 text-center text-xs text-slate-600">B направлено от N к S. θ — угол между B и нормалью; при θ=0 поток максимален. Два контактных кольца и щётки передают переменный ток лампе. I=ℰ/R (идеальная нагрузка).</p>
         <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
           {[
             ['Пиковый вольтметр ℰ₀',inst.peakEmfV.toFixed(2)+' В'],

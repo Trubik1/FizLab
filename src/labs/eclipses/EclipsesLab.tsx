@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Moon } from 'lucide-react';
+import { drawCorona, drawDisk, makeMoon, makeSky, makeSun } from '../astronomy/skyVisuals';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
@@ -45,6 +46,7 @@ export const EclipsesLab: React.FC = () => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const moonTexture=makeMoon(), sunTexture=makeSun();
     const draw = (): void => {
       const rect = container.getBoundingClientRect();
       const width = Math.max(280, Math.floor(rect.width));
@@ -56,99 +58,58 @@ export const EclipsesLab: React.FC = () => {
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      ctx.fillStyle = '#0B1324';
-      ctx.fillRect(0, 0, width, height);
-
-      const leftCx = Math.round(width * 0.25);
-      const rightCx = Math.round(width * 0.75);
-      const cy = Math.round(height * 0.52);
-
-      // Left: Lunar Phase view (0° = New Moon dark, 180° = Full Moon bright)
-      const rMoonView = Math.min(58, width * 0.17);
-      ctx.textAlign = 'center';
-      ctx.font = '700 12px system-ui, sans-serif';
-      ctx.fillStyle = '#CBD5E1';
-      ctx.fillText('Фаза Луны', leftCx, 36);
-      ctx.fillText('Вид на Солнце', rightCx, 36);
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(width / 2, 16);
-      ctx.lineTo(width / 2, height - 16);
-      ctx.stroke();
-      ctx.fillStyle = '#1E293B';
-      ctx.beginPath();
-      ctx.arc(leftCx, cy, rMoonView, 0, Math.PI * 2);
-      ctx.fill();
-
-      const f = res.illuminatedFraction;
-      if (f >= 0.999999) {
-        ctx.fillStyle = '#E2E8F0';
-        ctx.beginPath();
-        ctx.arc(leftCx, cy, rMoonView, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (f > 0.000001) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(leftCx, cy, rMoonView, 0, Math.PI * 2);
-        ctx.clip();
-
-        // Lit half-circle (right for waxing 0..180, left for waning 180..360)
-        ctx.fillStyle = '#E2E8F0';
-        ctx.beginPath();
-        if (phaseDeg <= 180) {
-          ctx.arc(leftCx, cy, rMoonView, -Math.PI / 2, Math.PI / 2);
-        } else {
-          ctx.arc(leftCx, cy, rMoonView, Math.PI / 2, (3 * Math.PI) / 2);
-        }
-        ctx.closePath();
-        ctx.fill();
-
-        // Terminator ellipse: bright if gibbous (f > 0.5), dark if crescent (f < 0.5)
-        const rx = Math.abs(1 - 2 * f) * rMoonView;
-        ctx.fillStyle = f >= 0.5 ? '#E2E8F0' : '#1E293B';
-        ctx.beginPath();
-        ctx.ellipse(leftCx, cy, rx, rMoonView, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+      ctx.drawImage(makeSky(width,height),0,0,width,height);
+      const leftCx=Math.round(width*.25),rightCx=Math.round(width*.75),cy=Math.round(height*.50);
+      const rMoonView=Math.min(width*.165,height*.23,104);
+      // Realistic lunar surface within the exact geometric phase mask.
+      ctx.textAlign='center';ctx.font='700 12px system-ui,sans-serif';ctx.fillStyle='#d7e7f1';
+      ctx.fillText('Фаза Луны',leftCx,28,width/2-20);
+      ctx.fillText('Вид на Солнце',rightCx,28,width/2-20);
+      ctx.strokeStyle='rgba(128,174,194,.28)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(width/2,13);ctx.lineTo(width/2,height-13);ctx.stroke();
+      drawDisk(ctx,moonTexture,leftCx,cy,rMoonView,.19);
+      const f=res.illuminatedFraction;
+      const rx=Math.max(0.001,Math.abs(1-2*f))*rMoonView;
+      if(f>=.999999)drawDisk(ctx,moonTexture,leftCx,cy,rMoonView);
+      else if(f>.000001){
+        ctx.save();ctx.beginPath();
+        if(phaseDeg<=180)ctx.arc(leftCx,cy,rMoonView,-Math.PI/2,Math.PI/2);
+        else ctx.arc(leftCx,cy,rMoonView,Math.PI/2,Math.PI*1.5);
+        ctx.closePath();ctx.clip();drawDisk(ctx,moonTexture,leftCx,cy,rMoonView);ctx.restore();
+        ctx.save();ctx.beginPath();ctx.ellipse(leftCx,cy,rx,rMoonView,0,0,Math.PI*2);ctx.clip();
+        drawDisk(ctx,moonTexture,leftCx,cy,rMoonView,f>=.5?1:.19);ctx.restore();
       }
+      ctx.strokeStyle='rgba(161,189,203,.22)';ctx.lineWidth=.6;
+      ctx.beginPath();ctx.arc(leftCx,cy,rMoonView,0,Math.PI*2);ctx.stroke();
 
       if (showLabels) {
         ctx.fillStyle = '#CBD5E1';
         ctx.font = '700 11px system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(`φ = ${phaseDeg.toFixed(2)}°`, leftCx, cy + rMoonView + 24);
-        ctx.fillText(`Освещено ${(res.illuminatedFraction * 100).toFixed(2)}%`, leftCx, cy + rMoonView + 40);
+        ctx.fillText(`φ = ${phaseDeg.toFixed(2)}°`, leftCx, Math.min(height-40,cy+rMoonView+24));
+        ctx.fillText(`Освещено ${(res.illuminatedFraction * 100).toFixed(2)}%`, leftCx, Math.min(height-24,cy+rMoonView+40),width/2-16);
       }
 
       // Magnified sky view, clipped to its own panel. Only the solar disk
       // and an actually nearby lunar silhouette are drawn here.
-      const pxPerDeg = Math.min(220, width / 4 / 0.95);
+      const pxPerDeg = Math.min(height * .98, width / 4 / .68);
       const sunR = sunRadiusDeg * pxPerDeg;
       const moonR = moonRadiusDeg * pxPerDeg;
       ctx.save();
       ctx.beginPath();
       ctx.rect(width / 2 + 4, 52, width / 2 - 8, Math.max(0, height - 100));
       ctx.clip();
-      if (res.eclipseType === 'total') {
-        const corona = ctx.createRadialGradient(rightCx, cy, sunR * 0.8, rightCx, cy, sunR * 1.7);
-        corona.addColorStop(0, '#FEF3C7');
-        corona.addColorStop(0.5, '#EAB30888');
-        corona.addColorStop(1, '#FBBF2400');
-        ctx.fillStyle = corona;
-        ctx.beginPath();
-        ctx.arc(rightCx, cy, sunR * 1.7, 0, Math.PI * 2);
-        ctx.fill();
+      if(res.eclipseType==='total')drawCorona(ctx,rightCx,cy,sunR);
+      else {
+        const glow=ctx.createRadialGradient(rightCx,cy,sunR*.96,rightCx,cy,sunR*1.32);
+        glow.addColorStop(0,'rgba(244,190,90,.24)');glow.addColorStop(1,'rgba(244,190,90,0)');
+        ctx.fillStyle=glow;ctx.beginPath();ctx.arc(rightCx,cy,sunR*1.32,0,Math.PI*2);ctx.fill();
       }
-      ctx.fillStyle = '#FBBF24';
-      ctx.beginPath();
-      ctx.arc(rightCx, cy, sunR, 0, Math.PI * 2);
-      ctx.fill();
+      drawDisk(ctx,sunTexture,rightCx,cy,sunR);
       if (res.centerSeparationDeg < 1.2) {
         const moonX = rightCx + res.longitudeOffsetDeg * pxPerDeg;
         const moonY = cy - offsetDeg * pxPerDeg;
-        ctx.fillStyle = '#0B1324';
-        ctx.strokeStyle = '#64748B';
+        ctx.fillStyle = '#07121e';
+        ctx.strokeStyle = 'rgba(162,185,200,.45)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.arc(moonX, moonY, moonR, 0, Math.PI * 2);
@@ -165,7 +126,7 @@ export const EclipsesLab: React.FC = () => {
           res.eclipseType === 'total' ? ['Полное', 'солнечное затмение'] :
           res.eclipseType === 'partial' ? ['Частичное', 'солнечное затмение'] :
           ['Кольцеобразное', 'затмение'];
-        for (let i = 0; i < labels.length; i++) ctx.fillText(labels[i], rightCx, cy + Math.max(sunR, moonR) + 40 + i * 15, width / 2 - 20);
+        for (let i = 0; i < labels.length; i++) ctx.fillText(labels[i], rightCx, Math.min(height-39,cy+Math.max(sunR,moonR)+32) + i*15, width / 2 - 20);
       }
     };
 

@@ -6,6 +6,7 @@ import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { computeCapacitor } from '../../physics/capacitor';
 import { labAudio } from '../../utils/sound';
+import { bench, casing, digitalMeter, fastener, groundedShadow, knife, path, poly, roundBox, shade, terminal, text, wire } from '../electrical/bench';
 import type { LabMode, LabPreset } from '../types';
 
 interface CapRecord {
@@ -85,201 +86,95 @@ export const CapacitorLab: React.FC = () => {
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Background + grid
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, width, height);
-      const gridStep = 24;
-      ctx.lineWidth = 1;
-      for (let x = 0; x < width; x += gridStep) {
-        ctx.strokeStyle = 'rgba(148,163,184,0.14)';
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
+      bench(ctx,width,height,height*.68);
+      const stageW=Math.min(width-12,700), margin=(width-stageW)/2;
+      const stageTop=32,stageBottom=height-25;
+      groundedShadow(ctx,width/2,stageBottom+5,stageW*.5,16,.24);
+      roundBox(ctx,margin+1,stageTop+5,stageW,stageBottom-stageTop,8,'#a7b8c0');
+      roundBox(ctx,margin,stageTop,stageW,stageBottom-stageTop,8,shade(ctx,margin,stageTop,margin+stageW,stageBottom,[[0,'#f7fafb'],[.55,'#e9eff1'],[1,'#dce6e8']]),'#b1c0c6');
+      for(const x of [margin+8,margin+stageW-8])for(const y of [stageTop+8,stageBottom-8])fastener(ctx,x,y,2.5);
+
+      const cx=width/2,cy=(stageTop+stageBottom)/2-5;
+      const wide=Math.min(1,Math.max(0,(stageW-270)/350));
+      const plateW=Math.max(54,Math.min(stageW-170,338)*(.60+.4*areaCm2/400));
+      const gapPx=(43+gapMm/3*75)*(1+wide*.19);
+      const thick=11+4*wide;
+      const topY=cy-gapPx/2-thick,botY=cy+gapPx/2;
+      const pl=cx-plateW/2,pr=cx+plateW/2;
+      const topLead=topY+thick/2,botLead=botY+thick/2;
+      const batX=margin+21+18*wide,voltX=margin+stageW-30-17*wide;
+      const bladeEnd=pl-6,bladeStart=Math.max(batX+8,bladeEnd-25-7*wide);
+      const sourceW=35+18*wide,sourceH=62,sourceY=cy-sourceH/2;
+
+      // Both source leads have genuine series contacts; when open neither
+      // touches an obkladka. The ideal voltmeter always remains across them.
+      wire(ctx,[[batX,sourceY],[batX,topLead],[bladeStart,topLead]],'#a8574c',3);
+      wire(ctx,[[batX,sourceY+sourceH],[batX,botLead],[bladeStart,botLead]],'#5b7484',3);
+      wire(ctx,[[bladeEnd,topLead],[pl,topLead]],'#a8574c',3);
+      wire(ctx,[[bladeEnd,botLead],[pl,botLead]],'#5b7484',3);
+      knife(ctx,bladeStart,bladeEnd,topLead,isConnected,false,-15);
+      knife(ctx,bladeStart,bladeEnd,botLead,isConnected,false,15);
+      wire(ctx,[[pr,topLead],[voltX,topLead],[voltX,cy-25]],'#718b97',2.7);
+      wire(ctx,[[pr,botLead],[voltX,botLead],[voltX,cy+25]],'#718b97',2.7);
+
+      // The source housing with its standard battery plates, connected to its
+      // two actual leads. A label on the case is its set voltage, not the meter.
+      casing(ctx,batX-sourceW/2,sourceY,sourceW,sourceH);
+      terminal(ctx,batX,sourceY,4,'#c46858');terminal(ctx,batX,sourceY+sourceH,4,'#91acbe');
+      text(ctx,'БП',batX,sourceY+13,{size:10,color:'#e0ebef',weight:700});
+      path(ctx,[[batX,sourceY+16],[batX,sourceY+22]],'#d3dee1',1.6);
+      path(ctx,[[batX-9,sourceY+22],[batX+9,sourceY+22]],'#e6b3a3',2.6);
+      path(ctx,[[batX-6,sourceY+34],[batX+6,sourceY+34]],'#e2edf1',3);
+      path(ctx,[[batX,sourceY+34],[batX,sourceY+39]],'#d3dee1',1.4);
+      roundBox(ctx,batX-sourceW/2+4,sourceY+40,sourceW-8,15,2,'#d2e2de','#526a72',.7);
+      text(ctx,sourceVoltageV+' В',batX,sourceY+51,{size:10,color:'#24434a',weight:700,mono:true,maxWidth:sourceW-11});
+
+      digitalMeter(ctx,voltX,cy,54+27*wide,50,'V',metrics.voltageV.toFixed(1),'В','v','#a7c2ba');
+
+      // Volumetric slab: translucent dielectric fills the separation, the edges
+      // make its presence clear without hiding the field or moving any terminals.
+      if(epsilonR>1.05){
+        const dl=pl+4,dw=plateW-8,dh=botY-(topY+thick);
+        roundBox(ctx,dl,topY+thick,dw,dh,3,shade(ctx,dl,topY+thick,dl+dw,botY,[[0,'rgba(198,230,235,.82)'],[.45,'rgba(133,198,209,.56)'],[1,'rgba(101,164,186,.75)']]),'#81abb9',1);
+        path(ctx,[[dl+3,topY+thick+3],[dl+3,botY-3],[dl+dw-5,botY-3]],'rgba(243,253,254,.93)',1.4);
+        const str=width>500?'Диэлектрик · εᵣ = '+epsilonR.toFixed(1):'εᵣ = '+epsilonR.toFixed(1);
+        const pillW=Math.min(plateW-8,width>500?141:70);
+        roundBox(ctx,cx-pillW/2,cy-10,pillW,20,4,'rgba(244,251,252,.94)','#80a4af',.7);
+        text(ctx,str,cx,cy+4,{size:10,color:'#345863',weight:700,maxWidth:pillW-6});
       }
-      for (let y = 0; y < height; y += gridStep) {
-        ctx.strokeStyle = 'rgba(148,163,184,0.14)';
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
-        ctx.stroke();
-      }
-
-      const cx = Math.round(width * 0.5);
-      const cy = Math.round(height * 0.5);
-      const plateW = Math.max(60, Math.round(Math.min(width - 164, 320) * (.58 + .42 * areaCm2 / 400)));
-      const gapPx = Math.round((34 + (gapMm / 3.0) * 86) * Math.min(1.35, Math.max(1, width / 580)));
-      const topY = cy - gapPx / 2 - 14;
-      const botY = cy + gapPx / 2;
-
-      // Left Circuit: Battery + Switch
-      const batX = Math.max(28, cx - plateW / 2 - 90);
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 2.4;
-      // Top wire (with switch)
-      ctx.beginPath();
-      ctx.moveTo(batX, cy - 10);
-      ctx.lineTo(batX, topY + 7);
-      ctx.lineTo(cx - plateW / 2 - 24, topY + 7);
-      ctx.stroke();
-      // Switch blade
-      ctx.strokeStyle = isConnected ? '#059669' : '#DC2626';
-      ctx.lineWidth = 2.8;
-      ctx.beginPath();
-      ctx.moveTo(cx - plateW / 2 - 24, topY + 7);
-      if (isConnected) {
-        ctx.lineTo(cx - plateW / 2, topY + 7);
-      } else {
-        ctx.lineTo(cx - plateW / 2 - 3, topY - 12);
-      }
-      ctx.stroke();
-
-      // Bottom wire
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(batX, cy + 10);
-      ctx.lineTo(batX, botY + 7);
-      ctx.lineTo(cx - plateW / 2 - 24, botY + 7);
-      ctx.stroke();
-      ctx.strokeStyle=isConnected?'#059669':'#dc2626';
-      ctx.beginPath();ctx.moveTo(cx - plateW / 2 - 24, botY+7);
-      ctx.lineTo(isConnected?cx-plateW/2:cx-plateW/2-3,isConnected?botY+7:botY+26);
-      ctx.stroke();
-
-      // Battery symbol
-      ctx.strokeStyle = '#DC2626';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.moveTo(batX - 14, cy - 10);
-      ctx.lineTo(batX + 14, cy - 10);
-      ctx.stroke();
-      ctx.strokeStyle = '#0F172A';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.moveTo(batX - 8, cy + 10);
-      ctx.lineTo(batX + 8, cy + 10);
-      ctx.stroke();
-      ctx.fillStyle = '#0F172A';
-      ctx.font = '700 10.5px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(`${sourceVoltageV} В`, batX-1, cy + 27);
-
-      // Right Circuit: Voltmeter
-      const voltX = Math.min(width - 27, cx + plateW / 2 + 78);
-      ctx.strokeStyle = '#64748B';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(cx + plateW / 2, topY + 7);
-      ctx.lineTo(voltX, topY + 7);
-      ctx.lineTo(voltX, botY + 7);
-      ctx.lineTo(cx + plateW / 2, botY + 7);
-      ctx.stroke();
-
-      ctx.fillStyle = '#F8FAFC';
-      ctx.strokeStyle = '#059669';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.arc(voltX, cy, 21, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#059669';
-      ctx.font = '700 11px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('V', voltX, cy - 6);
-      ctx.fillStyle = '#0F172A';
-      ctx.font = '700 10.5px ui-monospace, Consolas, monospace';
-      ctx.fillText(`${metrics.voltageV.toFixed(1)}В`, voltX, cy + 10);
-
-      // Dielectric slab
-      if (epsilonR > 1.05) {
-        ctx.fillStyle = 'rgba(14, 165, 233, 0.2)';
-        ctx.strokeStyle = 'rgba(2, 132, 199, 0.65)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.roundRect(cx - plateW / 2 + 6, topY + 16, plateW - 12, gapPx - 4, 4);
-        ctx.fill();
-        ctx.stroke();
-      }
-
-      // Electric field arrows E (+ -> -)
-      if (showField) {
-        const lines = Math.max(1, Math.min(Math.floor(plateW/12), Math.round(1 + 2*Math.log1p(metrics.fieldStrengthVm/2500))));
-        ctx.strokeStyle = '#059669';
-        ctx.fillStyle = '#059669';
-        ctx.lineWidth = 1.5;
-        for (let i = 1; i <= lines; i++) {
-          const lx = cx - plateW / 2 + (i / (lines + 1)) * plateW;
-          ctx.beginPath();
-          ctx.moveTo(lx, topY + 16);
-          ctx.lineTo(lx, botY - 4);
-          ctx.stroke();
-          // Arrowhead pointing down
-          ctx.beginPath();
-          ctx.moveTo(lx, botY - 2);
-          ctx.lineTo(lx - 3.5, botY - 9);
-          ctx.lineTo(lx + 3.5, botY - 9);
-          ctx.closePath();
-          ctx.fill();
+      if(showField){
+        const count=Math.max(1,Math.min(Math.floor(plateW/12),Math.round(1+2*Math.log1p(metrics.fieldStrengthVm/2500))));
+        for(let i=1;i<=count;i++){
+          const x=pl+i*plateW/(count+1),y0=topY+thick+4,y1=botY-5;
+          const ec='#377e69';
+          // Leave the dielectric's value readable while preserving the downward
+          // direction of each field line through the material.
+          if(epsilonR>1.05&&Math.abs(x-cx)<(width>500?69:35)){
+            path(ctx,[[x,y0],[x,Math.max(y0,cy-12)]],ec,1.45);
+            path(ctx,[[x,Math.min(cy+12,y1)],[x,y1]],ec,1.45);
+          }else path(ctx,[[x,y0],[x,y1]],ec,1.45);
+          poly(ctx,[[x,y1+1],[x-3.3,y1-6],[x+3.3,y1-6]],ec);
         }
       }
 
-      // Dielectric label pill drawn AFTER field arrows so arrows don't cut through text
-      if (epsilonR > 1.05) {
-        const dLabel = width<420 ? `εᵣ = ${epsilonR.toFixed(1)}` : `Диэлектрик εᵣ = ${epsilonR.toFixed(1)}`;
-        ctx.font = '700 11px system-ui, sans-serif';
-        const dw = ctx.measureText(dLabel).width + 14;
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-        ctx.strokeStyle = '#0284C7';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.roundRect(cx - dw / 2, cy - 10, dw, 20, 5);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#0369A1';
-        ctx.textAlign = 'center';
-        ctx.fillText(dLabel, cx, cy + 4);
-      }
-
-      // Metallic plates with bevel & +/- charges
-      const drawPlate = (y: number, fill: string, sign: string): void => {
-        ctx.fillStyle = fill;
-        ctx.strokeStyle = '#0F172A';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.roundRect(cx - plateW / 2, y, plateW, 14, 3);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = '700 11px ui-monospace, Consolas, monospace';
-        ctx.textAlign = 'center';
-        const qCount = Math.max(3, Math.min(9, Math.round(metrics.chargeNc * 1.6)));
-        for (let i = 1; i <= qCount; i++) {
-          const qx = cx - plateW / 2 + (i / (qCount + 1)) * plateW;
-          ctx.fillText(sign, qx, y + 10.5);
-        }
+      // Beveled solid metal obkladki with bright upper bevels and insulating
+      // terminal washers. Red and blue edges encode charge, not the material.
+      const plate=(y:number,positive:boolean)=>{
+        const color=positive?'#ac594e':'#416f93',edge=positive?'#713f3b':'#36586c';
+        roundBox(ctx,pl+1,y+2,plateW,thick,3,'rgba(36,57,66,.23)');
+        roundBox(ctx,pl,y,plateW,thick,3,shade(ctx,pl,y,pl,y+thick,[[0,'#f0f4f5'],[.33,'#c6d2d7'],[.66,'#93a6ae'],[1,'#778e99']]),'#758a92',.9);
+        roundBox(ctx,pl+2,y+(positive?thick-5:1),plateW-4,4,1.4,color,edge,.5);
+        path(ctx,[[pl+5,y+1.2],[pr-5,y+1.2]],'rgba(255,255,255,.92)',1.25);
+        for(const x of [pl,pr])terminal(ctx,x,y+thick/2,3.5,positive?'#cb8274':'#85a4bb');
+        const n=Math.max(3,Math.min(Math.floor(plateW/12),Math.round(metrics.chargeNc*1.6)));
+        for(let k=1;k<=n;k++)text(ctx,positive?'+':'−',pl+k*plateW/(n+1),y+thick*.78,{size:10.5,color:positive?'#743d35':'#204966',weight:700});
       };
+      plate(topY,true);plate(botY,false);
+      text(ctx,`+q = ${metrics.chargeNc.toFixed(2)} нКл`,cx,topY-9,{size:11,mono:true,color:'#8e463d',weight:700,maxWidth:Math.min(stageW-22,plateW+60)});
+      text(ctx,`−q = −${metrics.chargeNc.toFixed(2)} нКл`,cx,botY+thick+17,{size:11,mono:true,color:'#315d80',weight:700,maxWidth:Math.min(stageW-22,plateW+60)});
+      text(ctx,isConnected?'Подключён · U = const':'Изолирован · q = const',width/2,20,{size:12,color:isConnected?'#226b57':'#966732',weight:700,maxWidth:width-14});
+      text(ctx,'Обкладки и поле — в условном масштабе',cx,stageBottom-13,{size:10.5,color:'#526c78',maxWidth:stageW-20});
 
-      drawPlate(topY, '#DC2626', '+');
-      drawPlate(botY, '#0284C7', '−');
-
-      // Charge & Gap labels
-      ctx.font = '700 11px ui-monospace, Consolas, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#DC2626';
-      ctx.fillText(`+q = +${metrics.chargeNc.toFixed(2)} нКл`, cx, topY - 10);
-      ctx.fillStyle = '#0284C7';
-      ctx.fillText(`−q = −${metrics.chargeNc.toFixed(2)} нКл`, cx, botY + 28);
-
-      ctx.fillStyle = isConnected ? '#059669' : '#D97706';
-      ctx.font = '700 11.5px system-ui, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText(
-        isConnected ? 'Подключён (U = const)' : 'Изолирован (q = const)',
-        16,
-        24
-      );
     };
 
     draw();
