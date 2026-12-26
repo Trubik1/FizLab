@@ -43,6 +43,7 @@ export const GasLawsLab: React.FC = () => {
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [records, setRecords] = useState<GasRecord[]>([]);
 
+  const inLabWork = mode === 'labwork';
   const metrics = computeGasState({
     process,
     moles,
@@ -51,8 +52,28 @@ export const GasLawsLab: React.FC = () => {
     fixedPressureKpa,
   });
 
+  const isobaric = process === 'isobaric';
+  const volumeScaleL = isobaric ? Math.max(metrics.volumeL, moles * R_GAS * 600 / fixedPressureKpa) : 3;
+  const maxX = Math.max(0.25, Math.ceil(Math.max(metrics.volumeL, ...records.map(r => r.vL)) * 2) / 2);
+  const maxY = Math.max(20, Math.ceil(Math.max(metrics.pressureKpa, ...records.map(r => r.pKpa)) / 20) * 20);
+  const targets = [0.5, 1, 1.5, 2];
+  const matchedTargets = targets.filter(v => records.some(r => Math.abs(r.vL - v) < 0.001)).length;
+  const theoryPoints = process === 'isochoric'
+    ? [{ x: volumeL, y: 0 }, { x: volumeL, y: maxY }]
+    : isobaric
+      ? [{ x: 0, y: fixedPressureKpa }, { x: maxX, y: fixedPressureKpa }]
+      : Array.from({ length: 61 }, (_, i) => {
+        const x = moles * R_GAS * temperatureK / maxY +
+          i * Math.max(0, maxX - moles * R_GAS * temperatureK / maxY) / 60;
+        return { x, y: moles * R_GAS * temperatureK / x };
+      });
+  const blockedReason = inLabWork && matchedTargets < 3
+    ? `Снимите не менее трёх разных пар для V = 0,5; 1; 1,5; 2 л (${matchedTargets} из 3).`
+    : undefined;
+
   const handleApplyPreset = (presetId: string): void => {
     labAudio.playClick();
+    setRecords([]);
     if (presetId === 'boyle') {
       setProcess('isothermal');
       setMoles(0.04);
@@ -76,7 +97,7 @@ export const GasLawsLab: React.FC = () => {
         tK: metrics.temperatureK,
         pvJ: metrics.pvProductJ,
       },
-      ...prev.slice(0, 9),
+      ...prev.filter(r => Math.abs(r.vL - metrics.volumeL) > 1e-6 || Math.abs(r.pKpa - metrics.pressureKpa) > 1e-6 || Math.abs(r.tK - metrics.temperatureK) > 1e-6).slice(0, 9),
     ]);
   };
 
@@ -87,18 +108,21 @@ export const GasLawsLab: React.FC = () => {
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
             gradeLabel="10 класс • МКТ"
-            title="7. Изопроцессы идеального газа (pV = νRT)"
+            title="10. Изопроцессы идеального газа (pV = νRT)"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
+              if (m === mode) return;
               setMode(m);
+              setRecords([]);
               if (m === 'labwork') {
+                setVolumeL(1);
                 setProcess('isothermal');
                 setMoles(0.04);
                 setTemperatureK(300);
               }
             }}
-            presets={GAS_PRESETS}
+            presets={inLabWork ? [] : GAS_PRESETS}
             onApplyPreset={handleApplyPreset}
             showVectors={showVectors}
             onToggleVectors={() => {
@@ -117,6 +141,9 @@ export const GasLawsLab: React.FC = () => {
             }}
             onReset={() => {
               labAudio.playClick();
+              setProcess('isothermal');
+              setFixedPressureKpa(100);
+              setRecords([]);
               setMoles(0.04);
               setVolumeL(1.0);
               setTemperatureK(300);
@@ -125,7 +152,7 @@ export const GasLawsLab: React.FC = () => {
           />
 
           <div className="min-h-[380px] flex-1 lg:min-h-[430px]">
-            <GasLawsCanvas metrics={metrics} timeScale={timeScale} isPaused={isPaused} />
+            <GasLawsCanvas metrics={metrics} timeScale={timeScale} isPaused={isPaused} showVectors={showVectors} volumeScaleL={volumeScaleL} />
           </div>
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
@@ -150,7 +177,7 @@ export const GasLawsLab: React.FC = () => {
             <div>
               <div className="text-[11px] font-medium text-slate-500">Произведение p·V</div>
               <div className="font-mono-tech text-sm font-bold text-slate-800">
-                {metrics.pvProductJ.toFixed(1)} Дж
+                {inLabWork ? 'Вычислите' : `${metrics.pvProductJ.toFixed(1)} Дж`}
               </div>
             </div>
           </div>
@@ -163,12 +190,14 @@ export const GasLawsLab: React.FC = () => {
               Диаграмма p(V) по вашим замерам
             </h3>
           </div>
+          <p className="mb-2 text-xs text-slate-600">Красные точки — замеры одной серии. При изменении постоянной величины начинается новая серия.</p>
           <LiveChartCanvas
             mode="scatter-line"
             points={records.map((r) => ({ x: r.vL, y: r.pKpa }))}
             slope={0}
-            maxX={3.2}
-            maxY={320}
+            maxX={maxX}
+            maxY={maxY}
+            theoryPoints={inLabWork ? undefined : theoryPoints}
             xLabel="V, л"
             yLabel="p, кПа"
           />
@@ -194,11 +223,13 @@ export const GasLawsLab: React.FC = () => {
               <button
                 key={item.id}
                 type="button"
+                disabled={inLabWork && item.id !== 'isothermal'}
                 onClick={() => {
                   labAudio.playClick();
+                  if (process !== item.id) setRecords([]);
                   setProcess(item.id);
                 }}
-                className={`rounded-lg border py-1.5 transition ${
+                className={`rounded-lg border py-1.5 transition disabled:cursor-not-allowed disabled:opacity-40 ${
                   process === item.id
                     ? 'border-sky-600 bg-sky-50 text-sky-800'
                     : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
@@ -209,6 +240,12 @@ export const GasLawsLab: React.FC = () => {
             ))}
           </div>
 
+          <p className="mb-3 text-xs text-slate-600">
+            {inLabWork ? 'В этой работе T = 300 K и ν = 0,04 моль зафиксированы. Меняйте объём и записывайте давление.'
+              : process === 'isothermal' ? 'Изменяйте объём. T и ν задают постоянные параметры серии.'
+                : isobaric ? 'Изменяйте температуру. p и ν задают постоянные параметры серии.'
+                  : 'Изменяйте температуру. V и ν задают постоянные параметры серии.'}
+          </p>
           <div className="space-y-3 text-xs">
             <div>
               <div className="mb-1 flex justify-between">
@@ -221,7 +258,9 @@ export const GasLawsLab: React.FC = () => {
                 max={0.08}
                 step={0.01}
                 value={moles}
-                onChange={(e) => setMoles(Number(e.target.value))}
+                aria-label="Количество вещества, моль"
+                disabled={inLabWork}
+                onChange={(e) => { setMoles(Number(e.target.value)); setRecords([]); }}
                 className="h-2 w-full cursor-pointer accent-sky-600"
               />
             </div>
@@ -235,10 +274,11 @@ export const GasLawsLab: React.FC = () => {
                     min={0.25}
                     max={3.0}
                     step={0.05}
+                    aria-label="Объём, литры (число)"
                     value={volumeL}
                     onChange={(e) => {
                       const v = Number(e.target.value);
-                      if (Number.isFinite(v) && v >= 0.2) setVolumeL(Math.min(v, 3.0));
+                      if (Number.isFinite(v) && v >= 0.25) { setVolumeL(Math.min(v, 3.0)); if (process === 'isochoric') setRecords([]); }
                     }}
                     className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700"
                   />
@@ -249,7 +289,8 @@ export const GasLawsLab: React.FC = () => {
                   max={3.0}
                   step={0.05}
                   value={volumeL}
-                  onChange={(e) => setVolumeL(Number(e.target.value))}
+                  aria-label="Объём, литры"
+                  onChange={(e) => { setVolumeL(Number(e.target.value)); if (process === 'isochoric') setRecords([]); }}
                   className="h-2 w-full cursor-pointer accent-emerald-600"
                 />
               </div>
@@ -269,7 +310,8 @@ export const GasLawsLab: React.FC = () => {
                   max={250}
                   step={10}
                   value={fixedPressureKpa}
-                  onChange={(e) => setFixedPressureKpa(Number(e.target.value))}
+                  aria-label="Давление, килопаскали"
+                  onChange={(e) => { setFixedPressureKpa(Number(e.target.value)); setRecords([]); }}
                   className="h-2 w-full cursor-pointer accent-sky-600"
                 />
               </div>
@@ -283,10 +325,12 @@ export const GasLawsLab: React.FC = () => {
                   min={250}
                   max={600}
                   step={10}
+                  aria-label="Температура, кельвины (число)"
+                  disabled={inLabWork}
                   value={temperatureK}
                   onChange={(e) => {
                     const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 200) setTemperatureK(Math.min(v, 800));
+                    if (Number.isFinite(v) && v >= 250) { setTemperatureK(Math.min(v, 600)); if (process === 'isothermal') setRecords([]); }
                   }}
                   className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-red-600"
                 />
@@ -296,8 +340,10 @@ export const GasLawsLab: React.FC = () => {
                 min={250}
                 max={600}
                 step={10}
-                value={Math.min(temperatureK, 600)}
-                onChange={(e) => setTemperatureK(Number(e.target.value))}
+                aria-label="Температура, кельвины"
+                disabled={inLabWork}
+                value={temperatureK}
+                onChange={(e) => { setTemperatureK(Number(e.target.value)); if (process === 'isothermal') setRecords([]); }}
                 className="h-2 w-full cursor-pointer accent-red-600"
               />
             </div>
@@ -333,9 +379,10 @@ export const GasLawsLab: React.FC = () => {
             ]}
             targetLabel="Константа изотермы p·V"
             targetUnit="Дж"
-            referenceValue={moles * R_GAS * temperatureK}
+            referenceValue={0.04 * R_GAS * 300}
+            disabledReason={blockedReason}
             tolerancePercent={5}
-            hintText="Умножьте давление в кПа на объём в литрах (1 кПа · 1 л = 1 Дж)."
+            hintText="Умножьте давление в кПа на объём в литрах (1 кПа · 1 л = 1 Дж) для каждого замера. Найдите среднее значение."
           />
         )}
 
@@ -358,6 +405,7 @@ export const GasLawsLab: React.FC = () => {
                     labAudio.playClick();
                     setRecords([]);
                   }}
+                  aria-label="Очистить таблицу замеров"
                   className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-red-600"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -383,7 +431,7 @@ export const GasLawsLab: React.FC = () => {
                     <td className="py-1 pr-2">{r.vL.toFixed(2)}</td>
                     <td className="py-1 pr-2 text-sky-700">{r.pKpa.toFixed(1)}</td>
                     <td className="py-1 pr-2 text-red-600">{r.tK.toFixed(0)}</td>
-                    <td className="py-1 pr-2 font-semibold text-emerald-600">{r.pvJ.toFixed(1)}</td>
+                    <td className="py-1 pr-2 font-semibold text-emerald-600">{inLabWork ? '—' : r.pvJ.toFixed(1)}</td>
                     <td className="py-1 text-right">
                       <button
                         type="button"
@@ -391,6 +439,7 @@ export const GasLawsLab: React.FC = () => {
                           labAudio.playClick();
                           setRecords((prev) => prev.filter((item) => item.id !== r.id));
                         }}
+                        aria-label="Удалить замер"
                         className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
                       >
                         <X className="h-3.5 w-3.5" />

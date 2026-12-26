@@ -33,6 +33,14 @@ export const HeatEngineLab: React.FC = () => {
   const [isPaused, setIsPaused] = useState<boolean>(false);
 
   const metrics = computeHeatEngine({ moles, pMinKpa, pMaxKpa, vMinL, vMaxL });
+  const inLabWork = mode === 'labwork';
+  const eta = metrics.efficiencyPct;
+  const cycleStates = [
+    { number: 1, p: pMinKpa, v: vMinL },
+    { number: 2, p: pMaxKpa, v: vMinL },
+    { number: 3, p: pMaxKpa, v: vMaxL },
+    { number: 4, p: pMinKpa, v: vMaxL },
+  ];
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -75,7 +83,8 @@ export const HeatEngineLab: React.FC = () => {
       last = now;
       const cur = stateRef.current;
 
-      if (!cur.isPaused) {
+      const degenerate = cur.pMaxKpa === cur.pMinKpa && cur.vMaxL === cur.vMinL;
+      if (!cur.isPaused && !degenerate) {
         phaseRef.current = (phaseRef.current + realDt * 0.28 * cur.timeScale) % 1;
       }
 
@@ -122,14 +131,19 @@ export const HeatEngineLab: React.FC = () => {
         stageLabel = '4→1: Изобарное сжатие';
       }
 
-      const isHeating = t < 2;
+      const changing = !degenerate &&
+        ((t < 1 || (t >= 2 && t < 3)) ? cur.pMaxKpa > cur.pMinKpa : cur.vMaxL > cur.vMinL);
+      if (degenerate) stageLabel = 'Цикла нет: состояние постоянно';
+      else if (!changing) stageLabel = 'На этом участке состояние постоянно';
+      const isHeating = t < 2 && changing;
 
       // Left: Animated Heat Engine (Cylinder + Piston + Connecting Rod + Flywheel + Heater/Cooler)
-      const cylX = 48;
+      const stacked = width < 550;
+      const cylX = stacked ? Math.round((width - 96) / 2) : 48;
       const cylW = 96;
-      const cylBot = height - 66;
-      const maxH = 148;
-      const gasH = Math.max(24, (curV / 3.0) * maxH);
+      const cylBot = stacked ? 224 : height - 86;
+      const maxH = stacked ? 152 : 210;
+      const gasH = (curV / 3.0) * maxH;
       const pisY = cylBot - gasH;
 
       // Heater flame or Cooler block underneath cylinder
@@ -142,7 +156,7 @@ export const HeatEngineLab: React.FC = () => {
           ctx.quadraticCurveTo(fx, cylBot + 2, fx + 8, cylBot + 24);
           ctx.fill();
         }
-      } else {
+      } else if (changing) {
         ctx.fillStyle = '#E0F2FE';
         ctx.strokeStyle = '#0284C7';
         ctx.lineWidth = 1.6;
@@ -153,7 +167,7 @@ export const HeatEngineLab: React.FC = () => {
       }
 
       // Gas chamber
-      ctx.fillStyle = isHeating ? 'rgba(239, 68, 68, 0.16)' : 'rgba(14, 165, 233, 0.16)';
+      ctx.fillStyle = !changing ? 'rgba(148,163,184,0.18)' : isHeating ? 'rgba(239, 68, 68, 0.16)' : 'rgba(14, 165, 233, 0.16)';
       ctx.fillRect(cylX, pisY, cylW, gasH);
       ctx.fillStyle = '#475569';
       ctx.fillRect(cylX, pisY - 12, cylW, 12);
@@ -161,42 +175,20 @@ export const HeatEngineLab: React.FC = () => {
       ctx.lineWidth = 2.5;
       ctx.strokeRect(cylX, cylBot - maxH - 12, cylW, maxH + 12);
 
-      // Flywheel & Connecting Rod above cylinder
-      const wheelX = cylX + cylW / 2;
-      const wheelY = 72;
-      const wheelR = 32;
-      const crankAngle = phaseRef.current * Math.PI * 2;
-      const pinX = wheelX + Math.cos(crankAngle) * 18;
-      const pinY = wheelY + Math.sin(crankAngle) * 18;
-
-      ctx.strokeStyle = '#64748B';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.moveTo(wheelX, pisY - 12);
-      ctx.lineTo(pinX, pinY);
-      ctx.stroke();
-
-      ctx.fillStyle = '#F8FAFC';
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(wheelX, wheelY, wheelR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      // Flywheel spoke
-      ctx.beginPath();
-      ctx.moveTo(wheelX, wheelY);
-      ctx.lineTo(pinX, pinY);
-      ctx.stroke();
-      ctx.fillStyle = '#0284C7';
-      ctx.beginPath();
-      ctx.arc(pinX, pinY, 4.5, 0, Math.PI * 2);
-      ctx.fill();
+      // The diagram represents heat exchange in a variable-volume cylinder;
+      // a rigid crank mechanism would not be compatible with the ideal rectangular cycle.
+      ctx.fillStyle = '#94A3B8';
+      ctx.fillRect(cylX + cylW / 2 - 6, stacked ? 46 : 68, 12, pisY - (stacked ? 46 : 68) - 12);
+      ctx.fillStyle = '#334155';
+      ctx.font = '600 11px ui-monospace, Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`p = ${curP.toFixed(1)} кПа`, cylX + cylW / 2, cylBot + 44);
+      ctx.fillText(`V = ${curV.toFixed(2)} л`, cylX + cylW / 2, cylBot + 60);
 
       // Right: p-V Indicator Diagram
-      const pvLeft = Math.max(195, Math.round(width * 0.42));
-      const pvRight = width - 32;
-      const pvTop = 52;
+      const pvLeft = stacked ? 43 : Math.max(210, Math.round(width * 0.42));
+      const pvRight = width - 28;
+      const pvTop = stacked ? 304 : 52;
       const pvBot = height - 48;
       const pvW = pvRight - pvLeft;
       const pvH = pvBot - pvTop;
@@ -219,13 +211,15 @@ export const HeatEngineLab: React.FC = () => {
       ctx.fillStyle = '#0F172A';
       ctx.font = '700 10.5px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('1', x1 - 10, y1 + 4);
-      ctx.fillText('2', x1 - 10, y2 + 4);
-      ctx.fillText('3', x2 + 10, y2 + 4);
-      ctx.fillText('4', x2 + 10, y1 + 4);
+      if (!degenerate && x2 - x1 > 22 && y1 - y2 > 15) {
+        ctx.fillText('1', x1 - 10, y1 + 4);
+        ctx.fillText('2', x1 - 10, y2 + 4);
+        ctx.fillText('3', x2 + 10, y2 + 4);
+        ctx.fillText('4', x2 + 10, y1 + 4);
+      }
 
       // Work label inside cycle
-      if (x2 - x1 > 40 && y1 - y2 > 30) {
+      if (x2 - x1 > 72 && y1 - y2 > 30) {
         ctx.fillStyle = '#0369A1';
         ctx.font = '700 11px system-ui, sans-serif';
         ctx.fillText('A (работа)', (x1 + x2) / 2, (y1 + y2) / 2 + 4);
@@ -243,9 +237,25 @@ export const HeatEngineLab: React.FC = () => {
       ctx.fillStyle = '#334155';
       ctx.font = '700 11px system-ui, sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText('p, кПа', pvLeft + 6, pvTop + 8);
+      ctx.fillText('p, кПа', pvLeft + 6, pvTop - 8);
       ctx.textAlign = 'right';
-      ctx.fillText('V, л', pvRight, pvBot + 16);
+      ctx.fillText('V, л', pvRight, pvBot + 34);
+      ctx.fillStyle = '#475569';
+      ctx.strokeStyle = '#94A3B8';
+      ctx.font = '500 10px system-ui, sans-serif';
+      ctx.lineWidth = 1;
+      for (let p = 0; p <= 250; p += 50) {
+        const y = pToY(p);
+        ctx.textAlign = 'right';
+        ctx.fillText(String(p), pvLeft - 5, y + 3);
+        ctx.beginPath(); ctx.moveTo(pvLeft - 3, y); ctx.lineTo(pvLeft + 3, y); ctx.stroke();
+      }
+      for (let v = 1; v <= 3; v++) {
+        const x = vToX(v);
+        ctx.textAlign = 'center';
+        ctx.fillText(String(v), x, pvBot + 15);
+        ctx.beginPath(); ctx.moveTo(x, pvBot - 3); ctx.lineTo(x, pvBot + 3); ctx.stroke();
+      }
 
       // Moving state dot
       ctx.fillStyle = '#DC2626';
@@ -254,7 +264,7 @@ export const HeatEngineLab: React.FC = () => {
       ctx.fill();
 
       if (cur.showVectors) {
-        ctx.fillStyle = isHeating ? '#DC2626' : '#0284C7';
+        ctx.fillStyle = !changing ? '#475569' : isHeating ? '#DC2626' : '#0284C7';
         ctx.font = '700 11.5px system-ui, sans-serif';
         ctx.textAlign = 'left';
         ctx.fillText(stageLabel, 16, 22);
@@ -293,9 +303,11 @@ export const HeatEngineLab: React.FC = () => {
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
+              if (m === mode) return;
               setMode(m);
+              if (m === 'labwork') handleApplyPreset('cycle');
             }}
-            presets={ENGINE_PRESETS}
+            presets={inLabWork ? [] : ENGINE_PRESETS}
             onApplyPreset={handleApplyPreset}
             showVectors={showVectors}
             onToggleVectors={() => setShowVectors((v) => !v)}
@@ -303,42 +315,47 @@ export const HeatEngineLab: React.FC = () => {
             onTogglePause={() => setIsPaused((p) => !p)}
             timeScale={timeScale}
             onChangeTimeScale={(s) => setTimeScale(s)}
-            onReset={() => handleApplyPreset('cycle')}
+            onReset={() => { handleApplyPreset('cycle'); phaseRef.current = 0; setIsPaused(false); }}
           />
 
-          <div ref={containerRef} className="min-h-[370px] flex-1 lg:min-h-[420px]">
-            <canvas ref={canvasRef} className="block h-full w-full" />
+          <div className="border-b border-slate-100 px-4 py-2 text-xs text-slate-600">
+            Одноатомный идеальный газ, ν = 0,04 моль. Схема теплообмена, не конструкция реального двигателя.
+            {eta === null && <strong className="ml-2 text-amber-800">Цикла нет: Qподв = 0, КПД не определён.</strong>}
+            {eta === 0 && <strong className="ml-2 text-amber-800">Площадь цикла равна нулю; полезной работы нет.</strong>}
+          </div>
+          <div ref={containerRef} className="min-h-[520px] flex-1 xl:min-h-[420px]">
+            <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label="Тепловой цикл: поршень, нагрев и охлаждение, диаграмма давления от объёма" />
           </div>
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
             <div>
               <div className="text-[11px] font-medium text-slate-500">Работа цикла A</div>
               <div className="font-mono-tech text-sm font-bold text-sky-700">
-                {metrics.workCycleJ.toFixed(0)} Дж
+                {inLabWork ? 'Вычислите' : `${metrics.workCycleJ.toFixed(0)} Дж`}
               </div>
             </div>
             <div>
               <div className="text-[11px] font-medium text-slate-500">Получено Qподв</div>
               <div className="font-mono-tech text-sm font-bold text-red-600">
-                {metrics.qInJ.toFixed(0)} Дж
+                {inLabWork ? 'Вычислите' : `${metrics.qInJ.toFixed(0)} Дж`}
               </div>
             </div>
             <div>
               <div className="text-[11px] font-medium text-slate-500">Отдано |Qотв|</div>
               <div className="font-mono-tech text-sm font-bold text-slate-800">
-                {metrics.qOutJ.toFixed(0)} Дж
+                {inLabWork ? 'Вычислите' : `${metrics.qOutJ.toFixed(0)} Дж`}
               </div>
             </div>
             <div>
               <div className="text-[11px] font-medium text-slate-500">КПД η</div>
               <div className="font-mono-tech text-sm font-bold text-emerald-600">
-                {metrics.efficiencyPct.toFixed(2)}%
+                {inLabWork ? 'Вычислите' : eta === null ? 'Не определён' : `${eta.toFixed(2)}%`}
               </div>
             </div>
           </div>
         </section>
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        {!inLabWork && <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="mb-2 flex items-center gap-2">
             <Activity className="h-4 w-4 text-sky-600" />
             <h3 className="text-xs font-bold tracking-wide text-slate-800">
@@ -353,7 +370,7 @@ export const HeatEngineLab: React.FC = () => {
             labels={['A (работа)', '|Qотв| (отдано)', 'Qподв (получено)']}
             unit="Дж"
           />
-        </section>
+        </section>}
       </div>
 
       <aside className="flex flex-col gap-4 lg:col-span-5 xl:col-span-4">
@@ -362,6 +379,7 @@ export const HeatEngineLab: React.FC = () => {
             <Flame className="h-4 w-4 text-sky-600" />
             Границы p–V цикла
           </h3>
+          {inLabWork && <p className="mb-2 text-xs text-slate-600">Границы цикла зафиксированы для расчёта по четырём участкам.</p>}
           <div className="space-y-2.5 text-xs">
             <div>
               <div className="mb-1 flex justify-between font-semibold">
@@ -375,6 +393,8 @@ export const HeatEngineLab: React.FC = () => {
                 min={50}
                 max={240}
                 step={10}
+                aria-label="Максимальное давление цикла, килопаскали"
+                disabled={inLabWork}
                 value={pMaxKpa}
                 onChange={(e) => setPMaxKpa(Math.max(pMinKpa, Number(e.target.value)))}
                 className="w-full accent-red-600"
@@ -392,6 +412,8 @@ export const HeatEngineLab: React.FC = () => {
                 min={1.0}
                 max={2.8}
                 step={0.2}
+                aria-label="Максимальный объём цикла, литры"
+                disabled={inLabWork}
                 value={vMaxL}
                 onChange={(e) => setVMaxL(Math.max(vMinL, Number(e.target.value)))}
                 className="w-full accent-sky-600"
@@ -399,6 +421,22 @@ export const HeatEngineLab: React.FC = () => {
             </div>
           </div>
         </div>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h3 className="mb-2 text-sm font-bold text-slate-900">Состояния цикла</h3>
+          <table className="w-full text-left text-xs tabular-nums">
+            <thead><tr className="border-b border-slate-200 text-slate-600">
+              <th className="py-1">№</th><th className="py-1">p, кПа</th><th className="py-1">V, л</th>
+              <th className="py-1">T, K</th>
+            </tr></thead>
+            <tbody>{cycleStates.map(st => <tr key={st.number} className="border-b border-slate-100">
+              <td className="py-1">{st.number}</td><td>{st.p}</td><td>{st.v.toFixed(1)}</td><td>{(st.p * st.v / (moles * 8.314)).toFixed(1)}</td>
+            </tr>)}</tbody>
+          </table>
+          <p className="mt-3 text-xs leading-relaxed text-slate-700">
+            Q = ΔU + A, U = 3pV/2. Изохора: A = 0, Q = 3VΔp/2. Изобара: Q = 5pΔV/2. При нагреве подводится Q₁₂ + Q₂₃; на обратных ветвях Q отрицательна.
+          </p>
+        </section>
 
         {mode === 'free' ? (
           <LiveFormulaCard
@@ -413,8 +451,8 @@ export const HeatEngineLab: React.FC = () => {
               {
                 label: '2. КПД тепловой машины',
                 symbolic: 'η = (A / Qподв) · 100%',
-                substituted: `(${metrics.workCycleJ.toFixed(0)} / ${metrics.qInJ.toFixed(0)}) · 100%`,
-                result: `${metrics.efficiencyPct.toFixed(2)}%`,
+                substituted: eta === null ? 'Qподв = 0; отношение A/Qподв не существует' : `(${metrics.workCycleJ.toFixed(0)} / ${metrics.qInJ.toFixed(0)}) · 100%`,
+                result: eta === null ? 'КПД не определён' : `${eta.toFixed(2)}%`,
                 accentClass: 'text-emerald-600',
               },
             ]}
@@ -424,12 +462,13 @@ export const HeatEngineLab: React.FC = () => {
             goal="Вычислить работу цикла A и КПД η тепловой машины по площади p–V диаграммы."
             steps={[
               'Установите цикл 100↔200 кПа и 1.0↔2.0 л.',
-              'Найдите работу A = Δp · ΔV и теплоту Qподв.',
+              'По диаграмме и таблице найдите A = Δp·ΔV, затем Qподв = 3VₘᵢₙΔp/2 + 5pₘₐₓΔV/2.',
               'Вычислите КПД η = (A / Qподв) · 100% и проверьте ответ.',
             ]}
             targetLabel="КПД цикла η"
             targetUnit="%"
-            referenceValue={metrics.efficiencyPct}
+            referenceValue={eta ?? 0}
+            disabledReason={eta === null ? 'КПД для цикла без подвода теплоты не определён.' : undefined}
             tolerancePercent={5}
             hintText="Разделите работу A на подведённую теплоту Qподв и умножьте на 100%."
           />

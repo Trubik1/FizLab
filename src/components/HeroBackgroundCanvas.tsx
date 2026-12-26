@@ -27,14 +27,13 @@ export const HeroBackgroundCanvas: React.FC = () => {
     };
 
     resize();
-    const obs = new ResizeObserver(resize);
-    obs.observe(container);
 
     let animId = 0;
     let t = 0;
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     const render = (): void => {
-      t += 0.014;
+      if (!motion.matches) t += 0.014;
       ctx.clearRect(0, 0, width, height);
 
       // Gentle sine wave interference in the background
@@ -80,18 +79,23 @@ export const HeroBackgroundCanvas: React.FC = () => {
       ctx.fill();
       ctx.restore();
 
-      animId = requestAnimationFrame(render);
+      if (!motion.matches) animId = requestAnimationFrame(render);
     };
 
-    animId = requestAnimationFrame(render);
+    const stopOrStart = () => { cancelAnimationFrame(animId); render(); };
+    motion.addEventListener('change', stopOrStart);
+    const obs = new ResizeObserver(() => { resize(); if (motion.matches) render(); });
+    obs.observe(container);
+    render();
     return () => {
+      motion.removeEventListener('change', stopOrStart);
       cancelAnimationFrame(animId);
       obs.disconnect();
     };
   }, []);
 
   return (
-    <div ref={containerRef} className="pointer-events-none absolute inset-0 overflow-hidden">
+    <div ref={containerRef} aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
       <canvas ref={canvasRef} className="block h-full w-full" />
     </div>
   );

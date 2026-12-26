@@ -86,32 +86,31 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
   return (
     <div className="space-y-8 pb-10">
       {/* Clean Hero with Subtle Live Physics Background */}
-      <section className="relative overflow-hidden rounded-2xl border border-slate-300/80 bg-white p-6 shadow-xs sm:p-8">
+      <section className="relative overflow-hidden rounded-2xl border border-slate-300/80 bg-white p-4 shadow-xs sm:p-8">
         <HeroBackgroundCanvas />
 
         <div className="relative z-10 max-w-2xl">
-          <h2 className="text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">
+          <h2 tabIndex={-1} data-catalog-heading className="text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">
             Виртуальные лабораторные работы по физике
           </h2>
           <p className="mt-2.5 text-sm leading-relaxed text-slate-700">
-            Интерактивные эксперименты для 9–11 классов: управляйте приборами, наблюдайте за
-            силами и полями в реальном времени, стройте графики и проверяйте расчёты с
-            погрешностями.
+            20 опытов для 9–11 классов: управляйте приборами, снимайте показания и проверяйте расчёты.
           </p>
         </div>
 
         {/* Filter & Search Bar */}
-        <div className="relative z-10 mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
-          <div className="flex flex-wrap gap-2">
+        <div className="relative z-10 mt-4 flex flex-wrap sm:mt-6 items-center justify-between gap-3 border-t border-slate-200 pt-4">
+          <div role="group" aria-label="Фильтр по классу" className="flex flex-wrap gap-2">
             {(['Все', '9 класс', '10 класс', '11 класс'] as GradeFilter[]).map((g) => (
               <button
                 key={g}
                 type="button"
+                aria-pressed={gradeFilter === g}
                 onClick={() => {
                   labAudio.playClick();
                   setGradeFilter(g);
                 }}
-                className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                className={`min-h-10 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                   gradeFilter === g
                     ? 'bg-sky-700 text-white shadow-xs'
                     : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
@@ -126,12 +125,18 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-600" />
             <input
               type="text"
+              aria-label="Поиск эксперимента"
               placeholder="Найти эксперимент..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-9 text-xs font-medium text-slate-900 placeholder:text-slate-500 focus:border-sky-600 focus:outline-none"
+              className="w-full rounded-xl border border-slate-300 bg-white min-h-11 py-2 pr-3 pl-9 text-sm font-medium text-slate-900 placeholder:text-slate-500 focus:border-sky-600 focus:outline-none"
             />
           </div>
+          {(gradeFilter !== 'Все' || search !== '') && (
+            <button type="button" onClick={() => { setGradeFilter('Все'); setSearch(''); }} className="min-h-9 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100">
+              Сбросить фильтры
+            </button>
+          )}
         </div>
       </section>
 
@@ -159,9 +164,10 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
               {items.map((lab) => (
                 <button
                   key={lab.id}
+                  data-catalog-card={lab.id}
                   type="button"
                   onClick={() => handleOpen(lab)}
-                  className="group flex flex-col justify-between rounded-2xl border border-slate-300/90 bg-white p-5 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-sky-600 hover:shadow-md"
+                  className="group flex flex-col justify-between rounded-2xl border border-slate-300/90 bg-white p-4 sm:p-5 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-sky-600 hover:shadow-md"
                 >
                   <div>
                     <div className="mb-3 flex items-center justify-between">

@@ -4,6 +4,10 @@ import {
   type ArchimedesParams,
   type ArchimedesState,
   BODY_HEIGHT_NORM,
+  archimedesRunId,
+  achievableSuspendedFraction,
+  computeLiquidSurfaceYNorm,
+  VOLUME_TO_NORM,
   type LiquidSpec,
   type MaterialSpec,
   stepArchimedes,
@@ -15,6 +19,8 @@ import { labAudio } from '../../utils/sound';
 export interface ArchimedesTelemetry {
   forces: ArchimedesForces;
   liquidLevelMl: number;
+  runId: string;
+  stable: boolean;
 }
 
 interface ArchimedesCanvasProps {
@@ -71,6 +77,8 @@ function drawForceArrow(
   const padX = 8;
   const pillW = tw + padX * 2;
   const pillH = 22;
+  const logicalWidth = ctx.canvas.width / ctx.getTransform().a;
+  pillX = Math.max(4, Math.min(pillX, logicalWidth - pillW - 4));
 
   ctx.fillStyle = '#FFFFFF';
   ctx.strokeStyle = color;
@@ -125,8 +133,10 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
 
   const prevSubmergedRef = useRef<number>(0);
 
+  const lastReset = useRef(resetSignal);
   useEffect(() => {
-    if (resetSignal > 0) {
+    if (resetSignal !== lastReset.current) {
+      lastReset.current = resetSignal;
       simRef.current = { yNorm: 0.24, velocityNorm: 0 };
     }
   }, [resetSignal]);
@@ -169,7 +179,7 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
       const curLiquid = liquidRef.current;
       const curMaterial = materialRef.current;
 
-      const dt = isPausedRef.current ? 0.0001 : realDt * timeScaleRef.current;
+      const dt = isPausedRef.current ? 0 : realDt * timeScaleRef.current;
       const stepRes = stepArchimedes(simRef.current, curParams, dt);
 
       if (!isPausedRef.current) {
@@ -192,6 +202,8 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
         onTelemetryRef.current({
           forces: stepRes.forces,
           liquidLevelMl,
+          runId: archimedesRunId(curParams),
+          stable: curParams.isSuspended ? Math.abs(stepRes.forces.submergedFraction - achievableSuspendedFraction(curParams)) < 0.005 : Math.abs(stepRes.nextState.velocityNorm) < 0.003,
         });
       }
 
@@ -242,8 +254,7 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
       ctx.restore();
 
       // 3. Body
-      const sizeScale = 0.78 + (curParams.bodyVolumeCm3 / 300) * 0.38;
-      const bodyW = Math.round(64 * sizeScale);
+      const bodyW = Math.round((vesselW - 4) * curParams.bodyVolumeCm3 * VOLUME_TO_NORM / BODY_HEIGHT_NORM);
       const bodyH = Math.round(BODY_HEIGHT_NORM * vesselH);
       const bodyCenterY = normToY(simRef.current.yNorm);
       const bodyX = centerX - bodyW / 2;
@@ -259,7 +270,10 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(centerX, dynaY + dynaH);
-        ctx.lineTo(centerX, bodyY);
+        if (stepRes.forces.dynamometerN < 0.01) {
+          const midY = (dynaY + dynaH + bodyY) / 2;
+          ctx.quadraticCurveTo(centerX + 22, midY, centerX, bodyY);
+        } else ctx.lineTo(centerX, bodyY);
         ctx.stroke();
 
         ctx.fillStyle = '#F8FAFC';
@@ -295,9 +309,10 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
       ctx.font = '700 11.5px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(curMaterial.name, centerX, bodyCenterY - 8);
+      const labelY = bodyW >= 80 ? bodyCenterY - 8 : bodyY - 23;
+      ctx.fillText(curMaterial.name, centerX, labelY);
       ctx.font = '600 10.5px ui-monospace, Consolas, monospace';
-      ctx.fillText(`${curParams.bodyVolumeCm3} см³`, centerX, bodyCenterY + 8);
+      ctx.fillText(`${curParams.bodyVolumeCm3} см³`, centerX, labelY + 16);
       ctx.restore();
 
       // 4. Glass vessel walls & graduated ml scale
@@ -316,7 +331,7 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
       for (let ml = 200; ml <= VESSEL_MAX_ML; ml += 50) {
-        const y = normToY(0.48 - ((ml - VESSEL_BASE_ML) / 400) * 0.26);
+        const y = normToY(computeLiquidSurfaceYNorm(ml - VESSEL_BASE_ML));
         if (y < vesselTop + 24 || y > vesselBottom - 10) continue;
         const isMajor = ml % 100 === 0;
         ctx.strokeStyle = '#475569';
@@ -342,7 +357,7 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
       if (showVectorsRef.current) {
         const scale = 14;
         const fgLen = Math.min(72, Math.max(18, stepRes.forces.gravityN * scale));
-        const fgStart = bodyY + bodyH;
+        const fgStart = vesselBottom - bodyY - bodyH < 12 ? bodyCenterY : bodyY + bodyH;
         const fgEnd = Math.min(vesselBottom - 6, fgStart + fgLen);
 
         drawForceArrow(
@@ -389,7 +404,7 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
 
   return (
     <div ref={containerRef} className="relative h-full min-h-[370px] w-full select-none overflow-hidden">
-      <canvas ref={canvasRef} className="block h-full w-full" />
+      <canvas role="img" aria-label="Тело на динамометре в сосуде с жидкостью; показаны погружение, уровень жидкости и силы" ref={canvasRef} className="block h-full w-full" />
     </div>
   );
 };

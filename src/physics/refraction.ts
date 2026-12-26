@@ -30,7 +30,7 @@ export function computeRefraction(params: RefractionParams): RefractionResult {
   const criticalAngleDeg = n1 > n2 ? (Math.asin(n2 / n1) * 180) / Math.PI : null;
   const sinBeta = (n1 / n2) * Math.sin(alphaRad);
 
-  if (sinBeta >= 1) {
+  if (sinBeta > 1 + Number.EPSILON * 8) {
     return {
       incidentDeg: alphaDeg,
       reflectionDeg: alphaDeg,
@@ -42,7 +42,7 @@ export function computeRefraction(params: RefractionParams): RefractionResult {
     };
   }
 
-  const refractedDeg = (Math.asin(sinBeta) * 180) / Math.PI;
+  const refractedDeg = (Math.asin(Math.min(1, sinBeta)) * 180) / Math.PI;
   return {
     incidentDeg: alphaDeg,
     reflectionDeg: alphaDeg,
@@ -52,4 +52,11 @@ export function computeRefraction(params: RefractionParams): RefractionResult {
     speed1Kms: C_LIGHT_KMS / n1,
     speed2Kms: C_LIGHT_KMS / n2,
   };
+}
+
+/** Estimate n2/n1 from displayed angle measurements. A normal-incidence
+ * measurement is indeterminate, and tiny angles are poorly resolved. */
+export function measuredIndexRatio(alphaDeg: number, betaDeg: number): number | null {
+  if (alphaDeg < 1 || betaDeg < 1) return null;
+  return Math.sin(alphaDeg * Math.PI / 180) / Math.sin(betaDeg * Math.PI / 180);
 }

@@ -9,6 +9,7 @@ import {
   LIQUIDS,
   type LiquidSpec,
   MATERIALS,
+  archimedesRunId,
   type MaterialSpec,
 } from '../../physics/archimedes';
 import { labAudio } from '../../utils/sound';
@@ -19,6 +20,10 @@ interface ArchimedesRecord {
   id: number;
   liquidName: string;
   materialName: string;
+  densityBody: number;
+  bodyVolumeCm3: number;
+  suspended: boolean;
+  fraction: number;
   volumeCm3: number;
   gravityN: number;
   buoyancyN: number;
@@ -79,6 +84,7 @@ export const ArchimedesLab: React.FC = () => {
       willFloat: effectiveDensity < liquid.densityKgM3,
     },
     liquidLevelMl: 400 + bodyVolumeCm3,
+    runId: "", stable: false,
   });
 
   const [records, setRecords] = useState<ArchimedesRecord[]>([]);
@@ -110,14 +116,19 @@ export const ArchimedesLab: React.FC = () => {
     setResetSignal((n) => n + 1);
   };
 
+  const canRecord = telemetry.stable && telemetry.runId === archimedesRunId(params);
+  const matchingRecords = records.filter(r => r.suspended && r.liquidName === liquid.name && r.densityBody === effectiveDensity && r.bodyVolumeCm3 === bodyVolumeCm3);
+  const canCheck = effectiveDensity >= liquid.densityKgM3 && matchingRecords.some(r => r.fraction < 0.005) && matchingRecords.some(r => r.fraction > 0.995);
   const handleAddRecord = (): void => {
+    if (!canRecord) return;
     labAudio.playRecord();
     setRecords((prev) => [
       {
         id: Date.now(),
         liquidName: liquid.name,
         materialName: material.name,
-        volumeCm3: Math.round(telemetry.forces.submergedVolumeCm3),
+        densityBody: effectiveDensity, bodyVolumeCm3, suspended: isSuspended, fraction: telemetry.forces.submergedFraction,
+        volumeCm3: telemetry.forces.submergedVolumeCm3,
         gravityN: telemetry.forces.gravityN,
         buoyancyN: telemetry.forces.buoyancyN,
         dynamometerN: telemetry.forces.dynamometerN,
@@ -127,7 +138,7 @@ export const ArchimedesLab: React.FC = () => {
   };
 
   const f = telemetry.forces;
-  const scatterPoints = records.map((r) => ({ x: r.volumeCm3, y: r.buoyancyN }));
+  const scatterPoints = records.filter(r => r.liquidName === liquid.name).map((r) => ({ x: r.volumeCm3, y: r.buoyancyN }));
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -227,8 +238,8 @@ export const ArchimedesLab: React.FC = () => {
             mode="scatter-line"
             points={scatterPoints}
             slope={(liquid.densityKgM3 * 9.81) / 1e6}
-            maxX={320}
-            maxY={Math.max(4, Math.ceil(((liquid.densityKgM3 * 9.81 * 320) / 1e6) * 1.1))}
+            maxX={Math.max(350, ...scatterPoints.map(p => p.x))}
+            maxY={Math.max(4, Math.ceil(((liquid.densityKgM3 * 9.81 * 350) / 1e6) * 1.1), ...scatterPoints.map(p => Math.ceil(p.y * 1.1)))}
             xLabel="Vпогр, см³"
             yLabel="Fₐ, Н"
           />
@@ -324,7 +335,7 @@ export const ArchimedesLab: React.FC = () => {
             <div className="mb-3">
               <div className="mb-1 flex justify-between text-xs">
                 <span className="font-semibold text-slate-700">Плотность тела (кг/м³)</span>
-                <input
+                <input aria-label="Плотность тела, кг/м³"
                   type="number"
                   min={100}
                   max={15000}
@@ -337,7 +348,7 @@ export const ArchimedesLab: React.FC = () => {
                   className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right text-xs font-bold text-sky-700"
                 />
               </div>
-              <input
+              <input aria-label="Плотность тела, кг/м³"
                 type="range"
                 min={100}
                 max={14000}
@@ -353,10 +364,10 @@ export const ArchimedesLab: React.FC = () => {
           <div className="mb-3">
             <div className="mb-1 flex justify-between text-xs">
               <span className="font-semibold text-slate-700">Объём тела V (см³)</span>
-              <input
+              <input aria-label="Объём тела, см³"
                 type="number"
                 min={20}
-                max={300}
+                max={350}
                 step={10}
                 value={bodyVolumeCm3}
                 onChange={(e) => {
@@ -369,9 +380,10 @@ export const ArchimedesLab: React.FC = () => {
             <input
               type="range"
               min={20}
-              max={300}
+              max={350}
               step={10}
-              value={Math.min(bodyVolumeCm3, 300)}
+              aria-label="Объём тела, см³"
+              value={bodyVolumeCm3}
               onChange={(e) => setBodyVolumeCm3(Number(e.target.value))}
               className="h-2 w-full cursor-pointer accent-sky-600"
             />
@@ -390,10 +402,14 @@ export const ArchimedesLab: React.FC = () => {
                 min={0}
                 max={1}
                 step={0.05}
+                aria-label="Заданная доля погружения"
                 value={targetSubmerged}
                 onChange={(e) => setTargetSubmerged(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-emerald-600"
               />
+              {effectiveDensity < liquid.densityKgM3 && (
+                <p className="mt-1.5 text-xs text-slate-600">Плавучее тело: нить сверху не может погрузить глубже {Math.round(100 * effectiveDensity / liquid.densityKgM3)}% (при дальнейшем опускании нить провисает).</p>
+              )}
             </div>
           )}
         </div>
@@ -416,10 +432,10 @@ export const ArchimedesLab: React.FC = () => {
                 accentClass: 'text-emerald-600',
               },
               {
-                label: '3. Вес в жидкости',
-                symbolic: 'P = Fтяж − Fₐ',
-                substituted: `${f.gravityN.toFixed(2)} − ${f.buoyancyN.toFixed(2)}`,
-                result: `${Math.max(0, f.gravityN - f.buoyancyN).toFixed(2)} Н`,
+                label: '3. Показание динамометра',
+                symbolic: 'P = max(0; Fтяж − Fₐ)',
+                substituted: `max(0; ${f.gravityN.toFixed(2)} − ${f.buoyancyN.toFixed(2)})`,
+                result: isSuspended ? `${f.dynamometerN.toFixed(2)} Н` : "— (без подвеса)",
                 accentClass: 'text-sky-700',
               },
             ]}
@@ -435,6 +451,7 @@ export const ArchimedesLab: React.FC = () => {
             targetLabel="Выталкивающая сила Fₐ при полном погружении"
             targetUnit="Н"
             referenceValue={(liquid.densityKgM3 * 9.81 * bodyVolumeCm3) / 1e6}
+            disabledReason={canCheck ? undefined : "Запишите два установившихся показания динамометра — в воздухе и при 100% погружении того же тела."}
             tolerancePercent={6}
             hintText="Умножьте плотность жидкости (кг/м³) на 9.81 и на объём тела в м³ (1 см³ = 10⁻⁶ м³)."
           />
@@ -448,6 +465,8 @@ export const ArchimedesLab: React.FC = () => {
               <button
                 type="button"
                 onClick={handleAddRecord}
+                disabled={!canRecord}
+                title={canRecord ? undefined : "Дождитесь установившегося показания"}
                 className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -455,7 +474,7 @@ export const ArchimedesLab: React.FC = () => {
               </button>
               {records.length > 0 && (
                 <button
-                  type="button"
+                   aria-label="Очистить таблицу" type="button"
                   onClick={() => {
                     labAudio.playClick();
                     setRecords([]);
@@ -469,6 +488,7 @@ export const ArchimedesLab: React.FC = () => {
             </div>
           </div>
 
+          {!canRecord && <p className="mb-2 text-xs text-slate-600">Дождитесь установившегося показания.</p>}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs tabular-nums">
               <thead>
@@ -491,14 +511,14 @@ export const ArchimedesLab: React.FC = () => {
                   records.map((r) => (
                     <tr key={r.id}>
                       <td className="py-1 pr-2 font-sans text-slate-700">{r.liquidName}</td>
-                      <td className="py-1 pr-2">{r.volumeCm3}</td>
+                      <td className="py-1 pr-2">{r.volumeCm3.toFixed(1)}</td>
                       <td className="py-1 pr-2 font-semibold text-emerald-600">
                         {r.buoyancyN.toFixed(2)}
                       </td>
-                      <td className="py-1 pr-2 text-sky-700">{r.dynamometerN.toFixed(2)}</td>
+                      <td className="py-1 pr-2 text-sky-700">{r.suspended ? r.dynamometerN.toFixed(2) : "—"}</td>
                       <td className="py-1 text-right">
                         <button
-                          type="button"
+                           aria-label="Удалить замер" type="button"
                           onClick={() => {
                             labAudio.playClick();
                             setRecords((prev) => prev.filter((item) => item.id !== r.id));

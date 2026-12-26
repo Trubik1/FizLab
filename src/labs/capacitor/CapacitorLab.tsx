@@ -10,10 +10,15 @@ import type { LabMode, LabPreset } from '../types';
 
 interface CapRecord {
   id: number;
+  key: string;
+  voltage: number;
+  charge: number;
   gapMm: number;
   invGap: number;
   capPf: number;
 }
+
+let sampleCounter = 0;
 
 const CAP_PRESETS: LabPreset[] = [
   {
@@ -30,14 +35,25 @@ const CAP_PRESETS: LabPreset[] = [
 
 export const CapacitorLab: React.FC = () => {
   const [mode, setMode] = useState<LabMode>('free');
-  const [areaCm2, setAreaCm2] = useState<number>(200);
-  const [gapMm, setGapMm] = useState<number>(1.0);
-  const [epsilonR, setEpsilonR] = useState<number>(1.0);
-  const [isConnected, setIsConnected] = useState<boolean>(true);
-  const [sourceVoltageV, setSourceVoltageV] = useState<number>(12);
+  const [freeArea, setAreaCm2] = useState<number>(200);
+  const [freeGap, setGapMm] = useState<number>(1.0);
+  const [freeEpsilon, setEpsilonR] = useState<number>(1.0);
+  const [freeConnected, setIsConnected] = useState<boolean>(true);
+  const [freeVoltage, setSourceVoltageV] = useState<number>(12);
   const [isolatedChargeNc, setIsolatedChargeNc] = useState<number>(2.125);
   const [showField, setShowField] = useState<boolean>(true);
-  const [records, setRecords] = useState<CapRecord[]>([]);
+  const [allRecords, setRecords] = useState<CapRecord[]>([]);
+  const [labGap, setLabGap] = useState(1);
+  const areaCm2=mode==='labwork'?200:freeArea;
+  const gapMm=mode==='labwork'?labGap:freeGap;
+  const epsilonR=mode==='labwork'?1:freeEpsilon;
+  const isConnected=mode==='labwork'?true:freeConnected;
+  const sourceVoltageV=mode==='labwork'?12:freeVoltage;
+  const seriesKey=mode+':'+areaCm2+':'+epsilonR;
+  const records=allRecords.filter(r=>r.key===seriesKey);
+  const clearSeries=()=>setRecords(prev=>prev.filter(r=>r.key!==seriesKey));
+  const labComplete=[.5,1,2].every(g=>records.some(r=>r.gapMm===g && r.voltage===12));
+  const labReference=computeCapacitor({areaCm2:200,gapMm:2,epsilonR:1,isConnected:true,sourceVoltageV:12,isolatedChargeNc:0}).capacitancePf;
 
   const metrics = computeCapacitor({
     areaCm2,
@@ -60,7 +76,7 @@ export const CapacitorLab: React.FC = () => {
 
     const draw = (): void => {
       const rect = container.getBoundingClientRect();
-      const width = Math.max(280, Math.floor(rect.width));
+      const width = Math.max(1, Math.floor(rect.width));
       const height = Math.max(350, Math.floor(rect.height));
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.floor(width * dpr);
@@ -91,30 +107,30 @@ export const CapacitorLab: React.FC = () => {
 
       const cx = Math.round(width * 0.5);
       const cy = Math.round(height * 0.5);
-      const plateW = Math.round(130 + (areaCm2 / 400) * 90);
-      const gapPx = Math.round(34 + (gapMm / 3.0) * 86);
+      const plateW = Math.max(60, Math.round(Math.min(width - 164, 320) * (.58 + .42 * areaCm2 / 400)));
+      const gapPx = Math.round((34 + (gapMm / 3.0) * 86) * Math.min(1.35, Math.max(1, width / 580)));
       const topY = cy - gapPx / 2 - 14;
       const botY = cy + gapPx / 2;
 
       // Left Circuit: Battery + Switch
-      const batX = Math.max(46, cx - plateW / 2 - 86);
+      const batX = Math.max(28, cx - plateW / 2 - 90);
       ctx.strokeStyle = '#334155';
       ctx.lineWidth = 2.4;
       // Top wire (with switch)
       ctx.beginPath();
-      ctx.moveTo(batX, cy - 20);
+      ctx.moveTo(batX, cy - 10);
       ctx.lineTo(batX, topY + 7);
-      ctx.lineTo(batX + 26, topY + 7);
+      ctx.lineTo(cx - plateW / 2 - 24, topY + 7);
       ctx.stroke();
       // Switch blade
       ctx.strokeStyle = isConnected ? '#059669' : '#DC2626';
       ctx.lineWidth = 2.8;
       ctx.beginPath();
-      ctx.moveTo(batX + 26, topY + 7);
+      ctx.moveTo(cx - plateW / 2 - 24, topY + 7);
       if (isConnected) {
         ctx.lineTo(cx - plateW / 2, topY + 7);
       } else {
-        ctx.lineTo(batX + 50, topY - 12);
+        ctx.lineTo(cx - plateW / 2 - 3, topY - 12);
       }
       ctx.stroke();
 
@@ -122,9 +138,13 @@ export const CapacitorLab: React.FC = () => {
       ctx.strokeStyle = '#334155';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(batX, cy + 20);
+      ctx.moveTo(batX, cy + 10);
       ctx.lineTo(batX, botY + 7);
-      ctx.lineTo(cx - plateW / 2, botY + 7);
+      ctx.lineTo(cx - plateW / 2 - 24, botY + 7);
+      ctx.stroke();
+      ctx.strokeStyle=isConnected?'#059669':'#dc2626';
+      ctx.beginPath();ctx.moveTo(cx - plateW / 2 - 24, botY+7);
+      ctx.lineTo(isConnected?cx-plateW/2:cx-plateW/2-3,isConnected?botY+7:botY+26);
       ctx.stroke();
 
       // Battery symbol
@@ -142,11 +162,11 @@ export const CapacitorLab: React.FC = () => {
       ctx.stroke();
       ctx.fillStyle = '#0F172A';
       ctx.font = '700 10.5px system-ui, sans-serif';
-      ctx.textAlign = 'right';
-      ctx.fillText(`${sourceVoltageV} В`, batX - 18, cy + 4);
+      ctx.textAlign = 'center';
+      ctx.fillText(`${sourceVoltageV} В`, batX-1, cy + 27);
 
       // Right Circuit: Voltmeter
-      const voltX = Math.min(width - 48, cx + plateW / 2 + 78);
+      const voltX = Math.min(width - 27, cx + plateW / 2 + 78);
       ctx.strokeStyle = '#64748B';
       ctx.lineWidth = 1.8;
       ctx.beginPath();
@@ -160,7 +180,7 @@ export const CapacitorLab: React.FC = () => {
       ctx.strokeStyle = '#059669';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.arc(voltX, cy, 24, 0, Math.PI * 2);
+      ctx.arc(voltX, cy, 21, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#059669';
@@ -184,7 +204,7 @@ export const CapacitorLab: React.FC = () => {
 
       // Electric field arrows E (+ -> -)
       if (showField) {
-        const lines = Math.max(4, Math.min(10, Math.round(metrics.fieldStrengthVm / 2800)));
+        const lines = Math.max(1, Math.min(Math.floor(plateW/12), Math.round(1 + 2*Math.log1p(metrics.fieldStrengthVm/2500))));
         ctx.strokeStyle = '#059669';
         ctx.fillStyle = '#059669';
         ctx.lineWidth = 1.5;
@@ -206,7 +226,7 @@ export const CapacitorLab: React.FC = () => {
 
       // Dielectric label pill drawn AFTER field arrows so arrows don't cut through text
       if (epsilonR > 1.05) {
-        const dLabel = `Диэлектрик εᵣ = ${epsilonR.toFixed(1)}`;
+        const dLabel = width<420 ? `εᵣ = ${epsilonR.toFixed(1)}` : `Диэлектрик εᵣ = ${epsilonR.toFixed(1)}`;
         ctx.font = '700 11px system-ui, sans-serif';
         const dw = ctx.measureText(dLabel).width + 14;
         ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
@@ -256,7 +276,7 @@ export const CapacitorLab: React.FC = () => {
       ctx.font = '700 11.5px system-ui, sans-serif';
       ctx.textAlign = 'left';
       ctx.fillText(
-        isConnected ? 'Подключён к батарее (U = const)' : 'Отключён от батареи (q = const)',
+        isConnected ? 'Подключён (U = const)' : 'Изолирован (q = const)',
         16,
         24
       );
@@ -270,6 +290,7 @@ export const CapacitorLab: React.FC = () => {
 
   const handleToggleConnection = (): void => {
     labAudio.playClick();
+    if (mode==='labwork') return;
     if (isConnected) {
       setIsolatedChargeNc(metrics.chargeNc);
       setIsConnected(false);
@@ -280,6 +301,7 @@ export const CapacitorLab: React.FC = () => {
 
   const handleApplyPreset = (presetId: string): void => {
     labAudio.playClick();
+    if (mode==='labwork') return;
     if (presetId === 'air') {
       setAreaCm2(200);
       setGapMm(1.0);
@@ -308,25 +330,26 @@ export const CapacitorLab: React.FC = () => {
               labAudio.playClick();
               setMode(m);
             }}
-            presets={CAP_PRESETS}
+            presets={mode==='free'?CAP_PRESETS:[]}
+            vectorLabel="Линии поля"
             onApplyPreset={handleApplyPreset}
             showVectors={showField}
             onToggleVectors={() => {
               labAudio.playClick();
               setShowField((v) => !v);
             }}
-            onReset={() => handleApplyPreset('air')}
+            onReset={() => {clearSeries(); if (mode==='labwork') setLabGap(1); else handleApplyPreset('air');setShowField(true);}}
           />
 
-          <div ref={containerRef} className="min-h-[370px] flex-1 lg:min-h-[420px]">
-            <canvas ref={canvasRef} className="block h-full w-full" />
+          <div ref={containerRef} className="h-[350px] lg:h-[420px]">
+            <canvas ref={canvasRef} aria-label="Две обкладки конденсатора, поле и вольтметр" className="block h-full w-full" />
           </div>
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
             <div>
-              <div className="text-[11px] font-medium text-slate-500">Ёмкость C</div>
+              <div className="text-[11px] font-medium text-slate-500">{mode==='labwork'?'Ёмкость (рассчитать)':'Ёмкость C'}</div>
               <div className="font-mono-tech text-sm font-bold text-sky-700">
-                {metrics.capacitancePf.toFixed(1)} пФ
+                {mode==='labwork'?'?':metrics.capacitancePf.toFixed(1)+' пФ'}
               </div>
             </div>
             <div>
@@ -342,9 +365,9 @@ export const CapacitorLab: React.FC = () => {
               </div>
             </div>
             <div>
-              <div className="text-[11px] font-medium text-slate-500">Энергия W</div>
+              <div className="text-[11px] font-medium text-slate-500">{mode==='labwork'?'Поле E':'Энергия W'}</div>
               <div className="font-mono-tech text-sm font-bold text-slate-800">
-                {metrics.energyNj.toFixed(2)} нДж
+                {mode==='labwork'?(metrics.fieldStrengthVm/1000).toFixed(2)+' кВ/м':metrics.energyNj.toFixed(2)+' нДж'}
               </div>
             </div>
           </div>
@@ -354,17 +377,16 @@ export const CapacitorLab: React.FC = () => {
           <div className="mb-2 flex items-center gap-2">
             <Activity className="h-4 w-4 text-sky-600" />
             <h3 className="text-xs font-bold tracking-wide text-slate-800 uppercase">
-              Зависимость ёмкости C от 1/d
+              {mode==='labwork'?'Измеренный заряд q от 1/d (U = const)':'Зависимость ёмкости C от 1/d'}
             </h3>
           </div>
-          <LiveChartCanvas
-            mode="scatter-line"
-            points={records.map((r) => ({ x: r.invGap, y: r.capPf }))}
-            slope={metrics.capacitancePf * gapMm}
+          <p className="mb-2 text-xs text-slate-600">{mode==='labwork'?'По значениям U и q вычислите C самостоятельно.':'Точки относятся к текущим S и εᵣ. При смене этих параметров открывается другая серия измерений.'}</p>
+          <LiveChartCanvas mode="scatter-line"
+            points={records.map(r=>({x:r.invGap,y:mode==='labwork'?r.charge:r.capPf}))}
+            slope={metrics.capacitancePf * gapMm} showTheory={mode==='free'}
             maxX={3.5}
-            maxY={900}
-            xLabel="1/d, мм⁻¹"
-            yLabel="C, пФ"
+            maxY={mode==='labwork'?Math.max(1,...records.map(r=>r.charge))*1.08:Math.max(metrics.capacitancePf*gapMm*3.5,...records.map(r=>r.capPf))*1.05}
+            xLabel="1/d, мм⁻¹" yLabel={mode==='labwork'?'q, нКл':'C, пФ'}
           />
         </section>
       </div>
@@ -379,6 +401,7 @@ export const CapacitorLab: React.FC = () => {
             <button
               type="button"
               onClick={handleToggleConnection}
+              disabled={mode==='labwork'}
               className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
                 isConnected
                   ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
@@ -390,13 +413,14 @@ export const CapacitorLab: React.FC = () => {
           </div>
 
           <div className="space-y-2.5 text-xs">
+            {mode==='labwork' && <p className="rounded-lg bg-slate-50 p-2 text-xs">Для этой работы S=200 см², εᵣ=1, U=12 В закреплены; меняйте только зазор.</p>}
             <div>
               <div className="mb-1 flex justify-between font-semibold">
                 <span>Площадь пластин S (см²)</span>
                 <span className="font-mono-tech text-sky-700">{areaCm2} см²</span>
               </div>
               <input
-                type="range"
+                type="range" aria-label="Площадь пластин S, см²" disabled={mode==='labwork'}
                 min={100}
                 max={400}
                 step={25}
@@ -412,12 +436,12 @@ export const CapacitorLab: React.FC = () => {
                 <span className="font-mono-tech text-emerald-700">{gapMm.toFixed(1)} мм</span>
               </div>
               <input
-                type="range"
+                type="range" aria-label="Зазор d, мм"
                 min={0.3}
                 max={3.0}
                 step={0.1}
                 value={gapMm}
-                onChange={(e) => setGapMm(Number(e.target.value))}
+                onChange={(e) => (mode==='labwork'?setLabGap:setGapMm)(Number(e.target.value))}
                 className="w-full accent-emerald-600"
               />
             </div>
@@ -428,7 +452,7 @@ export const CapacitorLab: React.FC = () => {
                 <span className="font-mono-tech text-sky-700">{epsilonR.toFixed(1)}</span>
               </div>
               <input
-                type="range"
+                type="range" aria-label="Диэлектрическая проницаемость εᵣ" disabled={mode==='labwork'}
                 min={1.0}
                 max={8.0}
                 step={0.5}
@@ -445,7 +469,7 @@ export const CapacitorLab: React.FC = () => {
                   <span className="font-mono-tech text-red-600">{sourceVoltageV} В</span>
                 </div>
                 <input
-                  type="range"
+                  type="range" aria-label="Напряжение источника U, В" disabled={mode==='labwork'}
                   min={1}
                   max={12}
                   step={1}
@@ -464,14 +488,21 @@ export const CapacitorLab: React.FC = () => {
               {
                 label: '1. Электроёмкость',
                 symbolic: 'C = ε₀ · εᵣ · S / d',
-                substituted: `8.85·10⁻¹² · ${epsilonR} · ${(areaCm2 * 1e-4).toFixed(3)} / ${(gapMm * 1e-3).toFixed(4)}`,
+                substituted: `8.85·10⁻¹² · ${epsilonR} · ${(areaCm2 * 1e-4).toFixed(5)} / ${(gapMm * 1e-3).toFixed(4)}`,
                 result: `${metrics.capacitancePf.toFixed(1)} пФ`,
                 accentClass: 'text-sky-700',
               },
               {
-                label: '2. Энергия поля',
-                symbolic: 'W = q · U / 2',
-                substituted: `${metrics.chargeNc.toFixed(2)} · ${metrics.voltageV.toFixed(2)} / 2`,
+                label: '2. Напряжённость поля',
+                symbolic: 'E = U/d (кВ/м при d в мм)',
+                substituted: `${metrics.voltageV.toFixed(3)} / ${gapMm.toFixed(3)}`,
+                result: `${(metrics.fieldStrengthVm/1000).toFixed(3)} кВ/м`,
+                accentClass: 'text-emerald-700',
+              },
+              {
+                label: '3. Энергия поля' ,
+                symbolic: 'W = q · U / 2 (q в нКл)',
+                substituted: `${metrics.chargeNc.toFixed(4)} · ${metrics.voltageV.toFixed(4)} / 2`,
                 result: `${metrics.energyNj.toFixed(2)} нДж`,
                 accentClass: 'text-emerald-600',
               },
@@ -481,13 +512,14 @@ export const CapacitorLab: React.FC = () => {
           <LabWorkPanel
             goal="Измерить электроёмкость плоского конденсатора C = q / U при разных зазорах d."
             steps={[
-              'Подключите конденсатор к источнику 12 В и выберите S = 200 см², εᵣ = 1.',
+              'В работе заранее установлены U=12 В, S=200 см², εᵣ=1.',
               'Снимите q и U для зазоров d = 0.5, 1.0, 2.0 мм и добавьте в таблицу.',
-              'Рассчитайте C = q / U (в пФ) для текущего зазора и проверьте ответ.',
+              'Рассчитайте C = q / U (в пФ) для зазора d = 2,0 мм и проверьте ответ.',
             ]}
-            targetLabel="Ёмкость конденсатора C"
+            disabledReason={labComplete?undefined:'Добавьте три измерения при d = 0,5; 1,0 и 2,0 мм.'}
+            targetLabel="Ёмкость C при d = 2 мм"
             targetUnit="пФ"
-            referenceValue={metrics.capacitancePf}
+            referenceValue={labReference}
             tolerancePercent={5}
             hintText="Разделите заряд q (в нКл) на U (в В) и умножьте на 1000 для перевода в пФ."
           />
@@ -503,12 +535,16 @@ export const CapacitorLab: React.FC = () => {
                   labAudio.playRecord();
                   setRecords((prev) => [
                     {
-                      id: Date.now(),
+                      id: ++sampleCounter,
+                      key: seriesKey,
+                      voltage: metrics.voltageV,
+                      charge: metrics.chargeNc,
                       gapMm,
                       invGap: 1 / gapMm,
                       capPf: metrics.capacitancePf,
                     },
-                    ...prev.slice(0, 9),
+                    ...prev.filter(r=>r.key!==seriesKey),
+                    ...prev.filter(r=>r.key===seriesKey).filter(r=>r.gapMm!==gapMm || r.voltage!==metrics.voltageV).slice(0,29),
                   ]);
                 }}
                 className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
@@ -521,21 +557,23 @@ export const CapacitorLab: React.FC = () => {
                   type="button"
                   onClick={() => {
                     labAudio.playClick();
-                    setRecords([]);
+                    clearSeries();
                   }}
-                  className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-red-600"
+                  aria-label="Очистить измерения текущей серии" className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-red-600"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>
           </div>
-          <table className="w-full text-left text-xs tabular-nums">
+          <div className="overflow-x-auto"><table className="w-full text-left text-xs tabular-nums">
             <thead>
               <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                 <th className="py-1">d, мм</th>
                 <th className="py-1">1/d</th>
-                <th className="py-1">C, пФ</th>
+                <th className="py-1">U, В</th>
+                <th className="py-1">q, нКл</th>
+                {mode==='free' && <th className="py-1">C, пФ</th>}
                 <th className="py-1 text-right">×</th>
               </tr>
             </thead>
@@ -544,7 +582,9 @@ export const CapacitorLab: React.FC = () => {
                 <tr key={r.id}>
                   <td className="py-1">{r.gapMm.toFixed(1)}</td>
                   <td className="py-1 text-emerald-600">{r.invGap.toFixed(2)}</td>
-                  <td className="py-1 font-semibold text-sky-700">{r.capPf.toFixed(1)}</td>
+                  <td className="py-1">{r.voltage.toFixed(2)}</td>
+                  <td className="py-1">{r.charge.toFixed(3)}</td>
+                  {mode==='free' && <td className="py-1 font-semibold text-sky-700">{r.capPf.toFixed(1)}</td>}
                   <td className="py-1 text-right">
                     <button
                       type="button"
@@ -552,7 +592,7 @@ export const CapacitorLab: React.FC = () => {
                         labAudio.playClick();
                         setRecords((prev) => prev.filter((i) => i.id !== r.id));
                       }}
-                      className="rounded p-1 text-slate-400 hover:text-red-600"
+                      aria-label={"Удалить измерение d="+r.gapMm+" мм"} className="rounded p-1 text-slate-400 hover:text-red-600"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -560,7 +600,7 @@ export const CapacitorLab: React.FC = () => {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </div>
       </aside>
     </div>

@@ -14,6 +14,7 @@ interface HookeRecord {
   massGrams: number;
   forceN: number;
   extensionCm: number;
+  stiffnessNm: number;
 }
 
 const HOOKE_PRESETS: LabPreset[] = [
@@ -54,6 +55,9 @@ export const HookeLab: React.FC = () => {
   };
 
   const [telemetry, setTelemetry] = useState<HookeTelemetry>({
+    velocityMs: 0,
+    simTimeS: 0, dragging: false,
+    stiffnessNm,
     extensionCm: ((massGrams / 1000) * 9.81 * 100) / stiffnessNm,
     forces: {
       gravityN: (massGrams / 1000) * 9.81,
@@ -66,15 +70,17 @@ export const HookeLab: React.FC = () => {
     isBroken: false,
   });
 
-  const [samples, setSamples] = useState<number[]>([]);
-  const [records, setRecords] = useState<HookeRecord[]>([
-    { id: 1, massGrams: 100, forceN: 0.98, extensionCm: 2.8 },
-    { id: 2, massGrams: 200, forceN: 1.96, extensionCm: 5.61 },
-  ]);
+  const [samples, setSamples] = useState<{ value: number; time: number }[]>([]);
+  const [records, setRecords] = useState<HookeRecord[]>([]);
 
   const handleTelemetry = useCallback((data: HookeTelemetry, sampleCm: number) => {
     setTelemetry(data);
-    setSamples((prev) => [...prev.slice(-119), sampleCm]);
+    setSamples((prev) => {
+      const last = prev.at(-1);
+      if (last?.time === data.simTimeS) return prev;
+      const point = { value: sampleCm, time: data.simTimeS };
+      return last && data.simTimeS < last.time ? [point] : [...prev.slice(-119), point];
+    });
   }, []);
 
   const handleApplyPreset = (presetId: string): void => {
@@ -95,12 +101,21 @@ export const HookeLab: React.FC = () => {
     }
   };
 
+  const validSnapshot = !telemetry.isBroken && !telemetry.isDeformed && !telemetry.dragging
+    && telemetry.stiffnessNm === stiffnessNm
+    && Math.abs(telemetry.forces.gravityN - massGrams * 9.81 / 1000) < 1e-8
+    && Math.abs(telemetry.velocityMs) < 0.015
+    && Math.abs(telemetry.forces.elasticN - telemetry.forces.gravityN) <= Math.max(0.005, telemetry.forces.gravityN * 0.015);
+  const recordReason = telemetry.isBroken || telemetry.isDeformed ? 'Для замера замените повреждённую пружину.'
+    : validSnapshot ? undefined : 'Дождитесь равновесия целой пружины.';
   const handleAddRecord = (): void => {
+    if (!validSnapshot) return;
     labAudio.playRecord();
     setRecords((prev) => [
       {
         id: Date.now(),
         massGrams,
+        stiffnessNm,
         forceN: telemetry.forces.gravityN,
         extensionCm: telemetry.extensionCm,
       },
@@ -109,7 +124,8 @@ export const HookeLab: React.FC = () => {
   };
 
   const f = telemetry.forces;
-  const scatterPoints = records.map((r) => ({ x: r.extensionCm, y: r.forceN }));
+  const currentRecords = records.filter(r => r.stiffnessNm === stiffnessNm);
+  const scatterPoints = currentRecords.map((r) => ({ x: r.extensionCm, y: r.forceN }));
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -209,9 +225,9 @@ export const HookeLab: React.FC = () => {
               </div>
             </div>
             <div>
-              <div className="text-[11px] font-medium text-slate-500">Период T</div>
+              <div className="text-[11px] font-medium text-slate-500">Идеальный период T₀</div>
               <div className="font-mono-tech text-sm font-bold text-slate-800">
-                {f.periodS.toFixed(2)} с
+                {telemetry.isBroken ? "—" : `${f.periodS.toFixed(2)} с`}
               </div>
             </div>
           </div>
@@ -255,18 +271,20 @@ export const HookeLab: React.FC = () => {
               mode="scatter-line"
               points={scatterPoints}
               slope={stiffnessNm / 100}
-              maxX={25}
-              maxY={10}
+              maxX={Math.max(25, ...scatterPoints.map(p => Math.ceil(p.x * 1.1)), Math.ceil(f.equilibriumExtensionM * 105))}
+              maxY={Math.max(10, ...scatterPoints.map(p => Math.ceil(p.y * 1.1)), Math.ceil(f.gravityN * 1.1))}
               xLabel="Δx, см"
               yLabel="F, Н"
             />
           ) : (
             <LiveChartCanvas
               mode="waveform"
-              samples={samples}
+              samples={samples.map(p => p.value)}
+              times={samples.map(p => p.time)}
+              xLabel="Модельное время, с"
               referenceLine={f.equilibriumExtensionM * 100}
-              minVal={0}
-              maxVal={Math.max(20, Math.ceil((f.equilibriumExtensionM * 100 + amplitudeCm + 4) / 5) * 5)}
+              minVal={Math.min(0, ...samples.map(p => p.value))}
+              maxVal={Math.max(20, ...samples.map(p => p.value), Math.ceil((f.equilibriumExtensionM * 100 + amplitudeCm + 4) / 5) * 5)}
               unitLabel="см"
             />
           )}
@@ -312,7 +330,7 @@ export const HookeLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Масса груза m (г)</span>
-                <input
+                <input aria-label="Масса груза, г"
                   type="number"
                   min={10}
                   max={5000}
@@ -325,7 +343,7 @@ export const HookeLab: React.FC = () => {
                   className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
                 />
               </div>
-              <input
+              <input aria-label="Масса груза, г"
                 type="range"
                 min={50}
                 max={1200}
@@ -339,7 +357,7 @@ export const HookeLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Жёсткость k (Н/м)</span>
-                <input
+                <input aria-label="Жёсткость пружины, Н/м"
                   type="number"
                   min={1}
                   max={500}
@@ -352,7 +370,7 @@ export const HookeLab: React.FC = () => {
                   className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
                 />
               </div>
-              <input
+              <input aria-label="Жёсткость пружины, Н/м"
                 type="range"
                 min={10}
                 max={120}
@@ -366,7 +384,7 @@ export const HookeLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Амплитуда оттягивания A (см)</span>
-                <input
+                <input aria-label="Амплитуда оттягивания, см"
                   type="number"
                   min={1}
                   max={25}
@@ -379,7 +397,7 @@ export const HookeLab: React.FC = () => {
                   className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700"
                 />
               </div>
-              <input
+              <input aria-label="Амплитуда оттягивания, см"
                 type="range"
                 min={1}
                 max={20}
@@ -420,17 +438,17 @@ export const HookeLab: React.FC = () => {
                 accentClass: 'text-red-600',
               },
               {
-                label: '2. Удлинение пружины',
+                label: '2. Удлинение целой пружины в равновесии',
                 symbolic: 'Δx₀ = (m · g) / k',
                 substituted: `${f.gravityN.toFixed(2)} / ${stiffnessNm}`,
-                result: `${(f.equilibriumExtensionM * 100).toFixed(2)} см`,
+                result: telemetry.isDeformed || telemetry.isBroken ? "— (неупругий режим)" : `${(f.equilibriumExtensionM * 100).toFixed(2)} см`,
                 accentClass: 'text-sky-700',
               },
               {
-                label: '3. Период колебаний',
+                label: '3. Период идеальных колебаний',
                 symbolic: 'T = 2π · √(m / k)',
                 substituted: `2π · √(${(massGrams / 1000).toFixed(3)} / ${stiffnessNm})`,
-                result: `${f.periodS.toFixed(2)} с`,
+                result: telemetry.isBroken ? "— (пружина порвана)" : `${f.periodS.toFixed(2)} с (без затухания)`,
                 accentClass: 'text-emerald-600',
               },
             ]}
@@ -446,6 +464,7 @@ export const HookeLab: React.FC = () => {
             targetLabel="Коэффициент жёсткости пружины k"
             targetUnit="Н/м"
             referenceValue={stiffnessNm}
+            disabledReason={new Set(currentRecords.map(r => r.massGrams)).size >= 2 ? undefined : 'Снимите минимум два равновесных замера разных масс при одной жёсткости.'}
             tolerancePercent={5}
             hintText="Переведите Δx из сантиметров в метры (разделите на 100), затем разделите Fтяж на Δx."
           />
@@ -459,14 +478,16 @@ export const HookeLab: React.FC = () => {
               <button
                 type="button"
                 onClick={handleAddRecord}
-                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+                disabled={!validSnapshot}
+                title={recordReason}
+                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Plus className="h-3.5 w-3.5" />
                 В таблицу
               </button>
               {records.length > 0 && (
                 <button
-                  type="button"
+                   aria-label="Очистить таблицу" type="button"
                   onClick={() => {
                     labAudio.playClick();
                     setRecords([]);
@@ -480,6 +501,7 @@ export const HookeLab: React.FC = () => {
             </div>
           </div>
 
+          {recordReason && <p className="mb-2 text-xs text-slate-600">{recordReason}</p>}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs tabular-nums">
               <thead>
@@ -511,7 +533,7 @@ export const HookeLab: React.FC = () => {
                         <td className="py-1 pr-2">{kExp.toFixed(1)}</td>
                         <td className="py-1 text-right">
                           <button
-                            type="button"
+                             aria-label="Удалить замер" type="button"
                             onClick={() => {
                               labAudio.playClick();
                               setRecords((prev) => prev.filter((item) => item.id !== r.id));

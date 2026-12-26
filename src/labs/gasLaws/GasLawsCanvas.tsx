@@ -5,6 +5,8 @@ interface GasLawsCanvasProps {
   metrics: GasMetrics;
   timeScale: number;
   isPaused: boolean;
+  showVectors: boolean;
+  volumeScaleL: number;
 }
 
 interface Molecule {
@@ -15,13 +17,19 @@ interface Molecule {
 }
 
 function createInitialMolecules(): Molecule[] {
-  return Array.from({ length: 85 }, (_, i) => {
-    const ang = ((i * 137.508) % 360) * (Math.PI / 180);
+  // Seeded independent samples make the simulation reproducible without a line of particles.
+  let seed = 84731;
+  const random = () => {
+    seed = (1664525 * seed + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  return Array.from({ length: 96 }, () => {
+    const angle = random() * Math.PI * 2;
     return {
-      x: ((i * 0.6180339887) % 1) * 0.9 + 0.05,
-      y: ((i * 0.3819660113) % 1) * 0.9 + 0.05,
-      vx: Math.cos(ang),
-      vy: Math.sin(ang),
+      x: random() * 0.9 + 0.05,
+      y: random() * 0.9 + 0.05,
+      vx: Math.cos(angle),
+      vy: Math.sin(angle),
     };
   });
 }
@@ -29,7 +37,7 @@ function createInitialMolecules(): Molecule[] {
 export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
   metrics,
   timeScale,
-  isPaused,
+  isPaused, showVectors, volumeScaleL,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -37,12 +45,14 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
   const metricsRef = useRef(metrics);
   const timeScaleRef = useRef(timeScale);
   const isPausedRef = useRef(isPaused);
+  const displayRef = useRef({ showVectors, volumeScaleL });
 
   useEffect(() => {
     metricsRef.current = metrics;
     timeScaleRef.current = timeScale;
     isPausedRef.current = isPaused;
-  }, [metrics, timeScale, isPaused]);
+    displayRef.current = { showVectors, volumeScaleL };
+  }, [metrics, timeScale, isPaused, showVectors, volumeScaleL]);
 
   const moleculesRef = useRef<Molecule[]>(createInitialMolecules());
 
@@ -131,7 +141,7 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
       const cylBottom = height - 42;
       const maxCylH = height - 104;
 
-      const volFrac = Math.min(1, Math.max(0.12, cur.volumeL / 3.0));
+      const volFrac = Math.min(1, Math.max(0.01, cur.volumeL / displayRef.current.volumeScaleL));
       const gasH = Math.round(volFrac * maxCylH);
       const pistonY = cylBottom - gasH;
 
@@ -148,11 +158,13 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
 
       // Molecules
       ctx.fillStyle = `rgb(${rCol}, ${gCol}, ${bCol})`;
-      for (const m of moleculesRef.current) {
+      const activeMolecules = moleculesRef.current.slice(0, Math.round(cur.moles / 0.08 * moleculesRef.current.length));
+      for (const m of activeMolecules) {
         const mx = cylLeft + 8 + m.x * (cylW - 16);
-        const my = pistonY + 8 + m.y * Math.max(12, gasH - 16);
+        const marginY = Math.min(8, gasH * 0.2);
+        const my = pistonY + marginY + m.y * (gasH - 2 * marginY);
         ctx.beginPath();
-        ctx.arc(mx, my, 3.2, 0, Math.PI * 2);
+        ctx.arc(mx, my, Math.min(3, gasH * 0.12), 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -179,7 +191,7 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
 
       // 3. Manometer & Thermometer on the right
       const gaugeX = cylRight + Math.min(82, Math.round((width - cylRight) * 0.52));
-      if (gaugeX + 38 < width) {
+      if (displayRef.current.showVectors && gaugeX + 38 < width) {
         // Manometer
         const manoY = 95;
         ctx.save();
@@ -219,12 +231,17 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
         ctx.restore();
       }
 
-      // Volume label
+      // Volume label and scale
       ctx.save();
       ctx.fillStyle = '#0F172A';
       ctx.font = '700 11.5px ui-monospace, Consolas, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(`V = ${cur.volumeL.toFixed(2)} л`, cylLeft + cylW / 2, cylBottom + 20);
+      if (displayRef.current.showVectors) {
+        ctx.fillText(`V = ${cur.volumeL.toFixed(2)} л`, cylLeft + cylW / 2, cylBottom + 20);
+        ctx.fillStyle = '#475569';
+        ctx.font = '600 10px system-ui, sans-serif';
+        ctx.fillText(`Шкала: 0–${displayRef.current.volumeScaleL.toFixed(2)} л`, cylLeft + cylW / 2, 15);
+      }
       ctx.restore();
 
       animId = requestAnimationFrame(render);
@@ -239,7 +256,7 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
 
   return (
     <div ref={containerRef} className="relative h-full min-h-[370px] w-full select-none overflow-hidden">
-      <canvas ref={canvasRef} className="block h-full w-full" />
+      <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label="Газовый цилиндр с подвижным поршнем, манометром и термометром" />
     </div>
   );
 };

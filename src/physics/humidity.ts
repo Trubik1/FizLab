@@ -12,6 +12,9 @@ export interface HumidityParams {
 }
 
 export interface HumidityResult {
+  /** Partial vapor pressure of the original room air. */
+  airVaporPressureKpa: number;
+  /** Partial pressure at the cooled plate after local saturation. */
   vaporPressureKpa: number;
   satPressureAtPlateKpa: number;
   effectiveRhAtPlatePct: number;
@@ -29,7 +32,9 @@ export function computeHumidity(params: HumidityParams): HumidityResult {
   const dewPointC = (237.3 * lnRatio) / (17.27 - lnRatio);
 
   const satPressureAtPlateKpa = saturationPressureKpa(params.plateTempC);
-  const hasCondensation = params.plateTempC <= dewPointC;
+  // At equality the mirror reaches saturation (onset of condensation).
+  // Compare pressures with a relative tolerance to suppress round-off at 100% RH.
+  const hasCondensation = pVaporInit >= satPressureAtPlateKpa * (1 - 1e-12);
   const effectiveVaporKpa = Math.min(pVaporInit, satPressureAtPlateKpa);
   const effectiveRhAtPlatePct = Math.min(100, (effectiveVaporKpa / satPressureAtPlateKpa) * 100);
 
@@ -37,6 +42,7 @@ export function computeHumidity(params: HumidityParams): HumidityResult {
   const absoluteHumidityGm3 = ((pVaporInit * 1000) / (RV_WATER_VAPOR * tempK)) * 1000;
 
   return {
+    airVaporPressureKpa: pVaporInit,
     vaporPressureKpa: effectiveVaporKpa,
     satPressureAtPlateKpa,
     effectiveRhAtPlatePct,

@@ -17,7 +17,7 @@ export interface OpticsResult {
   focalLengthCm: number;
   /** Optical power D in diopters (1 / F_meters) */
   opticalPowerD: number;
-  /** True when converging lens has object right at focus (|d - F| < 0.1 cm) */
+  /** True when converging lens has object right at focus (d = F) */
   isAtFocus: boolean;
   /** Image distance b in cm (positive = real, negative = virtual, null = infinity) */
   imageDistanceCm: number | null;
@@ -41,7 +41,7 @@ export function computeOptics(params: OpticsParams): OpticsResult {
   const dCm = Math.max(0.5, params.objectDistanceCm);
   const opticalPowerD = 1 / (fCm / 100);
 
-  if (params.lensType === 'converging' && Math.abs(dCm - fCm) < 0.15) {
+  if (params.lensType === 'converging' && Math.abs(dCm - fCm) <= Number.EPSILON * Math.max(dCm, fCm) * 8) {
     return {
       focalLengthCm: fCm,
       opticalPowerD,

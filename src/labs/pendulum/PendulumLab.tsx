@@ -64,7 +64,7 @@ export const PendulumLab: React.FC = () => {
     simTimeS: 0,
   });
 
-  const [samples, setSamples] = useState<number[]>([]);
+  const [samples, setSamples] = useState<{ angle: number; time: number }[]>([]);
   const lastSampleTime = useRef(-1);
   const [records, setRecords] = useState<PendulumRecord[]>([]);
 
@@ -78,7 +78,7 @@ export const PendulumLab: React.FC = () => {
     if (data.simTimeS !== previousTime) {
       lastSampleTime.current = data.simTimeS;
       // Pausing must freeze the curve, not append an artificial horizontal line.
-      setSamples((prev) => data.simTimeS < previousTime ? [angleSample] : [...prev.slice(-119), angleSample]);
+      setSamples((prev) => data.simTimeS < previousTime ? [{ angle: angleSample, time: data.simTimeS }] : [...prev.slice(-119), { angle: angleSample, time: data.simTimeS }]);
     }
     setMeasurement((current) => tickMeasurement(current, data.simTimeS));
   }, [setTelemetry, setSamples, setMeasurement]);
@@ -194,13 +194,13 @@ export const PendulumLab: React.FC = () => {
               </div>
             </div>
             <div>
-              <div className="text-[11px] font-medium text-slate-500">Период T</div>
+              <div className="text-[11px] font-medium text-slate-500">Период малых углов T₀</div>
               <div className="font-mono-tech text-sm font-bold text-emerald-600">
                 {m.periodTheoreticalS.toFixed(2)} с
               </div>
             </div>
             <div>
-              <div className="text-[11px] font-medium text-slate-500">Частота ν = 1/T</div>
+              <div className="text-[11px] font-medium text-slate-500">Частота малых углов ν₀</div>
               <div className="font-mono-tech text-sm font-bold text-slate-800">
                 {m.frequencyHz.toFixed(2)} Гц
               </div>
@@ -248,10 +248,11 @@ export const PendulumLab: React.FC = () => {
           {chartView === 'angle' ? (
             <LiveChartCanvas
               mode="waveform"
-              samples={samples}
+              samples={samples.map(p => p.angle)}
+              {...{ times: samples.map(p => p.time), xLabel: "Модельное время, с" }}
               referenceLine={0}
-              minVal={-Math.max(20, initialAngleDeg + 5)}
-              maxVal={Math.max(20, initialAngleDeg + 5)}
+              minVal={-Math.max(20, initialAngleDeg + 5, ...samples.map(p => Math.abs(p.angle)))}
+              maxVal={Math.max(20, initialAngleDeg + 5, ...samples.map(p => Math.abs(p.angle)))}
               unitLabel="°"
             />
           ) : (
@@ -320,6 +321,13 @@ export const PendulumLab: React.FC = () => {
               </button>
             </div>
           </div>
+          {measuredT !== null && (
+            <p className="mt-2 rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-800">
+              Измерено T = {measuredT.toFixed(3)} с; T₀ = {m.periodTheoreticalS.toFixed(3)} с.
+              Отклонение от приближения малых углов: {((measuredT / m.periodTheoreticalS - 1) * 100).toFixed(2)}%.
+              При больших углах период возрастает — это свойство маятника, а не ошибка секундомера.
+            </p>
+          )}
           <p className="mt-2 text-xs leading-relaxed text-slate-700" role="status">
             {measurement.phase === 'waiting' ? 'Ожидаем прохождения положения равновесия для начала замера. Если груз неподвижен, отклоните его и запустите секундомер снова.'
               : measurement.phase === 'running' ? `Замер: ${cycleCount} из ${TARGET_CYCLES} полных колебаний.`
@@ -336,7 +344,7 @@ export const PendulumLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Длина нити l (м)</span>
-                <input
+                <input aria-label="Длина нити, м"
                   type="number"
                   min={0.15}
                   max={2.5}
@@ -349,7 +357,7 @@ export const PendulumLab: React.FC = () => {
                   className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
                 />
               </div>
-              <input
+              <input aria-label="Длина нити, м"
                 type="range"
                 min={0.2}
                 max={2.0}
@@ -363,7 +371,7 @@ export const PendulumLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Масса груза m (г)</span>
-                <input
+                <input aria-label="Масса груза, г"
                   type="number"
                   min={20}
                   max={2000}
@@ -376,7 +384,7 @@ export const PendulumLab: React.FC = () => {
                   className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700"
                 />
               </div>
-              <input
+              <input aria-label="Масса груза, г"
                 type="range"
                 min={50}
                 max={1000}
@@ -392,7 +400,7 @@ export const PendulumLab: React.FC = () => {
                 <span className="font-semibold text-slate-700">Начальный угол α₀ (°)</span>
                 <span className="font-mono-tech font-bold text-sky-700">{initialAngleDeg}°</span>
               </div>
-              <input
+              <input aria-label="Начальный угол, °"
                 type="range"
                 min={3}
                 max={45}
@@ -414,7 +422,7 @@ export const PendulumLab: React.FC = () => {
           <LiveFormulaCard
             items={[
               {
-                label: '1. Период колебаний',
+                label: '1. Приближение периода при малых углах',
                 symbolic: 'T = 2π · √(l / g)',
                 substituted: `2π · √(${lengthM.toFixed(2)} / 9.81)`,
                 result: `${m.periodTheoreticalS.toFixed(2)} с`,
@@ -439,9 +447,10 @@ export const PendulumLab: React.FC = () => {
             ]}
             targetLabel="Период колебаний маятника T"
             targetUnit="с"
-            referenceValue={m.periodTheoreticalS}
+            referenceValue={measuredT ?? m.periodTheoreticalS}
+            disabledReason={measuredT === null ? "Сначала измерьте 10 полных колебаний." : undefined}
             tolerancePercent={5}
-            hintText="Разделите измеренное время t на число колебаний N (или проверьте по формуле 2π·√(l/9.81))."
+            hintText="Разделите измеренное время t на число полных колебаний N. Формула 2π√(l/g) — приближение для малых углов."
           />
         )}
 
@@ -472,7 +481,7 @@ export const PendulumLab: React.FC = () => {
               )}
               {records.length > 0 && (
                 <button
-                  type="button"
+                   aria-label="Очистить таблицу" type="button"
                   onClick={() => {
                     labAudio.playClick();
                     setRecords([]);
@@ -517,7 +526,7 @@ export const PendulumLab: React.FC = () => {
                       </td>
                       <td className="py-1 text-right">
                         <button
-                          type="button"
+                           aria-label="Удалить замер" type="button"
                           onClick={() => {
                             labAudio.playClick();
                             setRecords((prev) => prev.filter((item) => item.id !== r.id));

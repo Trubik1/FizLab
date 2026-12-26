@@ -31,9 +31,9 @@ export function computeHookeForces(state: HookeState, params: HookeParams): Hook
   const gravityN = params.massKg * EARTH_G;
   const effectiveExt = Math.max(0, state.extensionM - state.plasticOffsetM);
   const elasticN = state.isBroken ? 0 : params.stiffnessNm * effectiveExt;
-  const equilibriumExtensionM = gravityN / Math.max(params.stiffnessNm, 0.5);
+  const equilibriumExtensionM = state.plasticOffsetM + gravityN / Math.max(params.stiffnessNm, 0.5);
   const periodS = 2 * Math.PI * Math.sqrt(Math.max(params.massKg, 0.005) / Math.max(params.stiffnessNm, 0.5));
-  const stressRatio = gravityN / Math.max(params.elasticLimitN, 0.1);
+  const stressRatio = elasticN / Math.max(params.elasticLimitN, 0.1);
 
   return {
     gravityN,
@@ -49,7 +49,18 @@ export function stepHooke(
   params: HookeParams,
   dt: number
 ): { nextState: HookeState; justDeformed: boolean; justBroken: boolean } {
-  const clampedDt = Math.min(Math.max(dt, 0.0005), 0.033);
+  const clampedDt = Math.min(Math.max(dt, 0), 0.033);
+  const maxStep = Math.min(1 / 120, 0.18 * Math.sqrt(Math.max(params.massKg, 0.005) / Math.max(params.stiffnessNm, 0.5)));
+  if (clampedDt > maxStep) {
+    const n = Math.ceil(clampedDt / maxStep);
+    let result = { nextState: state, justDeformed: false, justBroken: false };
+    for (let i = 0; i < n; i++) {
+      const step = stepHooke(result.nextState, params, clampedDt / n);
+      result = { nextState: step.nextState, justDeformed: result.justDeformed || step.justDeformed,
+        justBroken: result.justBroken || step.justBroken };
+    }
+    return result;
+  }
   const m = Math.max(params.massKg, 0.005);
   const k = Math.max(params.stiffnessNm, 0.5);
   const c = Math.max(params.damping, 0);
@@ -60,26 +71,27 @@ export function stepHooke(
   let justDeformed = false;
   let justBroken = false;
 
-  const gravityN = m * EARTH_G;
+  const loadN = k * Math.max(0, state.extensionM - plasticOffsetM);
   if (params.extremeEnabled && !isBroken) {
-    if (gravityN >= params.breakingLimitN) {
+    if (loadN >= params.breakingLimitN) {
       isBroken = true;
       isDeformed = true;
       justBroken = true;
-    } else if (gravityN >= params.elasticLimitN && !isDeformed) {
+    } else if (loadN >= params.elasticLimitN && !isDeformed) {
       isDeformed = true;
-      plasticOffsetM = 0.045;
+      plasticOffsetM += Math.min(0.045, Math.max(0, state.extensionM - plasticOffsetM) * 0.3);
       justDeformed = true;
     }
   }
 
   if (isBroken) {
     const nextV = state.velocityMs + EARTH_G * clampedDt;
-    const nextX = Math.min(0.45, state.extensionM + nextV * clampedDt);
+    const groundM = Math.max(0.45, state.extensionM);
+    const nextX = Math.min(groundM, state.extensionM + nextV * clampedDt);
     return {
       nextState: {
         extensionM: nextX,
-        velocityMs: nextX >= 0.45 ? 0 : nextV,
+        velocityMs: nextX >= groundM ? 0 : nextV,
         isDeformed,
         isBroken,
         plasticOffsetM,
@@ -91,7 +103,7 @@ export function stepHooke(
 
   const accel = (x: number, v: number): number => {
     const dx = x - plasticOffsetM;
-    const springF = dx >= 0 ? k * dx : k * 0.25 * dx;
+    const springF = k * Math.max(0, dx);
     return EARTH_G - (springF + c * v) / m;
   };
 

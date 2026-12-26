@@ -1,4 +1,4 @@
-import React, { useId, useState } from 'react';
+import React, { createContext, useContext, useId, useState } from 'react';
 import { evaluateAnswer, type AnswerEvaluation } from '../../physics/answerValidation';
 import { CheckCircle2, ClipboardCheck, HelpCircle, AlertCircle } from 'lucide-react';
 import { labAudio } from '../../utils/sound';
@@ -15,7 +15,25 @@ interface LabWorkPanelProps {
   absoluteTolerance?: number;
   zeroAbsoluteTolerance?: number;
   hintText: string;
+  /** Reason that the measurement is not ready to check yet. */
+  disabledReason?: string;
+  canCheck?: boolean;
+  blockedReason?: string;
 }
+
+interface WorkDraft {
+  steps: Record<number, boolean>;
+  input: string;
+  answer: { input: string; reference: number; result: AnswerEvaluation } | null;
+}
+const createDraft = (): WorkDraft => ({ steps: {}, input: '', answer: null });
+const DraftContext = createContext<readonly [WorkDraft, React.Dispatch<React.SetStateAction<WorkDraft>>] | null>(null);
+
+/** State belongs to the visited lab, not to the conditionally mounted work panel. */
+export const WorkDraftProvider: React.FC<React.PropsWithChildren> = ({ children }) => {
+  const draft = useState(createDraft);
+  return <DraftContext.Provider value={draft}>{children}</DraftContext.Provider>;
+};
 
 export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
   goal,
@@ -26,29 +44,32 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
   tolerancePercent = 6,
   absoluteTolerance,
   zeroAbsoluteTolerance,
-  hintText,
+  hintText, disabledReason, canCheck, blockedReason,
 }) => {
-  const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
-  const [studentInput, setStudentInput] = useState<string>('');
-  const [checkedAnswer, setCheckedAnswer] = useState<{ input: string; reference: number; result: AnswerEvaluation } | null>(null);
+  const context = useContext(DraftContext);
+  const localDraft = useState(createDraft);
+  const [draft, setDraft] = context ?? localDraft;
+  const { steps: checkedSteps, input: studentInput, answer: checkedAnswer } = draft;
+  const reason = disabledReason || blockedReason || (canCheck === false ? 'Сначала выполните необходимые измерения.' : undefined);
   const inputId = useId();
-  const checkResult = checkedAnswer?.input === studentInput && checkedAnswer.reference === referenceValue
+  const checkResult = !reason && checkedAnswer?.input === studentInput && checkedAnswer.reference === referenceValue
     ? checkedAnswer.result : null;
   const doneCount = steps.filter((_, idx) => checkedSteps[idx]).length;
 
   const toggleStep = (idx: number): void => {
     labAudio.playClick();
-    setCheckedSteps((prev) => ({ ...prev, [idx]: !prev[idx] }));
+    setDraft((prev) => ({ ...prev, steps: { ...prev.steps, [idx]: !prev.steps[idx] } }));
   };
 
   const handleCheck = (e: React.FormEvent): void => {
     e.preventDefault();
+    if (reason) return;
     const result = evaluateAnswer(studentInput, referenceValue, {
       relativePercent: tolerancePercent,
       absolute: absoluteTolerance,
       zeroAbsolute: zeroAbsoluteTolerance,
     });
-    setCheckedAnswer({ input: studentInput, reference: referenceValue, result });
+    setDraft((prev) => ({ ...prev, answer: { input: studentInput, reference: referenceValue, result } }));
     if (result.status === 'ok') labAudio.playSuccess();
     else labAudio.playClick();
   };
@@ -119,16 +140,19 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
             inputMode="decimal"
             placeholder="Введите результат"
             value={studentInput}
-            onChange={(e) => { setStudentInput(e.target.value); setCheckedAnswer(null); }}
-            className="font-mono-tech min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-900 focus:border-sky-500 focus:outline-none"
+            onChange={(e) => { const input=e.target.value; setDraft((prev) => ({ ...prev, input, answer: null })); }}
+            className="font-mono-tech min-w-0 flex-1 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-900 focus:border-sky-500 focus:outline-none"
           />
           <button
-            type="submit"
-            className="rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-sky-700"
+            type="submit" disabled={Boolean(reason)}
+            aria-describedby={reason ? `${inputId}-reason` : undefined}
+            className="min-h-10 shrink-0 rounded-lg bg-sky-700 px-3.5 py-1.5 text-sm font-semibold text-white transition hover:bg-sky-800 disabled:bg-slate-200 disabled:text-slate-600 disabled:cursor-not-allowed"
           >
             Проверить
           </button>
         </div>
+
+        {reason && <p id={`${inputId}-reason`} className="mt-2 text-xs leading-relaxed text-slate-700">{reason}</p>}
 
         {checkResult && (
           <div
@@ -164,6 +188,12 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
           </div>
         )}
       </form>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+        <span className="text-[11px] text-slate-600">Данные опыта не изменятся.</span>
+        <button type="button" disabled={!doneCount && !studentInput && !checkedAnswer} onClick={() => setDraft(createDraft())} className="min-h-9 rounded-lg px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed">
+          Очистить отметки и ответ
+        </button>
+      </div>
     </div>
   );
 };

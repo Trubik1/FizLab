@@ -14,6 +14,7 @@ interface OpticsRecord {
   dCm: number;
   bCm: number;
   fCalcCm: number;
+  lensF: number;
 }
 
 const OPTICS_PRESETS: LabPreset[] = [
@@ -44,8 +45,7 @@ export const OpticsLab: React.FC = () => {
   const [objectHeightCm, setObjectHeightCm] = useState<number>(5);
   const [screenDistanceCm, setScreenDistanceCm] = useState<number>(60);
   const [showRays, setShowRays] = useState<boolean>(true);
-  const [records, setRecords] = useState<OpticsRecord[]>([]);
-
+  const [recordsByMode, setRecordsByMode] = useState<Record<LabMode, OpticsRecord[]>>({ free: [], labwork: [] });
   const effectiveF = mode === 'labwork' ? HIDDEN_LAB_F_CM : focalLengthAbsCm;
   const params: OpticsParams = {
     lensType: mode === 'labwork' ? 'converging' : lensType,
@@ -56,6 +56,16 @@ export const OpticsLab: React.FC = () => {
   };
 
   const res = computeOptics(params);
+
+  const records = recordsByMode[mode].filter((r) => r.lensF === res.focalLengthCm);
+  const setRecords = (update: OpticsRecord[] | ((prev: OpticsRecord[]) => OpticsRecord[])) =>
+    setRecordsByMode((prev) => ({
+      ...prev,
+      [mode]: [
+        ...prev[mode].filter((r) => r.lensF !== res.focalLengthCm),
+        ...(typeof update === 'function' ? update(records) : update),
+      ],
+    }));
 
   const handleApplyPreset = (presetId: string): void => {
     labAudio.playClick();
@@ -74,13 +84,21 @@ export const OpticsLab: React.FC = () => {
     }
   };
 
+  const measurementIssue = res.imageDistanceCm === null
+    ? 'При d = F нет конечного изображения.'
+    : mode === 'labwork' && !res.isReal
+      ? 'Для работы нужно действительное изображение: отодвиньте предмет от линзы.'
+      : res.isReal && !res.isFocusedOnScreen
+        ? 'Перед записью совместите экран с плоскостью резкого изображения.'
+        : null;
+  const validDistinct = new Set(records.map((r) => r.dCm)).size;
   const handleAddRecord = (): void => {
-    if (res.imageDistanceCm === null) return;
+    if (measurementIssue || res.imageDistanceCm === null) return;
     labAudio.playRecord();
-    const bMeas = res.isReal ? screenDistanceCm : res.imageDistanceCm;
+    const bMeas = res.isReal ? screenDistanceCm : Number(res.imageDistanceCm.toFixed(1));
     const fCalc = (objectDistanceCm * bMeas) / (objectDistanceCm + bMeas);
     setRecords((prev) => [
-      { id: Date.now(), dCm: objectDistanceCm, bCm: bMeas, fCalcCm: fCalc },
+      { id: Date.now(), dCm: objectDistanceCm, bCm: bMeas, fCalcCm: fCalc, lensF: res.focalLengthCm },
       ...prev.slice(0, 9),
     ]);
   };
@@ -92,28 +110,38 @@ export const OpticsLab: React.FC = () => {
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
             gradeLabel="11 класс • Геометрическая оптика"
-            title="4. Тонкие линзы (построение и формула линзы)"
+            title="13. Тонкие линзы (построение и формула линзы)"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
               setMode(m);
-              if (m === 'labwork') {
-                setLensType('converging');
+              if (m === 'labwork' && mode !== m) {
                 setObjectDistanceCm(36);
                 setScreenDistanceCm(45);
               }
             }}
-            presets={OPTICS_PRESETS}
+            presets={mode === 'free' ? OPTICS_PRESETS : []}
             onApplyPreset={handleApplyPreset}
             showVectors={showRays}
+            vectorLabel="Ход лучей"
             onToggleVectors={() => {
               labAudio.playClick();
               setShowRays((v) => !v);
             }}
             onReset={() => {
               labAudio.playClick();
-              setObjectDistanceCm(30);
-              setScreenDistanceCm(60);
+              setRecords([]);
+              setObjectHeightCm(5);
+              setShowRays(true);
+              if (mode === 'labwork') {
+                setObjectDistanceCm(36);
+                setScreenDistanceCm(45);
+              } else {
+                setLensType('converging');
+                setFocalLengthAbsCm(20);
+                setObjectDistanceCm(30);
+                setScreenDistanceCm(60);
+              }
             }}
           />
 
@@ -127,17 +155,18 @@ export const OpticsLab: React.FC = () => {
             />
           </div>
 
+          <p className="border-t border-slate-100 px-3 py-1.5 text-xs text-slate-600">Предмет и экран можно перемещать на схеме или ползунками.</p>
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
             <div>
               <div className="text-[11px] font-medium text-slate-500">Расстояние b</div>
               <div className="font-mono-tech text-sm font-bold text-sky-700">
-                {res.imageDistanceCm === null ? '∞' : `${res.imageDistanceCm.toFixed(1)} см`}
+                {mode === 'labwork' ? (res.isFocusedOnScreen ? `${screenDistanceCm.toFixed(1)} см` : 'Не измерено') : res.imageDistanceCm === null ? '∞' : `${res.imageDistanceCm.toFixed(1)} см`}
               </div>
             </div>
             <div>
               <div className="text-[11px] font-medium text-slate-500">Увеличение M</div>
               <div className="font-mono-tech text-sm font-bold text-emerald-600">
-                {res.magnification === null ? '—' : `${res.magnification.toFixed(2)}×`}
+                {mode === 'labwork' ? '—' : res.magnification === null ? '—' : `${res.magnification.toFixed(2)}×`}
               </div>
             </div>
             <div>
@@ -166,12 +195,14 @@ export const OpticsLab: React.FC = () => {
               Точки замеров: b(d) на оптической скамье
             </h3>
           </div>
+          <p className="mb-2 text-xs text-slate-500">Знак b: положительный для действительного, отрицательный для мнимого изображения. Только точки, записанные для выбранной линзы.</p>
           <LiveChartCanvas
             mode="scatter-line"
-            points={records.map((r) => ({ x: r.dCm, y: Math.abs(r.bCm) }))}
-            slope={1}
-            maxX={120}
-            maxY={120}
+            points={records.map((r) => ({ x: r.dCm, y: r.bCm }))}
+            showTheory={false}
+            minY={Math.min(0, ...records.map((r) => r.bCm))}
+            maxX={Math.max(150, ...records.map((r) => r.dCm))}
+            maxY={Math.max(150, ...records.map((r) => r.bCm))}
             xLabel="d, см"
             yLabel="b, см"
           />
@@ -223,22 +254,25 @@ export const OpticsLab: React.FC = () => {
                   <span className="font-semibold text-slate-700">Фокус |F| (см)</span>
                   <input
                     type="number"
-                    min={10}
+                    aria-label="Фокус |F| (см)"
+min={10}
                     max={50}
+                    step={0.1}
                     value={focalLengthAbsCm}
                     onChange={(e) => {
                       const v = Number(e.target.value);
-                      if (Number.isFinite(v) && v >= 5) setFocalLengthAbsCm(Math.min(v, 80));
+                      if (Number.isFinite(v) && v >= 10) setFocalLengthAbsCm(Math.min(v, 50));
                     }}
                     className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
                   />
                 </div>
                 <input
                   type="range"
-                  min={10}
+                  aria-label="Фокус |F| (см)"
+min={10}
                   max={50}
-                  step={1}
-                  value={Math.min(focalLengthAbsCm, 50)}
+                  step={0.1}
+                  value={focalLengthAbsCm}
                   onChange={(e) => setFocalLengthAbsCm(Number(e.target.value))}
                   className="h-2 w-full cursor-pointer accent-sky-600"
                 />
@@ -250,8 +284,10 @@ export const OpticsLab: React.FC = () => {
                 <span className="font-semibold text-slate-700">Предмет d (см)</span>
                 <input
                   type="number"
-                  min={5}
+                  aria-label="Предмет d (см)"
+min={5}
                   max={150}
+                  step={0.1}
                   value={objectDistanceCm}
                   onChange={(e) => {
                     const v = Number(e.target.value);
@@ -262,10 +298,11 @@ export const OpticsLab: React.FC = () => {
               </div>
               <input
                 type="range"
-                min={5}
-                max={100}
-                step={1}
-                value={Math.min(objectDistanceCm, 100)}
+                aria-label="Предмет d (см)"
+min={5}
+                max={150}
+                step={0.1}
+                value={objectDistanceCm}
                 onChange={(e) => setObjectDistanceCm(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-red-600"
               />
@@ -276,8 +313,10 @@ export const OpticsLab: React.FC = () => {
                 <span className="font-semibold text-slate-700">Экран (см)</span>
                 <input
                   type="number"
-                  min={10}
+                  aria-label="Экран (см)"
+min={10}
                   max={150}
+                  step={0.1}
                   value={screenDistanceCm}
                   onChange={(e) => {
                     const v = Number(e.target.value);
@@ -288,10 +327,11 @@ export const OpticsLab: React.FC = () => {
               </div>
               <input
                 type="range"
-                min={10}
-                max={100}
-                step={1}
-                value={Math.min(screenDistanceCm, 100)}
+                aria-label="Экран (см)"
+min={10}
+                max={150}
+                step={0.1}
+                value={screenDistanceCm}
                 onChange={(e) => setScreenDistanceCm(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-emerald-600"
               />
@@ -304,7 +344,8 @@ export const OpticsLab: React.FC = () => {
               </div>
               <input
                 type="range"
-                min={1}
+                aria-label="Высота предмета h (см)"
+min={1}
                 max={10}
                 step={0.5}
                 value={objectHeightCm}
@@ -347,12 +388,13 @@ export const OpticsLab: React.FC = () => {
             steps={[
               'Установите предмет на расстоянии d > 25 см от линзы.',
               'Двигайте экран до получения чёткого изображения («Экран (резко!)»).',
-              'Запишите d и b в таблицу и вычислите F = (d · b) / (d + b).',
+              'Повторите замер для трёх разных d. Для каждого вычислите F = (d · b) / (d + b), затем найдите среднее.',
             ]}
             targetLabel="Фокусное расстояние линзы F"
             targetUnit="см"
             referenceValue={HIDDEN_LAB_F_CM}
             tolerancePercent={6}
+            disabledReason={validDistinct < 3 ? `Для проверки нужны три измерения с разными d (${validDistinct}/3).` : undefined}
             hintText="Убедитесь, что экран находится в зоне резкого изображения, и примените F = d·b/(d+b)."
           />
         )}
@@ -364,7 +406,9 @@ export const OpticsLab: React.FC = () => {
               <button
                 type="button"
                 onClick={handleAddRecord}
-                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+                disabled={!!measurementIssue}
+                title={measurementIssue ?? undefined}
+                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" />
                 В таблицу
@@ -372,6 +416,7 @@ export const OpticsLab: React.FC = () => {
               {records.length > 0 && (
                 <button
                   type="button"
+                  aria-label="Очистить таблицу замеров"
                   onClick={() => {
                     labAudio.playClick();
                     setRecords([]);
@@ -384,20 +429,21 @@ export const OpticsLab: React.FC = () => {
             </div>
           </div>
 
+          {measurementIssue && <p className="mb-2 text-xs text-slate-600">{measurementIssue}</p>}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">d, см</th>
                   <th className="py-1 pr-2">b, см</th>
-                  <th className="py-1 pr-2">F, см</th>
+                  {mode === "free" && <th className="py-1 pr-2">F, см</th>}
                   <th className="py-1 text-right">×</th>
                 </tr>
               </thead>
               <tbody className="font-mono-tech divide-y divide-slate-100">
                 {records.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="py-4 text-center font-sans text-slate-400">
+                    <td colSpan={mode === "free" ? 4 : 3} className="py-4 text-center font-sans text-slate-400">
                       Нажмите «В таблицу», чтобы зафиксировать замер
                     </td>
                   </tr>
@@ -406,12 +452,13 @@ export const OpticsLab: React.FC = () => {
                     <tr key={r.id}>
                       <td className="py-1 pr-2">{r.dCm.toFixed(1)}</td>
                       <td className="py-1 pr-2 text-sky-700">{r.bCm.toFixed(1)}</td>
-                      <td className="py-1 pr-2 font-semibold text-emerald-600">
+                      {mode === "free" && <td className="py-1 pr-2 font-semibold text-emerald-600">
                         {r.fCalcCm.toFixed(1)}
-                      </td>
+                      </td>}
                       <td className="py-1 text-right">
                         <button
                           type="button"
+                          aria-label="Удалить замер"
                           onClick={() => {
                             labAudio.playClick();
                             setRecords((prev) => prev.filter((item) => item.id !== r.id));

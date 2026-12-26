@@ -10,6 +10,10 @@ import { labAudio } from '../../utils/sound';
 
 export interface HookeTelemetry {
   extensionCm: number;
+  simTimeS: number;
+  dragging: boolean;
+  velocityMs: number;
+  stiffnessNm: number;
   forces: HookeForces;
   isDeformed: boolean;
   isBroken: boolean;
@@ -26,7 +30,7 @@ interface HookeCanvasProps {
   onTelemetry?: (data: HookeTelemetry, sampleCm: number) => void;
 }
 
-const PIXELS_PER_METER = 740;
+const STANDARD_PIXELS_PER_METER = 740;
 const NATURAL_SPRING_PX = 82;
 
 function drawArrow(
@@ -66,6 +70,8 @@ function drawArrow(
   const padX = 7;
   const pillW = tw + padX * 2;
   const pillH = 21;
+  const logicalWidth = ctx.canvas.width / ctx.getTransform().a;
+  pillX = Math.max(4, Math.min(pillX, logicalWidth - pillW - 4));
 
   ctx.fillStyle = '#FFFFFF';
   ctx.strokeStyle = color;
@@ -207,11 +213,14 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
     plasticOffsetM: 0,
   });
 
+  const timeRef = useRef(0);
+  const pixelsPerMeterRef = useRef(STANDARD_PIXELS_PER_METER);
   const dragRef = useRef<{
     active: boolean;
     pointerId: number | null;
     startY: number;
     startExtM: number;
+    pixelsPerMeter: number;
     massCenterX: number;
     massCenterY: number;
   }>({
@@ -219,12 +228,16 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
     pointerId: null,
     startY: 0,
     startExtM: 0,
+    pixelsPerMeter: STANDARD_PIXELS_PER_METER,
     massCenterX: 0,
     massCenterY: 0,
   });
 
+  const lastPluck = useRef(pluckSignal);
   useEffect(() => {
-    if (pluckSignal > 0 && !simRef.current.isBroken) {
+    if (pluckSignal === lastPluck.current) return;
+    lastPluck.current = pluckSignal;
+    if (!simRef.current.isBroken) {
       const eq = (paramsRef.current.massKg * 9.81) / paramsRef.current.stiffnessNm;
       simRef.current.extensionM = eq + simRef.current.plasticOffsetM + amplitudeRef.current / 100;
       simRef.current.velocityMs = 0;
@@ -232,8 +245,11 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
     }
   }, [pluckSignal]);
 
+  const lastReset = useRef(resetSignal);
   useEffect(() => {
-    if (resetSignal > 0) {
+    if (resetSignal !== lastReset.current) {
+      lastReset.current = resetSignal;
+      timeRef.current = 0;
       const eq = (paramsRef.current.massKg * 9.81) / paramsRef.current.stiffnessNm;
       simRef.current = {
         extensionM: eq,
@@ -283,6 +299,7 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
       if (!dragRef.current.active && !isPausedRef.current) {
         const scaledDt = realDt * timeScaleRef.current;
         if (scaledDt > 0.0002) {
+          timeRef.current += scaledDt;
           const stepRes = stepHooke(simRef.current, curParams, scaledDt);
           simRef.current = stepRes.nextState;
           if (stepRes.justBroken) labAudio.playSnap();
@@ -295,10 +312,14 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
 
       if (now - lastTelemetryTime > 45 && onTelemetryRef.current) {
         lastTelemetryTime = now;
-        const extCm = Math.max(0, state.extensionM * 100);
+        const extCm = state.extensionM * 100;
         onTelemetryRef.current(
           {
             extensionCm: extCm,
+            simTimeS: timeRef.current,
+            dragging: dragRef.current.active,
+            velocityMs: state.velocityMs,
+            stiffnessNm: curParams.stiffnessNm,
             forces,
             isDeformed: state.isDeformed,
             isBroken: state.isBroken,
@@ -335,7 +356,10 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
       const zeroExtensionY = springTopY + NATURAL_SPRING_PX;
 
       const maxExtPx = Math.max(90, baseY - zeroExtensionY - 76);
-      const clampedExtPx = Math.min(Math.max(state.extensionM * PIXELS_PER_METER, -12), maxExtPx);
+      const rangeM = Math.max(0.25, forces.equilibriumExtensionM * 2 + amplitudeRef.current / 100 + 0.05, state.extensionM * 1.12);
+      const pixelsPerMeter = Math.min(STANDARD_PIXELS_PER_METER, maxExtPx / rangeM);
+      pixelsPerMeterRef.current = pixelsPerMeter;
+      const clampedExtPx = state.extensionM * pixelsPerMeter;
       const springBottomY = state.isBroken ? baseY - 62 : zeroExtensionY + clampedExtPx;
 
       // Stand
@@ -359,8 +383,8 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
       // Millimeter ruler
       const rulerX = centerX - 78;
       const rulerTop = zeroExtensionY - 14;
-      const rulerHeight = Math.min(255, baseY - rulerTop - 16);
-      const maxCm = Math.floor((rulerHeight - 22) / (PIXELS_PER_METER / 100));
+      const rulerHeight = baseY - rulerTop - 16;
+      const maxCm = Math.floor((rulerHeight - 22) / (pixelsPerMeter / 100));
 
       ctx.save();
       ctx.fillStyle = '#F8FAFC';
@@ -386,27 +410,31 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
       ctx.font = '600 10px ui-monospace, Consolas, monospace';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      for (let mm = 0; mm <= maxCm * 10; mm += 2) {
-        const y = zeroExtensionY + (mm / 1000) * PIXELS_PER_METER;
+      const neededMajorCm = Math.max(2, 16 / pixelsPerMeter * 100);
+      const power = 10 ** Math.floor(Math.log10(neededMajorCm));
+      const majorCm = ([1, 2, 5, 10].find(n => n * power >= neededMajorCm) ?? 10) * power;
+      const majorMm = majorCm * 10;
+      const stepMm = majorMm / 10;
+      for (let index = 0; index * stepMm <= maxCm * 10; index++) {
+        const mm = index * stepMm;
+        const y = zeroExtensionY + (mm / 1000) * pixelsPerMeter;
         if (y > rulerTop + rulerHeight - 10) break;
-        const isCm = mm % 10 === 0;
-        const isHalfCm = mm % 5 === 0;
+        const major = index % 10 === 0;
         ctx.strokeStyle = '#94A3B8';
-        ctx.lineWidth = isCm ? 1.5 : 0.9;
+        ctx.lineWidth = major ? 1.5 : 0.9;
         ctx.beginPath();
         ctx.moveTo(rulerX, y);
-        ctx.lineTo(rulerX - (isCm ? 13 : isHalfCm ? 8.5 : 4.5), y);
+        ctx.lineTo(rulerX - (major ? 13 : index % 5 === 0 ? 8.5 : 4.5), y);
         ctx.stroke();
-        if (isCm && (mm / 10) % 2 === 0) {
-          ctx.fillText(`${mm / 10}`, rulerX - 16, y);
-        }
+        if (major) ctx.fillText(String(Math.round(mm) / 10), rulerX - 16, y);
       }
-      ctx.fillText('см', rulerX - 10, rulerTop + 10);
+      ctx.textBaseline = 'bottom';
+      ctx.fillText('см', rulerX - 12, rulerTop - 3);
       ctx.restore();
 
       // Δx bracket
       if (!state.isBroken && springBottomY - zeroExtensionY > 8) {
-        const bx = centerX + 110;
+        const bx = Math.min(width - 104, centerX + 85);
         ctx.save();
         ctx.strokeStyle = state.isDeformed ? '#DC2626' : '#0284C7';
         ctx.lineWidth = 1.5;
@@ -510,8 +538,8 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
             feEnd,
             '#059669',
             feLabel,
-            Math.max(10, rulerX - 46 - feW),
-            Math.max(springTopY + 20, massY - 26)
+            width < 480 ? Math.min(width - feW - 5, centerX + massW / 2 + 12) : Math.max(10, rulerX - 46 - feW),
+            width < 480 ? Math.max(springTopY + 20, Math.min(baseY - 26, fgStart + 8) - 27) : Math.max(springTopY + 20, massY - 26)
           );
         }
       }
@@ -538,6 +566,7 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
       dragRef.current.pointerId = e.pointerId;
       dragRef.current.startY = y;
       dragRef.current.startExtM = simRef.current.extensionM;
+      dragRef.current.pixelsPerMeter = pixelsPerMeterRef.current;
       canvas.setPointerCapture(e.pointerId);
       labAudio.playClick();
     }
@@ -549,8 +578,8 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
     const y = e.clientY - rect.top;
-    const deltaM = (y - dragRef.current.startY) / PIXELS_PER_METER;
-    simRef.current.extensionM = Math.min(Math.max(dragRef.current.startExtM + deltaM, -0.01), 0.36);
+    const deltaM = (y - dragRef.current.startY) / dragRef.current.pixelsPerMeter;
+    simRef.current.extensionM = Math.max(dragRef.current.startExtM + deltaM, -0.01);
     simRef.current.velocityMs = 0;
   };
 
@@ -563,7 +592,7 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
 
   return (
     <div ref={containerRef} className="relative h-full min-h-[370px] w-full select-none overflow-hidden">
-      <canvas
+      <canvas role="img" aria-label="Груз на пружине, линейка удлинения и векторы сил"
         ref={canvasRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}

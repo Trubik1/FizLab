@@ -62,3 +62,26 @@ export function computeCollisionOutcome(params: CollisionParams): CollisionOutco
     willCollide: true,
   };
 }
+
+export const COLLISION_CART_WIDTH_M = 0.52;
+export interface CollisionState {
+  x1M: number; x2M: number; v1Ms: number; v2Ms: number; collided: boolean;
+}
+export function stepCollision(state: CollisionState, params: CollisionParams, dt: number): CollisionState {
+  const s = { ...state };
+  const relativeSpeed = s.v1Ms - s.v2Ms;
+  const timeToImpact = !s.collided && relativeSpeed > 0
+    ? Math.max(0, (s.x2M - s.x1M - COLLISION_CART_WIDTH_M) / relativeSpeed) : Infinity;
+  if (timeToImpact <= dt) {
+    s.x1M += s.v1Ms * timeToImpact;
+    s.x2M += s.v2Ms * timeToImpact;
+    const outcome = computeCollisionOutcome(params);
+    s.v1Ms = outcome.v1Ms; s.v2Ms = outcome.v2Ms; s.collided = true;
+    dt -= timeToImpact;
+  }
+  s.x1M += s.v1Ms * dt; s.x2M += s.v2Ms * dt;
+  return s;
+}
+export function collisionRunId(params: CollisionParams, resetSignal: number): string {
+  return [params.m1Kg, params.m2Kg, params.u1Ms, params.u2Ms, params.restitution, resetSignal].join('|');
+}

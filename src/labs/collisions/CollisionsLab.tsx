@@ -4,7 +4,7 @@ import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
-import { computeCollisionOutcome } from '../../physics/collisions';
+import { computeCollisionOutcome, collisionRunId } from '../../physics/collisions';
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 import { CollisionsCanvas, type CollisionTelemetry } from './CollisionsCanvas';
@@ -53,8 +53,11 @@ export const CollisionsLab: React.FC = () => {
     v1Ms: u1Ms,
     v2Ms: u2Ms,
     collided: false,
+    runId: collisionRunId(params, resetSignal),
   });
 
+  const measured = tel.collided && tel.runId === collisionRunId(params, resetSignal);
+  const recordReason = measured ? undefined : outcome.willCollide ? "Дождитесь столкновения, затем запишите замер." : "Тележки не столкнутся: задайте u₁ > u₂.";
   const handleTel = useCallback((d: CollisionTelemetry) => setTel(d), []);
 
   const handleApplyPreset = (presetId: string): void => {
@@ -74,8 +77,11 @@ export const CollisionsLab: React.FC = () => {
     setResetSignal((n) => n + 1);
   };
 
+  const measuredMomentum = m1Kg * tel.v1Ms + m2Kg * tel.v2Ms;
   const currentKineticJ =
     0.5 * m1Kg * tel.v1Ms * tel.v1Ms + 0.5 * m2Kg * tel.v2Ms * tel.v2Ms;
+
+  const measuredLoss = Math.max(0, outcome.kBeforeJ - currentKineticJ);
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -132,7 +138,7 @@ export const CollisionsLab: React.FC = () => {
               </div>
             </div>
             <div>
-              <div className="text-[11px] font-medium text-slate-500">Импульс Pпосле</div>
+              <div className="text-[11px] font-medium text-slate-500">Импульс Pпосле {measured ? "(замер)" : "(расчёт)"}</div>
               <div className="font-mono-tech text-sm font-bold text-emerald-600">
                 {outcome.pAfter.toFixed(2)} кг·м/с
               </div>
@@ -144,7 +150,7 @@ export const CollisionsLab: React.FC = () => {
               </div>
             </div>
             <div>
-              <div className="text-[11px] font-medium text-slate-500">Потери тепла Q</div>
+              <div className="text-[11px] font-medium text-slate-500">Потери Q {measured ? "(замер)" : "(расчёт)"}</div>
               <div className="font-mono-tech text-sm font-bold text-red-600">
                 {outcome.heatLossJ.toFixed(2)} Дж
               </div>
@@ -161,7 +167,7 @@ export const CollisionsLab: React.FC = () => {
           </div>
           <LiveChartCanvas
             mode="energy-bars"
-            potentialJ={tel.collided ? outcome.heatLossJ : 0}
+            potentialJ={measured ? measuredLoss : 0}
             kineticJ={currentKineticJ}
             totalJ={outcome.kBeforeJ}
             labels={['Q (теплота)', 'K (кинет.)', 'Eдо (энергия)']}
@@ -180,7 +186,7 @@ export const CollisionsLab: React.FC = () => {
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="font-semibold text-sky-700">m₁ (кг): {m1Kg.toFixed(1)}</label>
-                <input
+                <input aria-label="Масса первой тележки, кг"
                   type="range"
                   min={0.2}
                   max={3.0}
@@ -192,7 +198,7 @@ export const CollisionsLab: React.FC = () => {
               </div>
               <div>
                 <label className="font-semibold text-emerald-700">m₂ (кг): {m2Kg.toFixed(1)}</label>
-                <input
+                <input aria-label="Масса второй тележки, кг"
                   type="range"
                   min={0.2}
                   max={3.0}
@@ -207,7 +213,7 @@ export const CollisionsLab: React.FC = () => {
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="font-semibold text-sky-700">u₁ (м/с): {u1Ms.toFixed(1)}</label>
-                <input
+                <input aria-label="Начальная скорость первой тележки, м/с"
                   type="range"
                   min={-3.0}
                   max={3.0}
@@ -219,7 +225,7 @@ export const CollisionsLab: React.FC = () => {
               </div>
               <div>
                 <label className="font-semibold text-emerald-700">u₂ (м/с): {u2Ms.toFixed(1)}</label>
-                <input
+                <input aria-label="Начальная скорость второй тележки, м/с"
                   type="range"
                   min={-3.0}
                   max={3.0}
@@ -240,7 +246,7 @@ export const CollisionsLab: React.FC = () => {
                   {restitution.toFixed(2)}
                 </span>
               </div>
-              <input
+              <input aria-label="Коэффициент восстановления"
                 type="range"
                 min={0}
                 max={1}
@@ -282,7 +288,8 @@ export const CollisionsLab: React.FC = () => {
             ]}
             targetLabel="Суммарный импульс после удара Pпосле"
             targetUnit="кг·м/с"
-            referenceValue={outcome.pAfter}
+            referenceValue={measured ? measuredMomentum : outcome.pAfter}
+            disabledReason={recordReason}
             zeroAbsoluteTolerance={0.01}
             tolerancePercent={5}
             hintText="Суммарный импульс замкнутой системы сохраняется: Pпосле = m₁u₁ + m₂u₂."
@@ -295,15 +302,18 @@ export const CollisionsLab: React.FC = () => {
             <div className="flex gap-1.5">
               <button
                 type="button"
+                disabled={!measured}
+                title={recordReason}
                 onClick={() => {
+                  if (!measured) return;
                   labAudio.playRecord();
                   setRecords((prev) => [
                     {
                       id: Date.now(),
                       e: restitution,
                       pBefore: outcome.pBefore,
-                      pAfter: outcome.pAfter,
-                      heatLossJ: outcome.heatLossJ,
+                      pAfter: measuredMomentum,
+                      heatLossJ: measuredLoss,
                     },
                     ...prev.slice(0, 9),
                   ]);
@@ -315,7 +325,7 @@ export const CollisionsLab: React.FC = () => {
               </button>
               {records.length > 0 && (
                 <button
-                  type="button"
+                   aria-label="Очистить таблицу" type="button"
                   onClick={() => {
                     labAudio.playClick();
                     setRecords([]);
@@ -327,6 +337,7 @@ export const CollisionsLab: React.FC = () => {
               )}
             </div>
           </div>
+          {recordReason && <p className="mb-2 text-xs text-slate-600">{recordReason}</p>}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs tabular-nums">
               <thead>
@@ -347,7 +358,7 @@ export const CollisionsLab: React.FC = () => {
                     <td className="py-1 pr-2 text-red-600">{r.heatLossJ.toFixed(2)}</td>
                     <td className="py-1 text-right">
                       <button
-                        type="button"
+                         aria-label="Удалить замер" type="button"
                         onClick={() => {
                           labAudio.playClick();
                           setRecords((prev) => prev.filter((item) => item.id !== r.id));

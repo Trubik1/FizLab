@@ -4,7 +4,7 @@ import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
-import { computeRefraction } from '../../physics/refraction';
+import { computeRefraction, measuredIndexRatio } from '../../physics/refraction';
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 import { RefractionCanvas } from './RefractionCanvas';
@@ -14,6 +14,8 @@ interface RefractionRecord {
   alphaDeg: number;
   betaDeg: number;
   nRatio: number;
+  n1: number;
+  n2: number;
 }
 
 const REFRACTION_PRESETS: LabPreset[] = [
@@ -37,11 +39,22 @@ export const RefractionLab: React.FC = () => {
   const [n2, setN2] = useState<number>(1.5);
   const [incidentDeg, setIncidentDeg] = useState<number>(45);
   const [showAngles, setShowAngles] = useState<boolean>(true);
-  const [records, setRecords] = useState<RefractionRecord[]>([]);
+  const [recordsByMode, setRecordsByMode] = useState<Record<LabMode, RefractionRecord[]>>({ free: [], labwork: [] });
+  const allRecords = recordsByMode[mode];
 
   const effectiveN1 = mode === 'labwork' ? 1.0 : n1;
   const effectiveN2 = mode === 'labwork' ? HIDDEN_GLASS_N : n2;
 
+  // Only compare measurements from the same pair of media.
+  const records = allRecords.filter((r) => r.n1 === effectiveN1 && r.n2 === effectiveN2);
+  const setRecords = (update: RefractionRecord[] | ((prev: RefractionRecord[]) => RefractionRecord[])) =>
+    setRecordsByMode((prev) => ({
+      ...prev,
+      [mode]: [
+        ...prev[mode].filter((r) => r.n1 !== effectiveN1 || r.n2 !== effectiveN2),
+        ...(typeof update === 'function' ? update(records) : update),
+      ],
+    }));
   const res = computeRefraction({
     n1: effectiveN1,
     n2: effectiveN2,
@@ -62,19 +75,23 @@ export const RefractionLab: React.FC = () => {
     }
   };
 
+  // The instrument reads to 0.01°. Compute from the rounded readings,
+  // not from more digits than the learner can actually observe.
+  const roundedAlpha = Number(res.incidentDeg.toFixed(2));
+  const roundedBeta = res.refractedDeg === null ? null : Number(res.refractedDeg.toFixed(2));
+  const ratio = roundedBeta === null ? null : measuredIndexRatio(roundedAlpha, roundedBeta);
+  const measurementIssue = roundedBeta === null
+    ? 'При ПВО преломлённого луча нет: замер отношения синусов недоступен.'
+    : ratio === null
+      ? 'Для надёжного замера оба угла должны быть не меньше 1°.'
+      : null;
+  const distinctAngles = new Set(records.map((r) => r.alphaDeg)).size;
+
   const handleAddRecord = (): void => {
-    if (res.refractedDeg === null) return;
+    if (ratio === null || roundedBeta === null) return;
     labAudio.playRecord();
-    const sinA = Math.sin((res.incidentDeg * Math.PI) / 180);
-    const sinB = Math.sin((res.refractedDeg * Math.PI) / 180);
-    const ratio = sinB > 0.005 ? sinA / sinB : 0;
     setRecords((prev) => [
-      {
-        id: Date.now(),
-        alphaDeg: res.incidentDeg,
-        betaDeg: res.refractedDeg ?? 0,
-        nRatio: ratio,
-      },
+      { id: Date.now(), alphaDeg: roundedAlpha, betaDeg: roundedBeta, nRatio: ratio, n1: effectiveN1, n2: effectiveN2 },
       ...prev.slice(0, 9),
     ]);
   };
@@ -85,25 +102,28 @@ export const RefractionLab: React.FC = () => {
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
             gradeLabel="11 класс • Оптика"
-            title="8. Преломление света и полное внутреннее отражение"
+            title="14. Преломление света и полное внутреннее отражение"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
               setMode(m);
-              if (m === 'labwork') setIncidentDeg(40);
+              if (m === 'labwork' && mode !== m) setIncidentDeg(40);
             }}
-            presets={REFRACTION_PRESETS}
+            presets={mode === 'free' ? REFRACTION_PRESETS : []}
             onApplyPreset={handleApplyPreset}
             showVectors={showAngles}
+            vectorLabel="Углы лучей"
             onToggleVectors={() => {
               labAudio.playClick();
               setShowAngles((v) => !v);
             }}
             onReset={() => {
               labAudio.playClick();
+              setRecords([]);
               setN1(1.0);
               setN2(1.5);
-              setIncidentDeg(45);
+              setShowAngles(true);
+              setIncidentDeg(mode === 'labwork' ? 40 : 45);
             }}
           />
 
@@ -111,6 +131,7 @@ export const RefractionLab: React.FC = () => {
             <RefractionCanvas
               params={{ n1: effectiveN1, n2: effectiveN2, incidentDeg }}
               showAngles={showAngles}
+              hideIndex={mode === 'labwork'}
               onChangeAngle={setIncidentDeg}
             />
           </div>
@@ -119,25 +140,25 @@ export const RefractionLab: React.FC = () => {
             <div>
               <div className="text-[11px] font-medium text-slate-500">Угол падения α</div>
               <div className="font-mono-tech text-sm font-bold text-red-600">
-                {res.incidentDeg.toFixed(1)}°
+                {res.incidentDeg.toFixed(2)}°
               </div>
             </div>
             <div>
               <div className="text-[11px] font-medium text-slate-500">Преломление β</div>
               <div className="font-mono-tech text-sm font-bold text-emerald-600">
-                {res.refractedDeg === null ? 'ПВО' : `${res.refractedDeg.toFixed(1)}°`}
+                {res.refractedDeg === null ? 'ПВО' : `${res.refractedDeg.toFixed(2)}°`}
               </div>
             </div>
             <div>
               <div className="text-[11px] font-medium text-slate-500">Крит. угол αкр</div>
               <div className="font-mono-tech text-sm font-bold text-sky-700">
-                {res.criticalAngleDeg === null ? '—' : `${res.criticalAngleDeg.toFixed(1)}°`}
+                {res.criticalAngleDeg === null ? '—' : `${res.criticalAngleDeg.toFixed(2)}°`}
               </div>
             </div>
             <div>
               <div className="text-[11px] font-medium text-slate-500">Скорость v₂</div>
               <div className="font-mono-tech text-sm font-bold text-slate-800">
-                {(res.speed2Kms / 1000).toFixed(0)} тыс. км/с
+                {mode === 'labwork' ? 'Скрыто' : `${(res.speed2Kms / 1000).toFixed(0)} тыс. км/с`}
               </div>
             </div>
           </div>
@@ -150,12 +171,14 @@ export const RefractionLab: React.FC = () => {
               График закона Снеллиуса: sin(α) от sin(β)
             </h3>
           </div>
+          <p className="mb-2 text-xs text-slate-500">{mode === 'free' ? 'Показаны измерения только для текущих сред.' : 'Точки получены по измеренным углам; наклон найдите по результатам.'}</p>
           <LiveChartCanvas
             mode="scatter-line"
             points={records.map((r) => ({
               x: Math.sin((r.betaDeg * Math.PI) / 180),
               y: Math.sin((r.alphaDeg * Math.PI) / 180),
             }))}
+            showTheory={mode === 'free'}
             slope={effectiveN2 / effectiveN1}
             maxX={1}
             maxY={1}
@@ -177,22 +200,24 @@ export const RefractionLab: React.FC = () => {
                 <span className="font-semibold text-slate-700">Угол падения α (°)</span>
                 <input
                   type="number"
+                  aria-label="Угол падения α (°)"
                   min={0}
-                  max={89}
-                  step={1}
+                  max={89.9}
+                  step={0.01}
                   value={incidentDeg}
                   onChange={(e) => {
                     const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 0) setIncidentDeg(Math.min(v, 89.5));
+                    if (Number.isFinite(v) && v >= 0) setIncidentDeg(Math.min(v, 89.9));
                   }}
                   className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-red-600"
                 />
               </div>
               <input
                 type="range"
+                aria-label="Угол падения α (°)"
                 min={0}
-                max={89}
-                step={0.5}
+                max={89.9}
+                step={0.1}
                 value={incidentDeg}
                 onChange={(e) => setIncidentDeg(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-red-600"
@@ -208,6 +233,7 @@ export const RefractionLab: React.FC = () => {
                   </div>
                   <input
                     type="range"
+                    aria-label="Показатель n₁"
                     min={1.0}
                     max={2.4}
                     step={0.05}
@@ -225,6 +251,7 @@ export const RefractionLab: React.FC = () => {
                   </div>
                   <input
                     type="range"
+                    aria-label="Показатель n₂"
                     min={1.0}
                     max={2.4}
                     step={0.05}
@@ -244,8 +271,8 @@ export const RefractionLab: React.FC = () => {
               {
                 label: '1. Закон Снеллиуса',
                 symbolic: 'n₁ · sin α = n₂ · sin β',
-                substituted: `${effectiveN1.toFixed(2)}·sin(${res.incidentDeg.toFixed(1)}°) = ${effectiveN2.toFixed(2)}·sin β`,
-                result: res.refractedDeg === null ? 'ПВО' : `β = ${res.refractedDeg.toFixed(1)}°`,
+                substituted: `${effectiveN1.toFixed(2)}·sin(${res.incidentDeg.toFixed(2)}°) = ${effectiveN2.toFixed(2)}·sin β`,
+                result: res.refractedDeg === null ? 'sin β > 1 → ПВО' : `β = ${res.refractedDeg.toFixed(2)}°`,
                 accentClass: 'text-emerald-600',
               },
               {
@@ -255,7 +282,7 @@ export const RefractionLab: React.FC = () => {
                   effectiveN1 > effectiveN2
                     ? `arcsin(${effectiveN2.toFixed(2)} / ${effectiveN1.toFixed(2)})`
                     : 'n₁ ≤ n₂',
-                result: res.criticalAngleDeg === null ? 'нет ПВО' : `${res.criticalAngleDeg.toFixed(1)}°`,
+                result: res.criticalAngleDeg === null ? 'нет ПВО' : `${res.criticalAngleDeg.toFixed(2)}°`,
                 accentClass: 'text-sky-700',
               },
             ]}
@@ -272,7 +299,8 @@ export const RefractionLab: React.FC = () => {
             targetUnit=""
             referenceValue={HIDDEN_GLASS_N}
             tolerancePercent={5}
-            hintText="Используйте sin(α) / sin(β) (углы в градусах!)."
+            disabledReason={distinctAngles < 3 ? `Для проверки нужны три разных угла (${distinctAngles}/3).` : undefined}
+            hintText="Найдите sin(α) / sin(β) для трёх замеров и вычислите среднее (калькулятор в режиме градусов)."
           />
         )}
 
@@ -283,7 +311,9 @@ export const RefractionLab: React.FC = () => {
               <button
                 type="button"
                 onClick={handleAddRecord}
-                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+                disabled={!!measurementIssue}
+                title={measurementIssue ?? undefined}
+                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" />
                 В таблицу
@@ -291,6 +321,7 @@ export const RefractionLab: React.FC = () => {
               {records.length > 0 && (
                 <button
                   type="button"
+                  aria-label="Очистить таблицу замеров"
                   onClick={() => {
                     labAudio.playClick();
                     setRecords([]);
@@ -302,25 +333,28 @@ export const RefractionLab: React.FC = () => {
               )}
             </div>
           </div>
+          {measurementIssue && <p className="mb-2 text-xs text-slate-600">{measurementIssue}</p>}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">α, °</th>
                   <th className="py-1 pr-2">β, °</th>
-                  <th className="py-1 pr-2">sinα/sinβ</th>
+                  {mode === "free" && <th className="py-1 pr-2">sinα/sinβ</th>}
                   <th className="py-1 text-right">×</th>
                 </tr>
               </thead>
               <tbody className="font-mono-tech divide-y divide-slate-100">
+                {records.length === 0 && <tr><td colSpan={mode === "free" ? 4 : 3} className="py-4 text-center text-slate-500">Пока нет замеров для этих сред</td></tr>}
                 {records.map((r) => (
                   <tr key={r.id}>
-                    <td className="py-1 pr-2 text-red-600">{r.alphaDeg.toFixed(1)}</td>
-                    <td className="py-1 pr-2 text-emerald-600">{r.betaDeg.toFixed(1)}</td>
-                    <td className="py-1 pr-2 font-semibold text-sky-700">{r.nRatio.toFixed(2)}</td>
+                    <td className="py-1 pr-2 text-red-600">{r.alphaDeg.toFixed(2)}</td>
+                    <td className="py-1 pr-2 text-emerald-600">{r.betaDeg.toFixed(2)}</td>
+                    {mode === "free" && <td className="py-1 pr-2 font-semibold text-sky-700">{r.nRatio.toFixed(2)}</td>}
                     <td className="py-1 text-right">
                       <button
                         type="button"
+                        aria-label="Удалить замер"
                         onClick={() => {
                           labAudio.playClick();
                           setRecords((prev) => prev.filter((item) => item.id !== r.id));

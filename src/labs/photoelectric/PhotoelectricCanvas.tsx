@@ -6,6 +6,7 @@ interface PhotoelectricCanvasProps {
   result: PhotoelectricResult;
   timeScale: number;
   isPaused: boolean;
+  showLabels: boolean;
 }
 
 function wavelengthToColor(nm: number): string {
@@ -22,6 +23,7 @@ export const PhotoelectricCanvas: React.FC<PhotoelectricCanvasProps> = ({
   result,
   timeScale,
   isPaused,
+  showLabels,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -30,13 +32,15 @@ export const PhotoelectricCanvas: React.FC<PhotoelectricCanvasProps> = ({
   const resultRef = useRef(result);
   const timeScaleRef = useRef(timeScale);
   const isPausedRef = useRef(isPaused);
+  const labelsRef = useRef(showLabels);
 
   useEffect(() => {
     paramsRef.current = params;
     resultRef.current = result;
     timeScaleRef.current = timeScale;
     isPausedRef.current = isPaused;
-  }, [params, result, timeScale, isPaused]);
+    labelsRef.current = showLabels;
+  }, [params, result, timeScale, isPaused, showLabels]);
 
   const phaseRef = useRef(0);
 
@@ -139,8 +143,10 @@ export const PhotoelectricCanvas: React.FC<PhotoelectricCanvasProps> = ({
       ctx.fillStyle = '#0F172A';
       ctx.font = '700 11px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('Катод (К)', cathX, plateBot + 18);
-      ctx.fillText('Анод (А)', anodeX, plateBot + 18);
+      if (labelsRef.current) {
+        ctx.fillText('Катод (К)', cathX, plateBot + 18);
+        ctx.fillText('Анод (А)', anodeX, plateBot + 18);
+      }
       ctx.restore();
 
       // Incident Photons hitting Cathode
@@ -165,20 +171,22 @@ export const PhotoelectricCanvas: React.FC<PhotoelectricCanvasProps> = ({
 
       // Emitted Electrons (if E_gamma >= A)
       if (res.hasEmission) {
-        const reachFrac =
-          cur.voltageV <= -res.stoppingVoltageV
-            ? 0.08
-            : cur.voltageV < 0
-              ? Math.max(0.15, 1 + cur.voltageV / Math.max(0.1, res.stoppingVoltageV))
-              : 1.0;
-
-        const electronCount = Math.max(2, Math.round((cur.intensityPct / 100) * 8));
+        const electronCount = Math.max(4, Math.round((cur.intensityPct / 100) * 12));
+        // Schematic trajectories: some electrons reach the anode even under a
+        // retarding voltage, while the rest turn back toward the cathode.
+        // Positive voltage accelerates all emitted electrons; finite collection
+        // efficiency is built into the simplified current-vs-voltage curve.
+        const collected = cur.voltageV >= 0 ? electronCount
+          : res.collectionFraction > 0 ? Math.max(1, Math.min(electronCount - 1, Math.round(electronCount * res.collectionFraction))) : 0;
         ctx.save();
         ctx.fillStyle = '#059669';
         for (let i = 0; i < electronCount; i++) {
           const t = (phaseRef.current + i / electronCount) % 1;
-          const travel = t <= 0.5 ? t * 2 : reachFrac < 1 ? (1 - t) * 2 : t;
-          const ex = cathX + 6 + (anodeX - cathX - 12) * Math.min(1, travel * reachFrac);
+          const reachesAnode = i < collected;
+          const turnFraction = Math.min(0.92, Math.max(0.04,
+            res.stoppingVoltageV * (0.3 + 0.6 * (i + 1) / electronCount) / Math.max(0.05, -cur.voltageV)));
+          const travel = reachesAnode ? t : turnFraction * (1 - (2 * t - 1) ** 2);
+          const ex = cathX + 5 + (anodeX - cathX - 5) * travel;
           const ey = plateTop + 14 + ((i * 23) % (plateBot - plateTop - 28));
           ctx.beginPath();
           ctx.arc(ex, ey, 3.8, 0, Math.PI * 2);
@@ -217,19 +225,21 @@ export const PhotoelectricCanvas: React.FC<PhotoelectricCanvasProps> = ({
       ctx.fillText(`${cur.voltageV.toFixed(2)}`, width / 2 + 62, meterY + 11);
       ctx.restore();
 
-      // Status caption
-      ctx.save();
-      ctx.font = '700 11.5px system-ui, sans-serif';
-      ctx.fillStyle = res.hasEmission ? '#059669' : '#DC2626';
-      ctx.textAlign = 'left';
-      ctx.fillText(
-        res.hasEmission
-          ? `Фотоэффект активен (Eγ = ${res.photonEnergyEv.toFixed(2)} эВ ≥ A)`
-          : `Нет фотоэффекта (Eγ = ${res.photonEnergyEv.toFixed(2)} эВ < A)`,
-        14,
-        22
-      );
-      ctx.restore();
+      // Status caption distinguishes source off from insufficient photon energy.
+      if (labelsRef.current) {
+        ctx.save();
+        ctx.font = '700 11.5px system-ui, sans-serif';
+        ctx.fillStyle = res.hasEmission ? '#059669' : '#DC2626';
+        ctx.textAlign = 'center';
+        ctx.fillText(
+          cur.intensityPct === 0 ? 'Источник света выключен'
+            : !res.hasEmission ? 'Энергии фотона недостаточно'
+            : res.currentMa === 0 ? (width < 380 ? 'Фотоэмиссия есть, ток равен 0' : 'Фотоэмиссия есть, анодный ток отсутствует')
+            : (width < 380 ? 'Электроны достигают анода' : 'Фотоэмиссия есть, часть электронов достигает анода'),
+          width / 2, 22, width - 24
+        );
+        ctx.restore();
+      }
 
       animId = requestAnimationFrame(render);
     };
@@ -243,7 +253,7 @@ export const PhotoelectricCanvas: React.FC<PhotoelectricCanvasProps> = ({
 
   return (
     <div ref={containerRef} className="relative h-full min-h-[370px] w-full select-none overflow-hidden">
-      <canvas ref={canvasRef} className="block h-full w-full" />
+      <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label="Фотоэлемент: фотоны падают на катод, электроны движутся к аноду" />
     </div>
   );
 };

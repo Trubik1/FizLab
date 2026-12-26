@@ -20,6 +20,8 @@ export interface PhotoelectricResult {
   maxKineticEv: number;
   stoppingVoltageV: number;
   currentMa: number;
+  /** Fraction of the model saturation current collected by the anode. */
+  collectionFraction: number;
 }
 
 /**
@@ -53,6 +55,7 @@ export function computePhotoelectric(params: PhotoelectricParams): Photoelectric
   }
 
   return {
+    collectionFraction: hasEmission ? currentMa / (intensity / 100 * 12) : 0,
     photonEnergyEv,
     frequencyThz,
     thresholdWavelengthNm,

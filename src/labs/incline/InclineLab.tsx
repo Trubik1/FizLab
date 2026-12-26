@@ -1,10 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Mountain, Plus, Trash2, X } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
-import { computeIncline } from '../../physics/incline';
+import { computeIncline, stepIncline, type InclineState } from '../../physics/incline';
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 
@@ -13,6 +13,12 @@ interface InclineRecord {
   massKg: number;
   normalN: number;
   frictionN: number;
+  uniformUp: boolean;
+  angleDeg: number;
+  muKinetic: number;
+  pullForceN: number;
+  muStatic: number;
+  sliding: boolean;
 }
 
 const INCLINE_PRESETS: LabPreset[] = [
@@ -42,29 +48,40 @@ export const InclineLab: React.FC = () => {
   const [records, setRecords] = useState<InclineRecord[]>([]);
 
   const lengthM = 2.0;
-  const metrics = computeIncline({
+  const [motion, setMotion] = useState<InclineState>({ distanceM: 1.56, velocityMs: 0, atEnd: false });
+  const physicalParams = useMemo(() => ({
     massKg,
     angleDeg,
     lengthM,
     muStatic,
     muKinetic,
     pullForceN,
-  });
+  }), [massKg, angleDeg, lengthM, muStatic, muKinetic, pullForceN]);
+  const metrics = computeIncline(physicalParams, motion.velocityMs);
+  const uniformUp = !motion.atEnd && motion.velocityMs > 0.03 && Math.abs(metrics.accelerationMs2) < 0.02 && Math.abs(pullForceN - metrics.uniformPullN) < 0.03;
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const posRef = useRef<number>(0.45);
-  const velRef = useRef<number>(0);
-  const paramsRef = useRef({ angleDeg, metrics, showVectors, timeScale, isPaused, pullForceN });
+  const motionRef = useRef<InclineState>(motion);
+  const startMovingRef = useRef(false);
+  const paramsRef = useRef({ physicalParams, showVectors, timeScale, isPaused });
 
   useEffect(() => {
-    paramsRef.current = { angleDeg, metrics, showVectors, timeScale, isPaused, pullForceN };
-  }, [angleDeg, metrics, showVectors, timeScale, isPaused, pullForceN]);
+    paramsRef.current = { physicalParams, showVectors, timeScale, isPaused };
+  }, [physicalParams, showVectors, timeScale, isPaused]);
 
+  const lastReset = useRef(`${resetSignal}|${angleDeg}`);
   useEffect(() => {
-    posRef.current = pullForceN > 0 ? 0.15 : 0.78;
-    velRef.current = 0;
-  }, [resetSignal, angleDeg, pullForceN]);
+    const key = `${resetSignal}|${angleDeg}`;
+    if (lastReset.current === key) return;
+    lastReset.current = key;
+    const starting = startMovingRef.current;
+    startMovingRef.current = false;
+    const next = { distanceM: paramsRef.current.physicalParams.pullForceN > 0 || starting ? 0.3 : 1.56, velocityMs: starting ? 0.5 : 0, atEnd: false };
+    motionRef.current = next;
+    setMotion(next);
+  // The reset button and changing incline angle reset the experiment; changing pull force does not halt an already moving body.
+  }, [resetSignal, angleDeg]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -92,35 +109,30 @@ export const InclineLab: React.FC = () => {
 
     let animId = 0;
     let last = performance.now();
+    let lastTelemetry = 0;
     const render = (now: number): void => {
       const dt = Math.min((now - last) / 1000, 0.033);
       last = now;
 
       const cur = paramsRef.current;
-      if (!cur.isPaused) {
-        const sDt = dt * cur.timeScale;
-        if (cur.metrics.isSliding) {
-          velRef.current += cur.metrics.accelerationMs2 * 0.25 * sDt;
-          posRef.current += velRef.current * sDt;
-          if (posRef.current < 0.06) {
-            posRef.current = 0.06;
-            velRef.current = 0;
-          } else if (posRef.current > 0.92) {
-            posRef.current = 0.92;
-            velRef.current = 0;
-          }
-        }
+      if (!cur.isPaused) motionRef.current = stepIncline(motionRef.current, cur.physicalParams, dt * cur.timeScale);
+      const state = motionRef.current;
+      const liveMetrics = computeIncline(cur.physicalParams, state.velocityMs);
+      if (now - lastTelemetry > 75) {
+        lastTelemetry = now;
+        setMotion({ ...state });
       }
 
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, width, height);
 
-      const baseLeft = 60;
-      const baseRight = width - 60;
+      const rad = cur.physicalParams.angleDeg * Math.PI / 180;
+      const tan = Math.tan(rad);
+      const runPx = Math.min(width - 100, (height - 116) / tan);
+      const baseLeft = (width - runPx) / 2;
+      const baseRight = baseLeft + runPx;
       const baseY = height - 42;
-      const runPx = baseRight - baseLeft;
-      const rad = (cur.angleDeg * Math.PI) / 180;
-      const risePx = Math.min(height - 96, Math.tan(rad) * runPx);
+      const risePx = tan * runPx;
       const topX = baseRight;
       const topY = baseY - risePx;
 
@@ -138,8 +150,8 @@ export const InclineLab: React.FC = () => {
       ctx.stroke();
 
       // Block position along slope (0 = bottom-left, 1 = top-right)
-      const bx = baseLeft + (topX - baseLeft) * posRef.current;
-      const by = baseY + (topY - baseY) * posRef.current;
+      const bx = baseLeft + (topX - baseLeft) * (state.distanceM / cur.physicalParams.lengthM);
+      const by = baseY + (topY - baseY) * (state.distanceM / cur.physicalParams.lengthM);
       const slopeAngle = Math.atan2(topY - baseY, topX - baseLeft);
 
       ctx.save();
@@ -155,38 +167,37 @@ export const InclineLab: React.FC = () => {
       ctx.fillStyle = '#FFFFFF';
       ctx.font = '700 11px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`${massKg.toFixed(1)}кг`, 0, -13);
+      ctx.fillText(`${cur.physicalParams.massKg.toFixed(1)} кг`, 0, -13);
       ctx.restore();
 
       if (cur.showVectors) {
-        const cx = bx - Math.sin(slopeAngle) * 18;
-        const cy = by + Math.cos(slopeAngle) * -18;
-        // mg down
-        ctx.strokeStyle = '#DC2626';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(cx, cy + 56);
-        ctx.stroke();
-        ctx.fillStyle = '#DC2626';
-        ctx.font = '700 11px system-ui, sans-serif';
-        ctx.fillText('mg', cx + 8, cy + 52);
-
-        // Normal N perpendicular
-        const nx = Math.sin(slopeAngle) * 44;
-        const ny = -Math.cos(slopeAngle) * 44;
-        ctx.strokeStyle = '#059669';
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(cx + nx, cy + ny);
-        ctx.stroke();
-        ctx.fillStyle = '#059669';
-        ctx.fillText('N', cx + nx + 6, cy + ny);
+        const cx = bx + Math.sin(slopeAngle) * 18;
+        const cy = by - Math.cos(slopeAngle) * 18;
+        const mg = cur.physicalParams.massKg * 9.81;
+        const scale = 56 / Math.max(mg, cur.physicalParams.pullForceN, 1);
+        const arrow = (dx: number, dy: number, color: string, label: string) => {
+          if (Math.hypot(dx, dy) < 1) return;
+          const x = cx + dx, y = cy + dy, angle = Math.atan2(dy, dx);
+          ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(x, y);
+          ctx.lineTo(x - 7 * Math.cos(angle - 0.5), y - 7 * Math.sin(angle - 0.5));
+          ctx.lineTo(x - 7 * Math.cos(angle + 0.5), y - 7 * Math.sin(angle + 0.5));
+          ctx.closePath(); ctx.fill();
+          ctx.font = '700 10.5px system-ui, sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText(label, Math.max(4, Math.min(width-42, x + 5)), Math.max(40, Math.min(height - 12, y + 3)));
+        };
+        arrow(0, mg * scale, '#DC2626', 'mg');
+        arrow(Math.sin(slopeAngle) * liveMetrics.normalN * scale, -Math.cos(slopeAngle) * liveMetrics.normalN * scale, '#059669', 'N');
+        arrow(Math.cos(slopeAngle) * liveMetrics.actualFrictionN * scale, Math.sin(slopeAngle) * liveMetrics.actualFrictionN * scale, '#B45309', 'Fтр');
+        arrow(Math.cos(slopeAngle) * cur.physicalParams.pullForceN * scale, Math.sin(slopeAngle) * cur.physicalParams.pullForceN * scale, '#0369A1', 'Fтяги');
       }
-
       ctx.fillStyle = '#334155';
       ctx.font = '700 11.5px system-ui, sans-serif';
-      ctx.fillText(`θ = ${cur.angleDeg.toFixed(0)}° (порог срыва: ${cur.metrics.criticalAngleDeg.toFixed(1)}°)`, 16, 24);
+      ctx.textAlign = 'left';
+      ctx.fillText(`θ = ${cur.physicalParams.angleDeg.toFixed(0)}° • порог срыва ${liveMetrics.criticalAngleDeg.toFixed(1)}°`, 16, 24);
+      ctx.fillText(state.atEnd ? 'Конец пути — сбросьте опыт' : `v = ${state.velocityMs.toFixed(2)} м/с`, 16, 40);
       ctx.restore();
 
       animId = requestAnimationFrame(render);
@@ -197,11 +208,12 @@ export const InclineLab: React.FC = () => {
       cancelAnimationFrame(animId);
       obs.disconnect();
     };
-  }, [massKg]);
+  }, []);
 
   const handleApplyPreset = (presetId: string): void => {
     labAudio.playClick();
     setIsPaused(false);
+    startMovingRef.current = false;
     if (presetId === 'slip') {
       setMassKg(1.0);
       setMuStatic(0.5);
@@ -213,7 +225,8 @@ export const InclineLab: React.FC = () => {
       setMuStatic(0.35);
       setMuKinetic(0.25);
       setAngleDeg(30);
-      setPullForceN(7.03);
+      setPullForceN(computeIncline({ massKg: 1, angleDeg: 30, lengthM, muStatic: 0.35, muKinetic: 0.25, pullForceN: 0 }).uniformPullN);
+      startMovingRef.current = true;
     }
     setResetSignal((n) => n + 1);
   };
@@ -254,7 +267,7 @@ export const InclineLab: React.FC = () => {
           />
 
           <div ref={containerRef} className="min-h-[360px] flex-1 lg:min-h-[410px]">
-            <canvas ref={canvasRef} className="block h-full w-full" />
+            <canvas role="img" aria-label="Брусок на наклонной плоскости с углом наклона, силами и направлением движения" ref={canvasRef} className="block h-full w-full" />
           </div>
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
@@ -265,19 +278,19 @@ export const InclineLab: React.FC = () => {
               </div>
             </div>
             <div>
-              <div className="text-[11px] font-medium text-slate-500">Трение Fтр</div>
+              <div className="text-[11px] font-medium text-slate-500">Трение Fтр {motion.atEnd ? "(модель)" : metrics.isSliding ? "(скольж.)" : "(покоя)"}</div>
               <div className="font-mono-tech text-sm font-bold text-red-600">
-                {metrics.kineticFrictionN.toFixed(2)} Н
+                {Math.abs(metrics.actualFrictionN).toFixed(2)} Н
               </div>
             </div>
             <div>
               <div className="text-[11px] font-medium text-slate-500">Ускорение a</div>
               <div className="font-mono-tech text-sm font-bold text-sky-700">
-                {metrics.accelerationMs2.toFixed(2)} м/с²
+                {motion.atEnd ? "—" : `${metrics.accelerationMs2.toFixed(2)} м/с²`}
               </div>
             </div>
             <div>
-              <div className="text-[11px] font-medium text-slate-500">КПД подъёма η</div>
+              <div className="text-[11px] font-medium text-slate-500">КПД равн. подъёма η</div>
               <div className="font-mono-tech text-sm font-bold text-slate-800">
                 {metrics.efficiencyPct.toFixed(1)}%
               </div>
@@ -289,15 +302,15 @@ export const InclineLab: React.FC = () => {
           <div className="mb-2 flex items-center gap-2">
             <Activity className="h-4 w-4 text-sky-600" />
             <h3 className="text-xs font-bold tracking-wide text-slate-800 uppercase">
-              Зависимость силы трения Fтр от реакции опоры N
+              Трение скольжения Fтр от реакции опоры N
             </h3>
           </div>
           <LiveChartCanvas
             mode="scatter-line"
-            points={records.map((r) => ({ x: r.normalN, y: r.frictionN }))}
+            points={records.filter(r => r.sliding && r.muKinetic === muKinetic).map((r) => ({ x: r.normalN, y: r.frictionN }))}
             slope={muKinetic}
             maxX={30}
-            maxY={15}
+            maxY={Math.max(15, ...records.map(r => Math.ceil(r.frictionN * 1.1)))}
             xLabel="N, Н"
             yLabel="Fтр, Н"
           />
@@ -316,7 +329,7 @@ export const InclineLab: React.FC = () => {
                 <span>Угол наклона θ (°)</span>
                 <span className="font-mono-tech text-sky-700">{angleDeg}°</span>
               </div>
-              <input
+              <input aria-label="Угол наклона плоскости, °"
                 type="range"
                 min={5}
                 max={60}
@@ -331,7 +344,7 @@ export const InclineLab: React.FC = () => {
                 <span>Масса m (кг)</span>
                 <span className="font-mono-tech text-slate-800">{massKg.toFixed(1)} кг</span>
               </div>
-              <input
+              <input aria-label="Масса бруска, кг"
                 type="range"
                 min={0.2}
                 max={3.0}
@@ -343,10 +356,18 @@ export const InclineLab: React.FC = () => {
             </div>
             <div>
               <div className="mb-1 flex justify-between font-semibold">
+                <span>Трение покоя μs</span><span>{muStatic.toFixed(2)}</span>
+              </div>
+              <input aria-label="Коэффициент трения покоя" type="range" min={0.05} max={0.9} step={0.05} value={muStatic} onChange={e => {
+                const v = Number(e.target.value); setMuStatic(v); if (muKinetic > v) setMuKinetic(v);
+              }} className="h-2 w-full accent-slate-600" />
+            </div>
+            <div>
+              <div className="mb-1 flex justify-between font-semibold">
                 <span>Трение скольжения μk</span>
                 <span className="font-mono-tech text-red-600">{muKinetic.toFixed(2)}</span>
               </div>
-              <input
+              <input aria-label="Коэффициент трения скольжения"
                 type="range"
                 min={0.05}
                 max={0.7}
@@ -363,13 +384,14 @@ export const InclineLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between font-semibold">
                 <span>Сила тяги вверх (Н)</span>
-                <span className="font-mono-tech text-emerald-700">{pullForceN.toFixed(1)} Н</span>
+                <span className="font-mono-tech text-emerald-700">{pullForceN.toFixed(2)} Н</span>
               </div>
               <input
                 type="range"
                 min={0}
                 max={25}
-                step={0.5}
+                step={0.01}
+                aria-label="Сила тяги вверх, Н"
                 value={pullForceN}
                 onChange={(e) => setPullForceN(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-emerald-600"
@@ -401,13 +423,14 @@ export const InclineLab: React.FC = () => {
           <LabWorkPanel
             goal="Определить КПД наклонной плоскости η при равномерном подъёме груза."
             steps={[
-              'Установите угол θ = 30°, m = 1.0 кг, μk = 0.25.',
-              'Рассчитайте полезную работу Aп = mgh и затраченную Aз = Fтяги · L.',
+              'Выберите «Равномерный подъём (30°)». Брусок уже движется вверх с начальной скоростью 0,5 м/с.',
+              'Пока брусок равномерно движется вверх, зафиксируйте замер («В таблицу»). Рассчитайте Aп = mgh и Aз = Fтяги · L.',
               'Вычислите КПД η = (Aп / Aз) · 100% и проверьте результат.',
             ]}
             targetLabel="КПД наклонной плоскости η"
             targetUnit="%"
             referenceValue={metrics.efficiencyPct}
+            disabledReason={records.some(r => r.uniformUp && r.angleDeg === angleDeg && r.massKg === massKg && r.muKinetic === muKinetic && r.muStatic === muStatic && r.pullForceN === pullForceN) ? undefined : 'Сначала запишите замер равномерного подъёма при этих параметрах.'}
             tolerancePercent={5}
             hintText="Воспользуйтесь формулой η = sin(θ) / (sin(θ) + μk·cos(θ)) · 100%."
           />
@@ -419,6 +442,7 @@ export const InclineLab: React.FC = () => {
             <div className="flex gap-1.5">
               <button
                 type="button"
+                disabled={motion.atEnd}
                 onClick={() => {
                   labAudio.playRecord();
                   setRecords((prev) => [
@@ -426,7 +450,8 @@ export const InclineLab: React.FC = () => {
                       id: Date.now(),
                       massKg,
                       normalN: metrics.normalN,
-                      frictionN: metrics.kineticFrictionN,
+                      frictionN: Math.abs(metrics.actualFrictionN),
+                      uniformUp, angleDeg, muKinetic, muStatic, pullForceN, sliding: metrics.isSliding,
                     },
                     ...prev.slice(0, 9),
                   ]);
@@ -438,7 +463,7 @@ export const InclineLab: React.FC = () => {
               </button>
               {records.length > 0 && (
                 <button
-                  type="button"
+                   aria-label="Очистить таблицу" type="button"
                   onClick={() => {
                     labAudio.playClick();
                     setRecords([]);
@@ -455,7 +480,7 @@ export const InclineLab: React.FC = () => {
               <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                 <th className="py-1">m, кг</th>
                 <th className="py-1">N, Н</th>
-                <th className="py-1">Fтр, Н</th>
+                <th className="py-1">Fтр, Н</th><th className="py-1">Режим</th>
                 <th className="py-1 text-right">×</th>
               </tr>
             </thead>
@@ -464,10 +489,10 @@ export const InclineLab: React.FC = () => {
                 <tr key={r.id}>
                   <td className="py-1">{r.massKg.toFixed(1)}</td>
                   <td className="py-1 text-emerald-600">{r.normalN.toFixed(2)}</td>
-                  <td className="py-1 text-red-600">{r.frictionN.toFixed(2)}</td>
+                  <td className="py-1 text-red-600">{r.frictionN.toFixed(2)}</td><td className="py-1">{r.uniformUp ? "Подъём" : r.sliding ? "Скольж." : "Покой"}</td>
                   <td className="py-1 text-right">
                     <button
-                      type="button"
+                       aria-label="Удалить замер" type="button"
                       onClick={() => {
                         labAudio.playClick();
                         setRecords((prev) => prev.filter((i) => i.id !== r.id));

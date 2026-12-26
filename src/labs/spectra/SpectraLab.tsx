@@ -59,10 +59,10 @@ export const SpectraLab: React.FC = () => {
 
       // Energy levels n = 1..6 (equal visual spacing so n=4,5,6 never crowd)
       const leftX = 56;
-      const rightX = width - 110;
+      const rightX = width - 82;
       const levelToY = (n: number): number => {
         const norm = (n - 1) / 5;
-        return height - 96 - norm * (height - 140);
+        return height - 116 - norm * (height - 172);
       };
 
       for (let n = 1; n <= 6; n++) {
@@ -105,14 +105,15 @@ export const SpectraLab: React.FC = () => {
       ctx.fill();
 
       if (showLabels) {
+        ctx.fillStyle = '#CBD5E1';
+        ctx.font = '600 10.5px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Схема уровней (расстояния не в масштабе)', width / 2, 20, width - 32);
         ctx.fillStyle = '#F8FAFC';
         ctx.font = '700 11.5px system-ui, sans-serif';
-        ctx.textAlign = 'left';
-        ctx.fillText(
-          `${transition.seriesName} • λ = ${transition.wavelengthNm.toFixed(1)} нм`,
-          arrowX + 14,
-          (yFrom + yTo) / 2
-        );
+        ctx.fillText(transition.process === 'emission' ? 'Излучение фотона' : 'Поглощение фотона', width / 2, height - 91);
+        ctx.fillText(`${transition.seriesName} • λ = ${transition.wavelengthNm.toFixed(1)} нм`,
+          width / 2, height - 75, width - 28);
       }
 
       // Bottom spectroscope scale (380..750 nm)
@@ -126,8 +127,15 @@ export const SpectraLab: React.FC = () => {
       ctx.strokeRect(specX, specTop, specW, 26);
 
       if (transition.wavelengthNm >= 380 && transition.wavelengthNm <= 750) {
+        const absorption = transition.process === 'absorption';
+        if (absorption) {
+          const gradient = ctx.createLinearGradient(specX, 0, specX + specW, 0);
+          [['0','#4F46E5'],['0.18','#2563EB'],['0.33','#06B6D4'],['0.45','#16A34A'],['0.55','#FACC15'],['0.67','#F97316'],['1','#DC2626']].forEach(([at,color]) => gradient.addColorStop(Number(at),color));
+          ctx.fillStyle = gradient;
+          ctx.fillRect(specX + 1, specTop + 1, specW - 2, 24);
+        }
         const lineX = specX + ((transition.wavelengthNm - 380) / (750 - 380)) * specW;
-        ctx.strokeStyle = transition.colorHex;
+        ctx.strokeStyle = absorption ? '#020617' : transition.colorHex;
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(lineX, specTop + 2);
@@ -179,16 +187,18 @@ export const SpectraLab: React.FC = () => {
             onChangeMode={(m) => {
               labAudio.playClick();
               setMode(m);
+              if (m === 'labwork') handleApplyPreset('h-alpha');
             }}
             presets={SPECTRA_PRESETS}
             onApplyPreset={handleApplyPreset}
+            vectorLabel="Подписи"
             showVectors={showLabels}
             onToggleVectors={() => setShowLabels((v) => !v)}
             onReset={() => handleApplyPreset('h-alpha')}
           />
 
           <div ref={containerRef} className="min-h-[380px] flex-1 lg:min-h-[430px]">
-            <canvas ref={canvasRef} className="block h-full w-full" />
+            <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label="Схема энергетических уровней водорода и спектральной линии" />
           </div>
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
@@ -196,6 +206,7 @@ export const SpectraLab: React.FC = () => {
               <div className="text-[11px] font-medium text-slate-500">Переход</div>
               <div className="font-mono-tech text-sm font-bold text-sky-700">
                 n={nFrom} → n={nTo}
+                <p className="mt-0.5 text-[11px] font-medium text-slate-600">{transition.process === 'emission' ? 'Излучение' : 'Поглощение'}</p>
               </div>
             </div>
             <div>
@@ -232,7 +243,9 @@ export const SpectraLab: React.FC = () => {
                   <button
                     key={n}
                     type="button"
-                    disabled={n === nTo}
+                    aria-label={`Начальный уровень ${n}`}
+                    aria-pressed={n === nFrom}
+                    disabled={n === nTo || (mode === 'labwork' && n <= nTo)}
                     onClick={() => {
                       labAudio.playClick();
                       setNFrom(n);
@@ -240,7 +253,7 @@ export const SpectraLab: React.FC = () => {
                     className={`rounded border py-1 font-semibold ${
                       nFrom === n
                         ? 'border-sky-600 bg-sky-600 text-white'
-                        : n === nTo
+                        : (n === nTo || (mode === 'labwork' && n <= nTo))
                           ? 'border-slate-100 bg-slate-50 text-slate-300'
                           : 'border-slate-200 bg-white text-slate-700'
                     }`}
@@ -258,7 +271,9 @@ export const SpectraLab: React.FC = () => {
                   <button
                     key={n}
                     type="button"
-                    disabled={n === nFrom}
+                    aria-label={`Конечный уровень ${n}`}
+                    aria-pressed={n === nTo}
+                    disabled={n === nFrom || (mode === 'labwork' && n >= nFrom)}
                     onClick={() => {
                       labAudio.playClick();
                       setNTo(n);
@@ -266,7 +281,7 @@ export const SpectraLab: React.FC = () => {
                     className={`rounded border py-1 font-semibold ${
                       nTo === n
                         ? 'border-emerald-600 bg-emerald-600 text-white'
-                        : n === nFrom
+                        : (n === nFrom || (mode === 'labwork' && n >= nFrom))
                           ? 'border-slate-100 bg-slate-50 text-slate-300'
                           : 'border-slate-200 bg-white text-slate-700'
                     }`}
@@ -302,8 +317,8 @@ export const SpectraLab: React.FC = () => {
           <LabWorkPanel
             goal="Вычислить длину волны фотона λ, излучаемого атомом водорода при переходе между уровнями."
             steps={[
-              'Выберите переход n = 3 → n = 2 (линия Hα).',
-              'Вычислите ΔE = E₃ − E₂ в электрон-вольтах.',
+              'Выберите переход с верхнего уровня на нижний, например n = 3 → n = 2 (линия Hα).',
+              `Вычислите ΔE = E(${nFrom}) − E(${nTo}) в электрон-вольтах.`,
               'Найдите λ = 1239.8 / ΔE (в нм) и проверьте ответ.',
             ]}
             targetLabel="Длина волны фотона λ"

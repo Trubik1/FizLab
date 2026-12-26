@@ -13,6 +13,8 @@ import {
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 
+interface DecaySample { x: number; y: number }
+
 interface DecayRecord {
   id: number;
   timeS: number;
@@ -46,28 +48,36 @@ export const RadioactiveDecayLab: React.FC = () => {
 
   const [simTimeS, setSimTimeS] = useState<number>(0);
   const [remainingCount, setRemainingCount] = useState<number>(initialCount);
-  const [samples, setSamples] = useState<number[]>([]);
+  const [samples, setSamples] = useState<DecaySample[]>([{ x: 0, y: initialCount }]);
+  const [halfTime, setHalfTime] = useState<number | null>(null);
   const [records, setRecords] = useState<DecayRecord[]>([]);
 
   const effectiveT = mode === 'labwork' ? HIDDEN_HALF_LIFE_S : halfLifeS;
-  const decayTimesRef = useRef<Float32Array>(generateDecayTimes(initialCount, effectiveT, seed));
+  const [firstDecayTimes] = useState(() => generateDecayTimes(initialCount, effectiveT, seed));
+  const decayTimesRef = useRef<Float32Array>(firstDecayTimes);
   const timeRef = useRef<number>(0);
+  const lastSampleRef = useRef(0);
+  const halfReachedRef = useRef(false);
 
   const resetSample = (count: number, tHalf: number, nextSeed: number): void => {
     decayTimesRef.current = generateDecayTimes(count, tHalf, nextSeed);
     timeRef.current = 0;
     setSimTimeS(0);
     setRemainingCount(count);
-    setSamples([count]);
+    setSamples([{ x: 0, y: count }]);
+    lastSampleRef.current = 0;
+    halfReachedRef.current = false;
+    setHalfTime(null);
+    setRecords([]);
   };
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const stateRef = useRef({ initialCount, timeScale, isPaused });
+  const stateRef = useRef({ timeScale, isPaused, showVectors });
 
   useEffect(() => {
-    stateRef.current = { initialCount, timeScale, isPaused };
-  }, [initialCount, timeScale, isPaused]);
+    stateRef.current = { timeScale, isPaused, showVectors };
+  }, [timeScale, isPaused, showVectors]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -113,11 +123,23 @@ export const RadioactiveDecayLab: React.FC = () => {
         if (times[i] > t) alive++;
       }
 
-      if (now - lastUi > 100) {
+      if (!cur.isPaused && now - lastUi > 100) {
         lastUi = now;
         setSimTimeS(t);
         setRemainingCount(alive);
-        setSamples((prev) => [...prev.slice(-119), alive]);
+        if (t > lastSampleRef.current) {
+          lastSampleRef.current = t;
+          setSamples((prev) => {
+            const history = [...prev, { x: t, y: alive }];
+            // Bound memory while preserving full time range and first measurement.
+            if (history.length > 1600) return history.filter((_, index) => index % 2 === 0 || index === history.length - 1);
+            return history;
+          });
+        }
+        if (!halfReachedRef.current && alive <= times.length / 2) {
+          halfReachedRef.current = true;
+          setHalfTime(t);
+        }
       }
 
       ctx.fillStyle = '#FFFFFF';
@@ -149,10 +171,9 @@ export const RadioactiveDecayLab: React.FC = () => {
       ctx.fillStyle = '#0F172A';
       ctx.font = '700 11.5px system-ui, sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(
-        `Нераспавшиеся ядра (синие): ${alive} из ${n} • t = ${t.toFixed(1)} с`,
-        16,
-        22
+      if (cur.showVectors) ctx.fillText(
+        `Осталось ${alive} из ${n} ядер • t = ${t.toFixed(1)} с`,
+        16, 22, width - 32
       );
 
       animId = requestAnimationFrame(render);
@@ -194,6 +215,7 @@ export const RadioactiveDecayLab: React.FC = () => {
               setMode(m);
               if (m === 'labwork') {
                 setInitialCount(1024);
+                setIsPaused(true);
                 resetSample(1024, HIDDEN_HALF_LIFE_S, seed);
               } else {
                 resetSample(initialCount, halfLifeS, seed);
@@ -201,6 +223,7 @@ export const RadioactiveDecayLab: React.FC = () => {
             }}
             presets={DECAY_PRESETS}
             onApplyPreset={handleApplyPreset}
+            vectorLabel="Подписи"
             showVectors={showVectors}
             onToggleVectors={() => setShowVectors((v) => !v)}
             isPaused={isPaused}
@@ -222,9 +245,10 @@ export const RadioactiveDecayLab: React.FC = () => {
           />
 
           <div ref={containerRef} className="min-h-[360px] flex-1 lg:min-h-[410px]">
-            <canvas ref={canvasRef} className="block h-full w-full" />
+            <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label="Синие ядра ещё не распались, оранжевые только что распались, серые уже распались" />
           </div>
 
+          <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 px-4 py-2 text-[11px] text-slate-700"><span>🔵 Не распалось</span><span>🟠 Только что распалось</span><span>⚪ Распалось</span></div>
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
             <div>
               <div className="text-[11px] font-medium text-slate-500">Осталось N(t)</div>
@@ -233,13 +257,13 @@ export const RadioactiveDecayLab: React.FC = () => {
             <div>
               <div className="text-[11px] font-medium text-slate-500">Теория E[N(t)]</div>
               <div className="font-mono-tech text-sm font-bold text-emerald-600">
-                {expN.toFixed(0)}
+                {mode === 'labwork' ? '—' : expN.toFixed(0)}
               </div>
             </div>
             <div>
-              <div className="text-[11px] font-medium text-slate-500">Активность A</div>
+              <div className="text-[11px] font-medium text-slate-500">Средняя активность A</div>
               <div className="font-mono-tech text-sm font-bold text-slate-800">
-                {expAct.toFixed(1)} Бк
+                {mode === 'labwork' ? '—' : `${expAct.toFixed(1)} Бк`}
               </div>
             </div>
             <div>
@@ -260,12 +284,15 @@ export const RadioactiveDecayLab: React.FC = () => {
           </div>
           <LiveChartCanvas
             mode="waveform"
-            samples={samples}
+            samples={samples.map((s) => s.y)}
+            times={samples.map((s) => s.x)}
             referenceLine={initialCount / 2}
             minVal={0}
             maxVal={initialCount}
-            unitLabel=""
+            xLabel="t, с"
+            unitLabel="N, ядер"
           />
+          <p className="mt-2 text-xs text-slate-600">Пунктир — N₀/2. {halfTime !== null ? `Первый отсчёт ниже половины: t ≈ ${halfTime.toFixed(1)} с.` : 'Начни наблюдение и найди пересечение кривой с половиной.'}</p>
         </section>
       </div>
 
@@ -286,6 +313,9 @@ export const RadioactiveDecayLab: React.FC = () => {
                   <button
                     key={cnt}
                     type="button"
+                    disabled={mode === 'labwork'}
+                    aria-label={`Начальное число ядер: ${cnt}`}
+                    aria-pressed={initialCount === cnt}
                     onClick={() => {
                       labAudio.playClick();
                       setInitialCount(cnt);
@@ -294,7 +324,7 @@ export const RadioactiveDecayLab: React.FC = () => {
                     className={`rounded border py-1 font-semibold ${
                       initialCount === cnt
                         ? 'border-sky-600 bg-sky-50 text-sky-800'
-                        : 'border-slate-200 bg-white text-slate-600'
+                        : mode === 'labwork' ? 'border-slate-100 bg-slate-50 text-slate-400' : 'border-slate-200 bg-white text-slate-600'
                     }`}
                   >
                     {cnt}
@@ -309,7 +339,7 @@ export const RadioactiveDecayLab: React.FC = () => {
                   <span>Период полураспада T½ (с)</span>
                   <span className="font-mono-tech text-emerald-700">{halfLifeS.toFixed(1)} с</span>
                 </div>
-                <input
+                <input aria-label="Период полураспада, с"
                   type="range"
                   min={1}
                   max={20}
@@ -350,7 +380,7 @@ export const RadioactiveDecayLab: React.FC = () => {
           <LabWorkPanel
             goal="Определить неизвестный период полураспада T½ образца, наблюдая за уменьшением числа ядер вдвое."
             steps={[
-              'Запустите опыт и следите за моментом, когда N(t) уменьшится с 1024 до 512.',
+              'Нажмите «Продолжить» и следите за первым отсчётом N(t) ≤ 512 из 1024 ядер.',
               'Запишите время t₁/₂ и при желании проверьте ещё через один интервал (до 256).',
               'Введите найденный период полураспада T½ ниже.',
             ]}
@@ -358,7 +388,8 @@ export const RadioactiveDecayLab: React.FC = () => {
             targetUnit="с"
             referenceValue={HIDDEN_HALF_LIFE_S}
             tolerancePercent={10}
-            hintText="Зафиксируйте момент, когда число синих ядер уменьшается ровно вдвое."
+            hintText="Из-за случайности распада число ядер может перескочить точную половину. Важен первый отсчёт N ≤ N₀/2."
+            disabledReason={halfTime === null ? "Сначала запусти опыт и дождись, когда число ядер станет не больше половины начального." : undefined}
           />
         )}
 
@@ -387,6 +418,7 @@ export const RadioactiveDecayLab: React.FC = () => {
               </button>
               {records.length > 0 && (
                 <button
+                  aria-label="Очистить таблицу"
                   type="button"
                   onClick={() => {
                     labAudio.playClick();
@@ -413,10 +445,11 @@ export const RadioactiveDecayLab: React.FC = () => {
                 <tr key={r.id}>
                   <td className="py-1">{r.timeS.toFixed(1)}</td>
                   <td className="py-1 font-semibold text-sky-700">{r.remaining}</td>
-                  <td className="py-1 text-emerald-600">{r.expected.toFixed(0)}</td>
+                  <td className="py-1 text-emerald-600">{mode === 'labwork' ? '—' : r.expected.toFixed(0)}</td>
                   <td className="py-1 text-right">
                     <button
-                      type="button"
+                      aria-label="Удалить замер"
+                          type="button"
                       onClick={() => {
                         labAudio.playClick();
                         setRecords((prev) => prev.filter((i) => i.id !== r.id));

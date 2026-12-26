@@ -5,6 +5,7 @@ import { labAudio } from '../../utils/sound';
 interface RefractionCanvasProps {
   params: RefractionParams;
   showAngles: boolean;
+  hideIndex?: boolean;
   onChangeAngle: (deg: number) => void;
 }
 
@@ -45,6 +46,7 @@ function drawRayArrow(
 export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
   params,
   showAngles,
+  hideIndex = false,
   onChangeAngle,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -52,13 +54,15 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
 
   const paramsRef = useRef(params);
   const showAngRef = useRef(showAngles);
+  const hideIndexRef = useRef(hideIndex);
   const onChangeRef = useRef(onChangeAngle);
 
   useEffect(() => {
     paramsRef.current = params;
     showAngRef.current = showAngles;
+    hideIndexRef.current = hideIndex;
     onChangeRef.current = onChangeAngle;
-  }, [params, showAngles, onChangeAngle]);
+  }, [params, showAngles, hideIndex, onChangeAngle]);
 
   const dragRef = useRef<{
     active: boolean;
@@ -110,14 +114,16 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
       ctx.strokeStyle = '#38BDF8';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      if (cur.n2 >= cur.n1) {
-        ctx.arc(cx, cy, rDisk * 0.86, 0, Math.PI, false);
-      } else {
-        ctx.arc(cx, cy, rDisk * 0.86, Math.PI, Math.PI * 2, false);
+      if (cur.n2 !== cur.n1) {
+        if (cur.n2 > cur.n1) {
+          ctx.arc(cx, cy, rDisk * 0.86, 0, Math.PI, false);
+        } else {
+          ctx.arc(cx, cy, rDisk * 0.86, Math.PI, Math.PI * 2, false);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
       }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
       ctx.restore();
 
       // Goniometer ring
@@ -140,6 +146,10 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
         ctx.moveTo(cx + Math.cos(rad) * inner, cy + Math.sin(rad) * inner);
         ctx.lineTo(cx + Math.cos(rad) * rDisk, cy + Math.sin(rad) * rDisk);
         ctx.stroke();
+        if (deg % 30 === 0) {
+          const fromNormal = Math.abs(90 - (deg % 180));
+          ctx.fillText(String(fromNormal), cx + Math.cos(rad) * (rDisk + 10), cy + Math.sin(rad) * (rDisk + 10));
+        }
       }
       ctx.restore();
 
@@ -190,7 +200,7 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
       // Reflected ray
       const refX = cx + Math.sin(aRad) * rayLen;
       const refY = cy - Math.cos(aRad) * rayLen;
-      drawRayArrow(
+      if (Math.abs(cur.n1 - cur.n2) > 1e-9) drawRayArrow(
         ctx,
         cx,
         cy,
@@ -220,7 +230,7 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
         ctx.fillStyle = '#FDA4AF';
         ctx.font = '700 11.5px system-ui, sans-serif';
         ctx.textAlign = 'right';
-        ctx.fillText(`α = ${res.incidentDeg.toFixed(1)}°`, cx - 18, cy - 48);
+        ctx.fillText(`α = ${res.incidentDeg.toFixed(2)}°`, cx - 18, cy - 48);
 
         if (res.refractedDeg !== null && res.refractedDeg > 2) {
           const bRad = (res.refractedDeg * Math.PI) / 180;
@@ -231,7 +241,7 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
 
           ctx.fillStyle = '#6EE7B7';
           ctx.textAlign = 'left';
-          ctx.fillText(`β = ${res.refractedDeg.toFixed(1)}°`, cx + 18, cy + 56);
+          ctx.fillText(`β = ${res.refractedDeg.toFixed(2)}°`, cx + 18, cy + 56);
         }
         ctx.restore();
       }
@@ -242,16 +252,18 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
       ctx.fillStyle = '#E2E8F0';
       ctx.textAlign = 'left';
       ctx.fillText(`Среда 1: n₁ = ${cur.n1.toFixed(2)}`, 16, 24);
-      ctx.fillText(`Среда 2: n₂ = ${cur.n2.toFixed(2)}`, 16, height - 16);
+      ctx.fillText(hideIndexRef.current ? 'Среда 2: n₂ = ?' : `Среда 2: n₂ = ${cur.n2.toFixed(2)}`, 16, height - 16);
       ctx.fillStyle = '#94A3B8';
       ctx.font = '500 11px system-ui, sans-serif';
       ctx.textAlign = 'right';
-      ctx.fillText('Потяните лазер, чтобы изменить угол α', width - 16, 24);
+      ctx.fillText('Перемещайте лазер', width - 16, 24);
 
       if (res.isTotalInternalReflection) {
         ctx.fillStyle = '#FDA4AF';
         ctx.font = '700 12px system-ui, sans-serif';
-        ctx.fillText('Полное внутреннее отражение (ПВО)!', width - 16, height - 16);
+        ctx.fillText('ПВО: луч отражается', width - 16, 43);
+      } else if (res.refractedDeg !== null && Math.abs(res.refractedDeg - 90) < 1e-6) {
+        ctx.fillText('Критический угол: β = 90°', width - 16, 43);
       }
       ctx.restore();
     };
@@ -260,7 +272,7 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
     const observer = new ResizeObserver(draw);
     observer.observe(container);
     return () => observer.disconnect();
-  }, [params, showAngles]);
+  }, [params, showAngles, hideIndex]);
 
   const updateAngleFromPointer = (clientX: number, clientY: number): void => {
     const canvas = canvasRef.current;
@@ -278,7 +290,13 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
     <div ref={containerRef} className="relative h-full min-h-[370px] w-full select-none overflow-hidden">
       <canvas
         ref={canvasRef}
+        role="img"
+        aria-label="Оптический диск: красный падающий луч, жёлтый отражённый, зелёный преломлённый. Угол меняется перемещением лазера или через панель."
         onPointerDown={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+          if (x > dragRef.current.cx + 14 || y > dragRef.current.cy + 14) return;
           dragRef.current.active = true;
           dragRef.current.pointerId = e.pointerId;
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -291,6 +309,12 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
           }
         }}
         onPointerUp={(e) => {
+          if (dragRef.current.pointerId === e.pointerId) {
+            dragRef.current.active = false;
+            dragRef.current.pointerId = null;
+          }
+        }}
+        onPointerCancel={(e) => {
           if (dragRef.current.pointerId === e.pointerId) {
             dragRef.current.active = false;
             dragRef.current.pointerId = null;

@@ -15,6 +15,7 @@ export interface GasParams {
 }
 
 export interface GasMetrics {
+  moles: number;
   pressureKpa: number;
   volumeL: number;
   temperatureK: number;
@@ -35,7 +36,7 @@ export function computeGasState(params: GasParams): GasMetrics {
 
   if (params.process === 'isobaric') {
     pKpa = Math.max(20, params.fixedPressureKpa);
-    V = Math.min(3.5, Math.max(0.2, (nu * R_GAS * T) / pKpa));
+    V = (nu * R_GAS * T) / pKpa;
   }
 
   const pvProductJ = pKpa * V; // kPa * L = J
@@ -43,6 +44,7 @@ export function computeGasState(params: GasParams): GasMetrics {
   const avgKineticEnergyJ = 1.5 * kBoltzmann * T;
 
   return {
+    moles: nu,
     pressureKpa: pKpa,
     volumeL: V,
     temperatureK: T,

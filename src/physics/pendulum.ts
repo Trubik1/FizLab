@@ -26,6 +26,7 @@ export interface PendulumMetrics {
   kineticEnergyJ: number;
   totalEnergyJ: number;
   maxSpeedMs: number;
+  tensionN?: number;
 }
 
 export function computePendulumMetrics(
@@ -50,6 +51,7 @@ export function computePendulumMetrics(
     kineticEnergyJ,
     totalEnergyJ: potentialEnergyJ + kineticEnergyJ,
     maxSpeedMs: Math.abs(v),
+    tensionN: m * (EARTH_G * Math.cos(state.angleRad) + v * v / l),
   };
 }
 

@@ -11,6 +11,8 @@ import { CircuitsCanvas } from './CircuitsCanvas';
 
 interface CircuitRecord {
   id: number;
+  sourceKey: string;
+  isClosed: boolean;
   rOhm: number;
   currentA: number;
   voltageV: number;
@@ -26,12 +28,39 @@ const CIRCUITS_PRESETS: LabPreset[] = [
   {
     id: 'short',
     label: 'Виртуальное КЗ (R=0)',
-    description: 'Короткое замыкание: Iкз = ℰ/r = 6 А, U = 0, срабатывание защиты',
+    description: 'Короткое замыкание: Iкз = ℰ/r = 6 А, U = 0, вся мощность выделяется внутри источника',
   },
 ];
 
 const HIDDEN_EMF_V = 9.0;
 const HIDDEN_R_OHM = 1.5;
+let recordCounter = 0;
+
+interface NumberRangeProps { label: string; unit: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void; }
+const NumberRange: React.FC<NumberRangeProps> = ({label, unit, value, min, max, step, onChange}) => {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft !== null && draft.trim() && Number.isFinite(Number(draft))) {
+      const clamped = Math.max(min, Math.min(max, Number(draft)));
+      const quantized = Math.max(min, Math.min(max, min + Math.round((clamped-min)/step)*step));
+      onChange(Number(quantized.toFixed(2)));
+    }
+    setDraft(null);
+  };
+  return <div>
+    <label className="mb-1 flex items-center justify-between gap-2 font-semibold">
+      <span>{label} ({unit})</span>
+      <input aria-label={label+' — число, '+unit} type="number" min={min} max={max} step={step}
+        value={draft ?? value} onChange={e=>{
+          setDraft(e.target.value);
+          const v = Number(e.target.value);
+          if (e.target.value.trim() && Number.isFinite(v) && v >= min && v <= max && e.target.validity.stepMismatch === false) onChange(v);
+        }} onBlur={commit} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}
+        className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-right font-bold text-sky-700"/>
+    </label>
+    <input aria-label={label+', '+unit} type="range" min={min} max={max} step={step} value={value} onChange={e=>{setDraft(null);onChange(Number(e.target.value));}} className="h-2 w-full cursor-pointer accent-sky-600" />
+  </div>;
+};
 
 export const CircuitsLab: React.FC = () => {
   const [mode, setMode] = useState<LabMode>('free');
@@ -40,19 +69,32 @@ export const CircuitsLab: React.FC = () => {
   const [loadR, setLoadR] = useState<number>(5.0);
   const [isClosed, setIsClosed] = useState<boolean>(true);
   const [showVectors, setShowVectors] = useState<boolean>(true);
-  const [records, setRecords] = useState<CircuitRecord[]>([]);
+  const [allRecords, setRecords] = useState<CircuitRecord[]>([]);
+  const [labLoadR, setLabLoadR] = useState(4.5);
+  const [labClosed, setLabClosed] = useState(true);
+  const setCurrentR = mode === 'labwork' ? setLabLoadR : setLoadR;
+  const setCurrentClosed = mode === 'labwork' ? setLabClosed : setIsClosed;
+  const activeR = mode === 'labwork' ? labLoadR : loadR;
+  const activeClosed = mode === 'labwork' ? labClosed : isClosed;
 
   const params: CircuitParams = {
     emfV: mode === 'labwork' ? HIDDEN_EMF_V : emfV,
     internalResistanceOhm: mode === 'labwork' ? HIDDEN_R_OHM : internalR,
-    loadResistanceOhm: loadR,
-    isClosed,
+    loadResistanceOhm: activeR,
+    isClosed: activeClosed,
   };
 
   const metrics = computeCircuit(params);
+  const seriesKey = mode + ':' + params.emfV + ':' + params.internalResistanceOhm;
+  const records = allRecords.filter(r=>r.sourceKey===seriesKey);
+  const clearSeries = () => setRecords(prev=>prev.filter(r=>r.sourceKey!==seriesKey));
+  const distinctClosed = new Set(records.filter(r=>r.isClosed && r.rOhm>0).map(r=>r.rOhm)).size;
+  const openMeasured = records.some(r=>!r.isClosed);
+  const workReady = openMeasured && distinctClosed>=3;
+  const disabledReason = workReady ? undefined : 'Запишите ЭДС при разомкнутом ключе и три замера при разных ненулевых R (сейчас '+distinctClosed+'/3).';
 
   const handleApplyPreset = (presetId: string): void => {
-    setMode('free');
+    if (mode==='labwork') return;
     setIsClosed(true);
     setEmfV(6.0);
     setInternalR(1.0);
@@ -69,13 +111,16 @@ export const CircuitsLab: React.FC = () => {
     labAudio.playRecord();
     setRecords((prev) => [
       {
-        id: Date.now(),
-        rOhm: loadR,
+        id: ++recordCounter,
+        sourceKey: seriesKey,
+        isClosed: activeClosed,
+        rOhm: activeR,
         currentA: metrics.currentA,
         voltageV: metrics.terminalVoltageV,
         powerW: metrics.loadPowerW,
       },
-      ...prev.slice(0, 9),
+      ...prev.filter(r=>r.sourceKey!==seriesKey),
+      ...prev.filter(r=>r.sourceKey===seriesKey).filter(r=>r.rOhm!==activeR || r.isClosed!==activeClosed).slice(0, 29),
     ]);
   };
 
@@ -86,17 +131,14 @@ export const CircuitsLab: React.FC = () => {
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
             gradeLabel="10 класс • Постоянный ток"
-            title="6. Закон Ома для полной цепи"
+            title="7. Закон Ома для полной цепи"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
               setMode(m);
-              if (m === 'labwork') {
-                setLoadR(4.5);
-                setIsClosed(true);
-              }
             }}
-            presets={CIRCUITS_PRESETS}
+            presets={mode==='free' ? CIRCUITS_PRESETS : []}
+            vectorLabel="Точки тока"
             onApplyPreset={handleApplyPreset}
             showVectors={showVectors}
             onToggleVectors={() => {
@@ -105,8 +147,11 @@ export const CircuitsLab: React.FC = () => {
             }}
             onReset={() => {
               labAudio.playClick();
-              setLoadR(5.0);
-              setIsClosed(true);
+              clearSeries();
+              setCurrentR(mode==='labwork'?4.5:5);
+              setCurrentClosed(true);
+              if(mode==='free') { setEmfV(6); setInternalR(1); }
+              setShowVectors(true);
             }}
           />
 
@@ -120,7 +165,7 @@ export const CircuitsLab: React.FC = () => {
                 type="button"
                 onClick={() => {
                   labAudio.playClick();
-                  setLoadR(5.0);
+                  setCurrentR(5.0);
                 }}
                 className="rounded-lg bg-red-600 px-2.5 py-1 text-white hover:bg-red-700"
               >
@@ -129,16 +174,17 @@ export const CircuitsLab: React.FC = () => {
             </div>
           )}
 
-          <div className="min-h-[380px] flex-1 lg:min-h-[430px]">
+          <div className="h-[340px] lg:h-[430px]">
             <CircuitsCanvas
               params={params}
               metrics={metrics}
               showVectors={showVectors}
               hideSourceLabels={mode === 'labwork'}
-              onToggleSwitch={() => setIsClosed((c) => !c)}
+              onToggleSwitch={() => setCurrentClosed((c) => !c)}
             />
           </div>
 
+          <p className="px-3 py-1.5 text-center text-xs text-slate-600">Нажмите на ключ на схеме или в панели параметров. V подключён к клеммам источника.</p>
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
             <div>
               <div className="text-[11px] font-medium text-slate-500">Ток в цепи I</div>
@@ -147,7 +193,7 @@ export const CircuitsLab: React.FC = () => {
               </div>
             </div>
             <div>
-              <div className="text-[11px] font-medium text-slate-500">Напряжение U</div>
+              <div className="text-[11px] font-medium text-slate-500">Напряжение на клеммах U</div>
               <div className="font-mono-tech text-sm font-bold text-emerald-600">
                 {metrics.terminalVoltageV.toFixed(2)} В
               </div>
@@ -155,13 +201,13 @@ export const CircuitsLab: React.FC = () => {
             <div>
               <div className="text-[11px] font-medium text-slate-500">Мощность Pнаг</div>
               <div className="font-mono-tech text-sm font-bold text-slate-800">
-                {metrics.loadPowerW.toFixed(2)} Вт
+                {mode==='labwork'?'—':metrics.loadPowerW.toFixed(2)+' Вт'}
               </div>
             </div>
             <div>
               <div className="text-[11px] font-medium text-slate-500">КПД η</div>
               <div className="font-mono-tech text-sm font-bold text-sky-700">
-                {metrics.efficiencyPct === null ? '—' : `${metrics.efficiencyPct.toFixed(1)}%`}
+                {mode==='labwork' || metrics.efficiencyPct === null ? '—' : `${metrics.efficiencyPct.toFixed(1)}%`}
               </div>
             </div>
           </div>
@@ -171,15 +217,18 @@ export const CircuitsLab: React.FC = () => {
           <div className="mb-2 flex items-center gap-2">
             <Activity className="h-4 w-4 text-sky-600" />
             <h3 className="text-xs font-bold tracking-wide text-slate-800 uppercase">
-              Вольт-амперная характеристика источника U(I) по замерам
+              Вольт-амперная характеристика источника U(I)
             </h3>
           </div>
+          <p className="mb-2 text-xs text-slate-600">{mode==='labwork'?'Точки — измерения скрытого источника.':'Пунктир — U = ℰ − rI, точки — измерения текущего источника. При смене ℰ или r выбирается другая серия.'}</p>
           <LiveChartCanvas
             mode="scatter-line"
             points={records.map((r) => ({ x: r.currentA, y: r.voltageV }))}
-            slope={0}
-            maxX={Math.ceil(metrics.shortCircuitCurrentA + 1)}
-            maxY={Math.ceil(params.emfV + 1)}
+            slope={-params.internalResistanceOhm}
+            intercept={params.emfV}
+            showTheory={mode==='free'}
+            maxX={mode==='free'?metrics.shortCircuitCurrentA:Math.max(1,...records.map(r=>r.currentA))*1.08}
+            maxY={mode==='free'?params.emfV:Math.max(1,...records.map(r=>r.voltageV))*1.08}
             xLabel="I, А"
             yLabel="U, В"
           />
@@ -198,103 +247,24 @@ export const CircuitsLab: React.FC = () => {
               type="button"
               onClick={() => {
                 labAudio.playClick();
-                setIsClosed((c) => !c);
+                setCurrentClosed((c) => !c);
               }}
               className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                isClosed
+                activeClosed
                   ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
                   : 'bg-red-50 text-red-700 ring-1 ring-red-200'
               }`}
             >
-              {isClosed ? 'Ключ замкнут' : 'Ключ разомкнут'}
+              {activeClosed ? 'Ключ замкнут' : 'Ключ разомкнут'}
             </button>
           </div>
 
           <div className="space-y-3 text-xs">
-            {mode === 'free' && (
-              <>
-                <div>
-                  <div className="mb-1 flex justify-between">
-                    <span className="font-semibold text-slate-700">ЭДС источника ℰ (В)</span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={12}
-                      step={0.5}
-                      value={emfV}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
-                        if (Number.isFinite(v) && v >= 0.5) setEmfV(Math.min(v, 24));
-                      }}
-                      className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
-                    />
-                  </div>
-                  <input
-                    type="range"
-                    min={1}
-                    max={12}
-                    step={0.5}
-                    value={Math.min(emfV, 12)}
-                    onChange={(e) => setEmfV(Number(e.target.value))}
-                    className="h-2 w-full cursor-pointer accent-sky-600"
-                  />
-                </div>
-
-                <div>
-                  <div className="mb-1 flex justify-between">
-                    <span className="font-semibold text-slate-700">Внутреннее r (Ом)</span>
-                    <input
-                      type="number"
-                      min={0.1}
-                      max={5}
-                      step={0.1}
-                      value={internalR}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
-                        if (Number.isFinite(v) && v >= 0.1) setInternalR(Math.min(v, 10));
-                      }}
-                      className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-red-600"
-                    />
-                  </div>
-                  <input
-                    type="range"
-                    min={0.1}
-                    max={5}
-                    step={0.1}
-                    value={Math.min(internalR, 5)}
-                    onChange={(e) => setInternalR(Number(e.target.value))}
-                    className="h-2 w-full cursor-pointer accent-red-600"
-                  />
-                </div>
-              </>
-            )}
-
-            <div>
-              <div className="mb-1 flex justify-between">
-                <span className="font-semibold text-slate-700">Нагрузка реостата R (Ом)</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  step={0.5}
-                  value={loadR}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 0) setLoadR(Math.min(v, 200));
-                  }}
-                  className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700"
-                />
-              </div>
-              <input
-                type="range"
-                min={0.5}
-                max={30}
-                step={0.5}
-                value={Math.min(Math.max(loadR, 0.5), 30)}
-                onChange={(e) => setLoadR(Number(e.target.value))}
-                className="h-2 w-full cursor-pointer accent-emerald-600"
-              />
-            </div>
+            {mode==='free' && <>
+              <NumberRange label="ЭДС источника ℰ" unit="В" value={emfV} min={1} max={12} step={.5} onChange={setEmfV}/>
+              <NumberRange label="Внутреннее сопротивление r" unit="Ом" value={internalR} min={.1} max={5} step={.1} onChange={setInternalR}/>
+            </>}
+            <NumberRange label="Нагрузка реостата R" unit="Ом" value={activeR} min={0} max={100} step={.5} onChange={setCurrentR}/>
           </div>
         </div>
 
@@ -304,12 +274,12 @@ export const CircuitsLab: React.FC = () => {
               {
                 label: '1. Закон Ома для полной цепи',
                 symbolic: 'I = ℰ / (R + r)',
-                substituted: isClosed ? `${params.emfV} / (${loadR} + ${params.internalResistanceOhm})` : 'цепь разомкнута',
+                substituted: activeClosed ? `${params.emfV} / (${activeR} + ${params.internalResistanceOhm})` : 'цепь разомкнута',
                 result: `${metrics.currentA.toFixed(2)} А`,
                 accentClass: 'text-sky-700',
               },
               {
-                label: '2. Напряжение на нагрузке',
+                label: '2. Напряжение на клеммах',
                 symbolic: 'U = ℰ − I · r',
                 substituted: `${params.emfV} − ${metrics.currentA.toFixed(2)} · ${params.internalResistanceOhm}`,
                 result: `${metrics.terminalVoltageV.toFixed(2)} В`,
@@ -329,10 +299,11 @@ export const CircuitsLab: React.FC = () => {
             goal="Определить ЭДС (ℰ) и внутреннее сопротивление (r) источника тока по показаниям амперметра и вольтметра."
             steps={[
               'Разомкните ключ и снимите ЭДС источника ℰ по вольтметру.',
-              'Замкните ключ и запишите 3–4 пары (I, U) при разных положениях реостата R.',
-              'Вычислите внутреннее сопротивление r = (ℰ − U) / I и проверьте ответ.',
+              'Замкните ключ и запишите не менее трёх пар (I, U) при разных R > 0.',
+              'Для каждой пары найдите r = (ℰ − U) / I. Вычислите среднее значение r и проверьте ответ.',
             ]}
-            targetLabel="Внутреннее сопротивление r"
+            disabledReason={disabledReason}
+            targetLabel="Среднее внутреннее сопротивление r"
             targetUnit="Ом"
             referenceValue={HIDDEN_R_OHM}
             tolerancePercent={6}
@@ -357,8 +328,9 @@ export const CircuitsLab: React.FC = () => {
                   type="button"
                   onClick={() => {
                     labAudio.playClick();
-                    setRecords([]);
+                    clearSeries();
                   }}
+                  aria-label="Очистить текущую серию"
                   className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-red-600"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -371,6 +343,7 @@ export const CircuitsLab: React.FC = () => {
             <table className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
+                  <th className="py-1 pr-2">Ключ</th>
                   <th className="py-1 pr-2">R, Ом</th>
                   <th className="py-1 pr-2">I, А</th>
                   <th className="py-1 pr-2">U, В</th>
@@ -381,13 +354,14 @@ export const CircuitsLab: React.FC = () => {
               <tbody className="font-mono-tech divide-y divide-slate-100">
                 {records.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-4 text-center font-sans text-slate-400">
+                    <td colSpan={6} className="py-4 text-center font-sans text-slate-400">
                       Нажмите «В таблицу», чтобы зафиксировать замер
                     </td>
                   </tr>
                 ) : (
                   records.map((r) => (
                     <tr key={r.id}>
+                      <td className="py-1 pr-2">{r.isClosed ? 'Замкн.' : 'Разомкн.'}</td>
                       <td className="py-1 pr-2">{r.rOhm.toFixed(1)}</td>
                       <td className="py-1 pr-2 font-semibold text-sky-700">
                         {r.currentA.toFixed(2)}
@@ -401,6 +375,7 @@ export const CircuitsLab: React.FC = () => {
                             labAudio.playClick();
                             setRecords((prev) => prev.filter((item) => item.id !== r.id));
                           }}
+                          aria-label={"Удалить измерение R="+r.rOhm+" Ом"}
                           className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
                         >
                           <X className="h-3.5 w-3.5" />

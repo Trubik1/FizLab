@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { type CollisionParams, computeCollisionOutcome } from '../../physics/collisions';
+import { type CollisionParams, stepCollision, COLLISION_CART_WIDTH_M, collisionRunId } from '../../physics/collisions';
 import { labAudio } from '../../utils/sound';
 
 export interface CollisionTelemetry {
@@ -8,6 +8,7 @@ export interface CollisionTelemetry {
   v1Ms: number;
   v2Ms: number;
   collided: boolean;
+  runId: string;
 }
 
 interface CollisionsCanvasProps {
@@ -80,6 +81,8 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
     onTelRef.current = onTelemetry;
   }, [params, showVectors, timeScale, isPaused, onTelemetry]);
 
+  const runId = useRef(collisionRunId(params, resetSignal));
+  const afterTimeRef = useRef(0);
   const simRef = useRef({
     x1M: -1.4,
     x2M: 0.8,
@@ -89,6 +92,10 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
   });
 
   useEffect(() => {
+    const nextRun = collisionRunId(paramsRef.current, resetSignal);
+    if (nextRun === runId.current) return;
+    runId.current = nextRun;
+    afterTimeRef.current = 0;
     simRef.current = {
       x1M: -1.4,
       x2M: 0.8,
@@ -133,29 +140,19 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
       lastTime = now;
 
       const cur = paramsRef.current;
-      const s = simRef.current;
-      const cartGapM = 0.52;
-
-      if (!isPausedRef.current) {
+      const willCollide = cur.u1Ms > cur.u2Ms;
+      let s = simRef.current;
+      if (!isPausedRef.current && afterTimeRef.current < 0.8) {
         const dt = realDt * timeScaleRef.current;
-        s.x1M += s.v1Ms * dt;
-        s.x2M += s.v2Ms * dt;
-
-        if (!s.collided && s.v1Ms > s.v2Ms && s.x2M - s.x1M <= cartGapM) {
-          const outcome = computeCollisionOutcome(cur);
-          s.x1M = s.x2M - cartGapM;
-          s.v1Ms = outcome.v1Ms;
-          s.v2Ms = outcome.v2Ms;
-          s.collided = true;
-          labAudio.playClick();
-        }
+        const next = stepCollision(s, cur, dt);
+        if (!s.collided && next.collided) labAudio.playClick();
+        if (next.collided || !willCollide) afterTimeRef.current += dt;
+        simRef.current = s = next;
       }
-
       if (now - lastTel > 55 && onTelRef.current) {
         lastTel = now;
-        onTelRef.current({ ...s });
+        onTelRef.current({ ...s, runId: runId.current });
       }
-
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, width, height);
 
@@ -177,8 +174,9 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
       }
 
       const railY = Math.round(height * 0.65);
-      const pxPerM = Math.max(60, (width - 80) / 6.0);
-      const originX = Math.round(width * 0.5);
+      const pxPerM = (width - 64) / Math.max(3.0, Math.abs(s.x2M - s.x1M) + 2.1);
+      const centerM = (s.x1M + s.x2M) / 2;
+      const originX = Math.round(width * 0.5) - centerM * pxPerM;
       const mToX = (m: number): number => originX + m * pxPerM;
 
       // Rail
@@ -195,7 +193,7 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
         label: string
       ): void => {
         const cx = mToX(xM);
-        const w = 52 + Math.round(massKg * 10);
+        const w = COLLISION_CART_WIDTH_M * pxPerM;
         const h = 38;
         const left = cx - w / 2;
         const top = railY - h - 8;
@@ -212,22 +210,26 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
         // Wheels
         ctx.fillStyle = '#1E293B';
         ctx.beginPath();
-        ctx.arc(left + 12, railY - 4, 5, 0, Math.PI * 2);
-        ctx.arc(left + w - 12, railY - 4, 5, 0, Math.PI * 2);
+        const wheelRadius = Math.min(5, w * 0.10);
+        ctx.arc(left + w * 0.2, railY - 4, wheelRadius, 0, Math.PI * 2);
+        ctx.arc(left + w * 0.8, railY - 4, wheelRadius, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.fillStyle = '#0F172A';
         ctx.font = '700 11px system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(`${label}: ${massKg.toFixed(1)}кг`, cx, top + 16);
+        if (w > 18) ctx.fillText(label, cx, top + 23);
+        const laneX = label === 'Т1' ? width * 0.25 : width * 0.75;
+        ctx.fillStyle = stroke;
+        ctx.fillText(`${label}: m=${massKg.toFixed(1)} кг`, laneX, 63);
         ctx.font = '600 10.5px ui-monospace, Consolas, monospace';
-        ctx.fillText(`v=${velMs.toFixed(2)}м/с`, cx, top + 30);
+        ctx.fillText(`v=${velMs.toFixed(2)} м/с`, laneX, 80);
 
         if (showVecRef.current) {
           drawMomentumArrow(
             ctx,
             cx,
-            top - 16,
+            top - (label === "Т1" ? 24 : 53),
             massKg * velMs,
             stroke,
             `p=${(massKg * velMs).toFixed(2)}`
@@ -244,7 +246,7 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
       ctx.font = '700 12px system-ui, sans-serif';
       ctx.textAlign = 'left';
       ctx.fillText(
-        s.collided ? 'Соударение произошло (после)' : 'Движение до столкновения (до)',
+        s.collided ? 'Соударение произошло (после)' : willCollide ? 'Движение до столкновения' : 'Тележки не столкнутся',
         16,
         24
       );
@@ -262,7 +264,7 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
 
   return (
     <div ref={containerRef} className="relative h-full min-h-[340px] w-full select-none overflow-hidden">
-      <canvas ref={canvasRef} className="block h-full w-full" />
+      <canvas role="img" aria-label="Две тележки на горизонтальной направляющей, их движение и столкновение" ref={canvasRef} className="block h-full w-full" />
     </div>
   );
 };

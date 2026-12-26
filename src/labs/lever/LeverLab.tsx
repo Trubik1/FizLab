@@ -137,57 +137,45 @@ export const LeverLab: React.FC = () => {
       ctx.arc(0, 0, 5, 0, Math.PI * 2);
       ctx.fill();
 
-      // Lever arm brackets above beam
-      const x1 = -Math.max(0.18, cur.l1M) * armPx;
-      const x2 = Math.max(0.18, cur.l2M) * armPx;
-
-      ctx.strokeStyle = '#0284C7';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(0, -24);
-      ctx.lineTo(x1, -24);
-      ctx.stroke();
-      ctx.fillStyle = '#0369A1';
-      ctx.font = '700 10.5px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(`l₁ = ${cur.l1M.toFixed(1)} м`, x1 / 2, -30);
-
-      ctx.strokeStyle = '#059669';
-      ctx.beginPath();
-      ctx.moveTo(0, -24);
-      ctx.lineTo(x2, -24);
-      ctx.stroke();
-      ctx.fillStyle = '#059669';
-      ctx.fillText(`l₂ = ${cur.l2M.toFixed(1)} м`, x2 / 2, -30);
-
-      const drawHangingWeight = (x: number, m: number, color: string): void => {
-        const hookLen = 28;
-        const size = 28 + m * 4.5;
-        // String/hook hanging straight down in beam frame
-        ctx.strokeStyle = '#475569';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(x, 9);
-        ctx.lineTo(x, 9 + hookLen);
-        ctx.stroke();
-
-        ctx.fillStyle = color;
-        ctx.strokeStyle = '#0F172A';
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.roundRect(x - size / 2, 9 + hookLen, size, size * 0.85, 5);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = '700 10.5px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(`${m.toFixed(1)}кг`, x, 9 + hookLen + size * 0.48);
-      };
-
-      drawHangingWeight(x1, cur.m1Kg, '#0284C7');
-      drawHangingWeight(x2, cur.m2Kg, '#059669');
+      // Lever arm distance is measured along the horizontal beam at equilibrium.
+      const x1 = -cur.l1M * armPx;
+      const x2 = cur.l2M * armPx;
+      const angle = tiltRef.current * Math.PI / 180;
+      if (cur.showVectors) {
+        for (const [x, label, color, y] of [[x1, `l₁ = ${cur.l1M.toFixed(1)} м`, '#0284C7', -24], [x2, `l₂ = ${cur.l2M.toFixed(1)} м`, '#059669', -44]] as const) {
+          ctx.strokeStyle = color; ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(x,y); ctx.stroke();
+          ctx.fillStyle = color; ctx.font = '700 10.5px system-ui,sans-serif';
+          ctx.textAlign = 'center'; ctx.fillText(label, x/2, y - 6);
+        }
+      }
       ctx.restore();
+
+      const arrow = (x: number, y: number, dy: number, col: string, label: string) => {
+        ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x,y+dy);ctx.stroke();
+        ctx.beginPath();ctx.moveTo(x,y+dy);ctx.lineTo(x-4,y+dy-Math.sign(dy)*8);
+        ctx.lineTo(x+4,y+dy-Math.sign(dy)*8);ctx.closePath();ctx.fill();
+        ctx.font='700 10.5px system-ui,sans-serif';ctx.textAlign='left';
+        ctx.fillText(label, Math.min(width - 28, x+7), y+dy);
+      };
+      const drawHangingWeight = (x: number, m: number, color: string, label: string): void => {
+        // Transform only the anchor. The suspended weight hangs vertically in world coordinates.
+        const anchorX = cx + x * Math.cos(angle) - 9 * Math.sin(angle);
+        const anchorY = cy + x * Math.sin(angle) + 9 * Math.cos(angle);
+        const hookLen = 24;
+        const size = width < 450 ? 23 + m * 2.5 : 28 + m * 4.5;
+        ctx.strokeStyle = '#475569';ctx.lineWidth = 2;
+        ctx.beginPath();ctx.moveTo(anchorX,anchorY);ctx.lineTo(anchorX,anchorY+hookLen);ctx.stroke();
+        ctx.fillStyle=color;ctx.strokeStyle='#0F172A';ctx.lineWidth=1.8;
+        ctx.beginPath();ctx.roundRect(anchorX-size/2,anchorY+hookLen,size,size*0.85,5);ctx.fill();ctx.stroke();
+        ctx.fillStyle='#FFFFFF';ctx.font='700 10.5px system-ui,sans-serif';ctx.textAlign='center';
+        ctx.fillText(`${m.toFixed(1)} кг`,anchorX,anchorY+hookLen+size*0.48);
+        if (cur.showVectors) arrow(anchorX,anchorY+hookLen+size*0.85, Math.max(12, m * 5), '#DC2626', label);
+      };
+      drawHangingWeight(x1,cur.m1Kg,'#0284C7','F₁');
+      drawHangingWeight(x2,cur.m2Kg,'#059669','F₂');
+      if (cur.showVectors) arrow(cx,cy,-Math.max(18, (cur.m1Kg+cur.m2Kg)*5),'#059669','N');
 
       ctx.fillStyle = cur.metrics.isBalanced ? '#059669' : '#DC2626';
       ctx.font = '700 12px system-ui, sans-serif';
@@ -200,6 +188,7 @@ export const LeverLab: React.FC = () => {
         24
       );
 
+      if (!cur.metrics.isBalanced) { ctx.font = "11px system-ui,sans-serif"; ctx.fillStyle = "#64748B"; ctx.fillText("Наклон — условный индикатор дисбаланса", 16, 42); }
       animId = requestAnimationFrame(render);
     };
 
@@ -248,7 +237,7 @@ export const LeverLab: React.FC = () => {
           />
 
           <div ref={containerRef} className="min-h-[370px] flex-1 lg:min-h-[420px]">
-            <canvas ref={canvasRef} className="block h-full w-full" />
+            <canvas role="img" aria-label="Рычаг с опорой, грузами, плечами и моментами сил" ref={canvasRef} className="block h-full w-full" />
           </div>
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
@@ -308,7 +297,7 @@ export const LeverLab: React.FC = () => {
               <div className="mb-1 flex justify-between font-semibold text-sky-700">
                 <span>Слева: m₁ ({m1Kg.toFixed(1)} кг), l₁ ({l1M.toFixed(2)} м)</span>
               </div>
-              <input
+              <input aria-label="Масса левого груза, кг"
                 type="range"
                 min={0.5}
                 max={5.0}
@@ -317,7 +306,7 @@ export const LeverLab: React.FC = () => {
                 onChange={(e) => setM1Kg(Number(e.target.value))}
                 className="w-full accent-sky-600"
               />
-              <input
+              <input aria-label="Левое плечо, м"
                 type="range"
                 min={0.2}
                 max={1.0}
@@ -332,7 +321,7 @@ export const LeverLab: React.FC = () => {
               <div className="mb-1 flex justify-between font-semibold text-emerald-700">
                 <span>Справа: m₂ ({m2Kg.toFixed(1)} кг), l₂ ({l2M.toFixed(2)} м)</span>
               </div>
-              <input
+              <input aria-label="Масса правого груза, кг"
                 type="range"
                 min={0.5}
                 max={5.0}
@@ -341,7 +330,7 @@ export const LeverLab: React.FC = () => {
                 onChange={(e) => setM2Kg(Number(e.target.value))}
                 className="w-full accent-emerald-600"
               />
-              <input
+              <input aria-label="Правое плечо, м"
                 type="range"
                 min={0.2}
                 max={1.0}
@@ -358,14 +347,14 @@ export const LeverLab: React.FC = () => {
           <LiveFormulaCard
             items={[
               {
-                label: '1. Левый момент',
+                label: '1. Левый момент (горизонтальный рычаг)',
                 symbolic: 'M₁ = m₁ · g · l₁',
                 substituted: `${m1Kg.toFixed(1)} · 9.81 · ${l1M.toFixed(2)}`,
                 result: `${metrics.moment1Nm.toFixed(2)} Н·м`,
                 accentClass: 'text-sky-700',
               },
               {
-                label: '2. Правый момент',
+                label: '2. Правый момент (горизонтальный рычаг)',
                 symbolic: 'M₂ = m₂ · g · l₂',
                 substituted: `${m2Kg.toFixed(1)} · 9.81 · ${l2M.toFixed(2)}`,
                 result: `${metrics.moment2Nm.toFixed(2)} Н·м`,
@@ -384,6 +373,7 @@ export const LeverLab: React.FC = () => {
             targetLabel="Момент силы M₁ = M₂"
             targetUnit="Н·м"
             referenceValue={metrics.moment1Nm}
+            disabledReason={metrics.isBalanced ? undefined : "Рычаг не уравновешен: добейтесь равенства моментов."}
             tolerancePercent={5}
             hintText="Умножьте силу тяжести (m·9.81) на плечо l в метрах."
           />

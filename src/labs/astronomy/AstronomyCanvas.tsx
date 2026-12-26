@@ -104,8 +104,11 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
     impacted: false,
   });
 
+  const resetKey = `${resetSignal}|${isRadialFall}|${params.starMassSolar}|${params.semiMajorAu}|${params.eccentricity}`;
+  const lastResetKey = useRef(resetKey);
   useEffect(() => {
-    if (resetSignal > 0) {
+    if (lastResetKey.current !== resetKey) {
+      lastResetKey.current = resetKey;
       timeYearsRef.current = 0;
       fallStateRef.current = {
         rAu: 0.25,
@@ -114,7 +117,7 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
         impacted: false,
       };
     }
-  }, [resetSignal, isRadialFall]);
+  }, [resetKey]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -354,11 +357,16 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
       ctx.fillStyle = '#94A3B8';
       ctx.font = '500 10.5px system-ui, sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText('Размер звезды увеличен для наглядности • Единицы: а.е., год', 12, 20);
+      if (width < 400) {
+        ctx.fillText('Размер звезды увеличен для наглядности', 12, 18);
+        ctx.fillText('Единицы: а.е., год', 12, 32);
+      } else {
+        ctx.fillText('Размер звезды увеличен для наглядности • Единицы: а.е., год', 12, 20);
+      }
       if (impacted) {
         ctx.fillStyle = '#FCA5A5';
         ctx.font = '700 12px system-ui, sans-serif';
-        ctx.fillText('Касание поверхности звезды (R☉ ≈ 0.00465 а.е.)', 12, 40);
+        ctx.fillText(width < 400 ? 'Касание звезды (R☉ ≈ 0.00465 а.е.)' : 'Касание поверхности звезды (R☉ ≈ 0.00465 а.е.)', 12, width < 400 ? 48 : 40, width - 24);
       }
       ctx.restore();
 
@@ -374,7 +382,7 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
 
   return (
     <div ref={containerRef} className="relative h-full min-h-[370px] w-full select-none overflow-hidden">
-      <canvas ref={canvasRef} className="block h-full w-full" />
+      <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label="Орбитальная траектория, положение планеты и векторы движения" />
     </div>
   );
 };

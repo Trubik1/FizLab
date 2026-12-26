@@ -12,8 +12,8 @@ import { PhotoelectricCanvas } from './PhotoelectricCanvas';
 interface PhotoRecord {
   id: number;
   lambdaNm: number;
-  freqThz: number;
-  uStopV: number;
+  voltageV: number;
+  currentMa: number;
 }
 
 const PHOTO_PRESETS: LabPreset[] = [
@@ -51,10 +51,18 @@ export const PhotoelectricLab: React.FC = () => {
     voltageV,
   };
   const res = computePhotoelectric(params);
+  // A current-voltage characteristic is measured at fixed light and cathode settings.
+  const measurementContext = `${wavelengthNm}|${effectiveWork}|${intensityPct}`;
+  const [recordContext, setRecordContext] = useState('');
+  const activeRecords = recordContext === measurementContext ? records : [];
+  const retardingBracket = activeRecords.some((r) => r.voltageV < 0 && r.currentMa <= 0.005 &&
+    activeRecords.some((other) => other.currentMa > 0.005 && other.voltageV > r.voltageV && other.voltageV - r.voltageV <= 0.101));
+
 
   const handleApplyPreset = (presetId: string): void => {
     labAudio.playClick();
     setMode('free');
+    setRecords([]);
     setWorkFunctionEv(2.3);
     setVoltageV(1.5);
     setIntensityPct(80);
@@ -63,16 +71,16 @@ export const PhotoelectricLab: React.FC = () => {
   };
 
   const handleAddRecord = (): void => {
-    if (!res.hasEmission) return;
     labAudio.playRecord();
-    setRecords((prev) => [
+    setRecordContext(measurementContext);
+    setRecords(() => [
       {
         id: Date.now(),
         lambdaNm: wavelengthNm,
-        freqThz: res.frequencyThz,
-        uStopV: res.stoppingVoltageV,
+        voltageV,
+        currentMa: res.currentMa,
       },
-      ...prev.slice(0, 9),
+      ...activeRecords.slice(0, 19),
     ]);
   };
 
@@ -87,13 +95,16 @@ export const PhotoelectricLab: React.FC = () => {
             onChangeMode={(m) => {
               labAudio.playClick();
               setMode(m);
+              setRecords([]);
               if (m === 'labwork') {
                 setWavelengthNm(360);
-                setVoltageV(-1.0);
+                setVoltageV(0);
+                setIntensityPct(80);
               }
             }}
             presets={PHOTO_PRESETS}
             onApplyPreset={handleApplyPreset}
+            vectorLabel="Подписи"
             showVectors={showVectors}
             onToggleVectors={() => {
               labAudio.playClick();
@@ -115,6 +126,7 @@ export const PhotoelectricLab: React.FC = () => {
               setWorkFunctionEv(2.3);
               setIntensityPct(70);
               setVoltageV(1.5);
+              setRecords([]);
             }}
           />
 
@@ -124,6 +136,7 @@ export const PhotoelectricLab: React.FC = () => {
               result={res}
               timeScale={timeScale}
               isPaused={isPaused}
+              showLabels={showVectors}
             />
           </div>
 
@@ -137,13 +150,13 @@ export const PhotoelectricLab: React.FC = () => {
             <div>
               <div className="text-[11px] font-medium text-slate-500">Kmax электронов</div>
               <div className="font-mono-tech text-sm font-bold text-emerald-600">
-                {res.maxKineticEv.toFixed(2)} эВ
+                {mode === 'labwork' || !res.hasEmission ? '—' : `${res.maxKineticEv.toFixed(2)} эВ`}
               </div>
             </div>
             <div>
               <div className="text-[11px] font-medium text-slate-500">Запирающее Uст</div>
               <div className="font-mono-tech text-sm font-bold text-red-600">
-                {res.stoppingVoltageV.toFixed(2)} В
+                {mode === 'labwork' || !res.hasEmission ? '—' : `${res.stoppingVoltageV.toFixed(2)} В`}
               </div>
             </div>
             <div>
@@ -159,17 +172,18 @@ export const PhotoelectricLab: React.FC = () => {
           <div className="mb-2 flex items-center gap-2">
             <Activity className="h-4 w-4 text-sky-600" />
             <h3 className="text-xs font-bold tracking-wide text-slate-900">
-              Зависимость |Uст| от частоты света ν (ТГц)
+              Вольт-амперная характеристика I(U)
             </h3>
           </div>
           <LiveChartCanvas
             mode="scatter-line"
-            points={records.map((r) => ({ x: r.freqThz, y: r.uStopV }))}
-            slope={0}
-            maxX={1600}
-            maxY={5}
-            xLabel="ν, ТГц"
-            yLabel="Uст, В"
+            points={activeRecords.map((r) => ({ x: r.voltageV, y: r.currentMa })).sort((a,b) => a.x - b.x)}
+            minX={-6}
+            maxX={6}
+            maxY={12}
+            xLabel="U, В"
+            yLabel="I, мА"
+            connectPoints
           />
         </section>
       </div>
@@ -185,7 +199,7 @@ export const PhotoelectricLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Длина волны λ (нм)</span>
-                <input
+                <input aria-label="Длина волны, нм"
                   type="number"
                   min={200}
                   max={750}
@@ -193,12 +207,12 @@ export const PhotoelectricLab: React.FC = () => {
                   value={wavelengthNm}
                   onChange={(e) => {
                     const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 180) setWavelengthNm(Math.min(v, 800));
+                    if (Number.isFinite(v) && v >= 200) setWavelengthNm(Math.min(v, 750));
                   }}
                   className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
                 />
               </div>
-              <input
+              <input aria-label="Длина волны, нм"
                 type="range"
                 min={200}
                 max={750}
@@ -217,7 +231,7 @@ export const PhotoelectricLab: React.FC = () => {
                     {workFunctionEv.toFixed(1)} эВ
                   </span>
                 </div>
-                <input
+                <input aria-label="Работа выхода, эВ"
                   type="range"
                   min={1.5}
                   max={5.0}
@@ -234,7 +248,7 @@ export const PhotoelectricLab: React.FC = () => {
                 <span className="font-semibold text-slate-700">Интенсивность света (%)</span>
                 <span className="font-mono-tech font-bold text-slate-800">{intensityPct}%</span>
               </div>
-              <input
+              <input aria-label="Интенсивность света, %"
                 type="range"
                 min={0}
                 max={100}
@@ -252,10 +266,10 @@ export const PhotoelectricLab: React.FC = () => {
                   {voltageV.toFixed(2)} В
                 </span>
               </div>
-              <input
+              <input aria-label="Напряжение, В"
                 type="range"
-                min={-5.0}
-                max={5.0}
+                min={-6.0}
+                max={6.0}
                 step={0.1}
                 value={voltageV}
                 onChange={(e) => setVoltageV(Number(e.target.value))}
@@ -277,9 +291,9 @@ export const PhotoelectricLab: React.FC = () => {
               },
               {
                 label: '2. Уравнение Эйнштейна',
-                symbolic: 'Kmax = Eγ − A',
-                substituted: `${res.photonEnergyEv.toFixed(2)} − ${effectiveWork.toFixed(2)}`,
-                result: `${res.maxKineticEv.toFixed(2)} эВ`,
+                symbolic: 'Kmax = Eγ − A при Eγ ≥ A',
+                substituted: intensityPct === 0 ? 'Источник выключен' : res.photonEnergyEv < effectiveWork ? 'Eγ < A — электроны не выбиваются' : `${res.photonEnergyEv.toFixed(3)} − ${effectiveWork.toFixed(2)}`,
+                result: res.hasEmission ? `${res.maxKineticEv.toFixed(2)} эВ` : '—',
                 accentClass: 'text-emerald-600',
               },
             ]}
@@ -288,7 +302,8 @@ export const PhotoelectricLab: React.FC = () => {
           <LabWorkPanel
             goal="Определить работу выхода A неизвестного катода, находя запирающее напряжение Uст."
             steps={[
-              'Уменьшайте напряжение U в отрицательную сторону до момента, когда фототок I станет равен 0.00 мА.',
+              'При λ=360 нм и включённом источнике уменьшайте U от нуля. Записывайте U и I в таблицу около границы тока.',
+              'Найдите два соседних значения U с шагом 0,1 В: при одном ток ещё есть, при другом впервые равен 0.00 мА. Оцените |Uст| между ними.',
               'Вычислите энергию фотона Eγ = 1239.8 / λ (в эВ).',
               'Найдите работу выхода A = Eγ − e·|Uст| и проверьте результат.',
             ]}
@@ -296,6 +311,7 @@ export const PhotoelectricLab: React.FC = () => {
             targetUnit="эВ"
             referenceValue={HIDDEN_WORK_EV}
             tolerancePercent={6}
+            disabledReason={!retardingBracket ? "Сначала запишите два соседних замера по обе стороны границы запирания (шаг 0,1 В)." : undefined}
             hintText="При токе I=0 энергия Kmax = |Uст| (в эВ), поэтому A = Eγ − |Uст|."
           />
         )}
@@ -312,8 +328,9 @@ export const PhotoelectricLab: React.FC = () => {
                 <Plus className="h-3.5 w-3.5" />
                 В таблицу
               </button>
-              {records.length > 0 && (
+              {activeRecords.length > 0 && (
                 <button
+                  aria-label="Очистить таблицу"
                   type="button"
                   onClick={() => {
                     labAudio.playClick();
@@ -326,25 +343,27 @@ export const PhotoelectricLab: React.FC = () => {
               )}
             </div>
           </div>
+          <p className="mb-2 text-xs text-slate-600">Замеры относятся к текущим λ, материалу катода и интенсивности.</p>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">λ, нм</th>
-                  <th className="py-1 pr-2">ν, ТГц</th>
-                  <th className="py-1 pr-2">Uст, В</th>
+                  <th className="py-1 pr-2">U, В</th>
+                  <th className="py-1 pr-2">I, мА</th>
                   <th className="py-1 text-right">×</th>
                 </tr>
               </thead>
               <tbody className="font-mono-tech divide-y divide-slate-100">
-                {records.map((r) => (
+                {activeRecords.map((r) => (
                   <tr key={r.id}>
                     <td className="py-1 pr-2">{r.lambdaNm}</td>
-                    <td className="py-1 pr-2 text-sky-700">{r.freqThz.toFixed(0)}</td>
-                    <td className="py-1 pr-2 font-semibold text-red-600">{r.uStopV.toFixed(2)}</td>
+                    <td className="py-1 pr-2 text-sky-700">{r.voltageV.toFixed(2)}</td>
+                    <td className="py-1 pr-2 font-semibold text-red-600">{r.currentMa.toFixed(2)}</td>
                     <td className="py-1 text-right">
                       <button
-                        type="button"
+                        aria-label="Удалить замер"
+                          type="button"
                         onClick={() => {
                           labAudio.playClick();
                           setRecords((prev) => prev.filter((item) => item.id !== r.id));

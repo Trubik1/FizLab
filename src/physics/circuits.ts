@@ -12,6 +12,8 @@ export interface CircuitParams {
 export interface CircuitMetrics {
   currentA: number;
   terminalVoltageV: number;
+  /** Voltage across the external resistor, not across the open switch. */
+  loadVoltageV: number;
   loadPowerW: number;
   internalPowerW: number;
   totalPowerW: number;
@@ -34,6 +36,7 @@ export function computeCircuit(params: CircuitParams): CircuitMetrics {
     return {
       currentA: 0,
       terminalVoltageV: emf,
+      loadVoltageV: 0,
       loadPowerW: 0,
       internalPowerW: 0,
       totalPowerW: 0,
@@ -44,16 +47,17 @@ export function computeCircuit(params: CircuitParams): CircuitMetrics {
   }
 
   const currentA = emf / (R + r);
-  const terminalVoltageV = emf - currentA * r;
+  const terminalVoltageV = currentA * R;
   const loadPowerW = currentA * currentA * R;
   const internalPowerW = currentA * currentA * r;
   const totalPowerW = emf * currentA;
   const efficiencyPct = (R / (R + r)) * 100;
-  const isShortCircuit = R < 0.05;
+  const isShortCircuit = R === 0;
 
   return {
     currentA,
     terminalVoltageV,
+    loadVoltageV: terminalVoltageV,
     loadPowerW,
     internalPowerW,
     totalPowerW,

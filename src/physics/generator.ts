@@ -24,10 +24,16 @@ export interface GeneratorInstant {
   periodS: number;
 }
 
-export function evaluateGenerator(params: GeneratorParams, timeS: number): GeneratorInstant {
+/** Advance an already-established rotor position without altering its past phase. */
+export function advanceGeneratorAngle(angleRad: number, params: GeneratorParams, dtS: number): number {
+  const angle = angleRad + 2 * Math.PI * params.frequencyHz * params.direction * Math.max(0, dtS);
+  return angle % (2 * Math.PI);
+}
+
+/** Instantaneous state at a specified rotor orientation. */
+export function evaluateGeneratorAtAngle(params: GeneratorParams, angleRad: number): GeneratorInstant {
   const sM2 = params.areaCm2 * 1e-4;
   const omega = 2 * Math.PI * params.frequencyHz * params.direction;
-  const angleRad = omega * timeS;
 
   const peakEmfV = params.turns * params.magneticFieldT * sM2 * Math.abs(omega);
   const peakCurrentA = peakEmfV / Math.max(0.5, params.resistanceOhm);
@@ -48,4 +54,9 @@ export function evaluateGenerator(params: GeneratorParams, timeS: number): Gener
     rmsCurrentA,
     periodS,
   };
+}
+
+/** Reference solution when the entire run uses a single unchanging rotation speed. */
+export function evaluateGenerator(params: GeneratorParams, timeS: number): GeneratorInstant {
+  return evaluateGeneratorAtAngle(params, 2 * Math.PI * params.frequencyHz * params.direction * timeS);
 }

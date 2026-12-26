@@ -10,6 +10,7 @@ import type { LabMode, LabPreset } from '../types';
 import { AstronomyCanvas, type AstronomyTelemetry } from './AstronomyCanvas';
 
 interface OrbitRecord {
+  massSolar: number;
   id: number;
   aAu: number;
   e: number;
@@ -27,7 +28,7 @@ const ASTRONOMY_PRESETS: LabPreset[] = [
   {
     id: 'earth',
     label: 'Земля (a=1.0, e=0.017)',
-    description: 'Круговая орбита: T = 1.00 год',
+    description: 'Почти круговая орбита: T = 1.00 год',
   },
   {
     id: 'fall',
@@ -65,9 +66,8 @@ export const AstronomyLab: React.FC = () => {
     impacted: false,
   });
 
-  const [records, setRecords] = useState<OrbitRecord[]>([
-    { id: 1, aAu: 1.0, e: 0.02, periodYr: 1.0, t2: 1.0, a3: 1.0 },
-  ]);
+  const [records, setRecords] = useState<OrbitRecord[]>([]);
+  const currentRecords = records.filter((r) => Math.abs(r.massSolar - starMassSolar) < 1e-8);
 
   const handleTelemetry = useCallback((data: AstronomyTelemetry) => {
     setTelemetry(data);
@@ -88,6 +88,7 @@ export const AstronomyLab: React.FC = () => {
       setSemiMajorAu(1.0);
       setEccentricity(0.017);
     } else if (presetId === 'fall') {
+      setMode('free');
       setStarMassSolar(1.0);
       setIsRadialFall(true);
     }
@@ -95,11 +96,13 @@ export const AstronomyLab: React.FC = () => {
   };
 
   const handleAddRecord = (): void => {
+    if (isRadialFall) return;
     labAudio.playRecord();
     const T = summary.periodYears;
     setRecords((prev) => [
       {
         id: Date.now(),
+        massSolar: starMassSolar,
         aAu: semiMajorAu,
         e: eccentricity,
         periodYr: T,
@@ -127,6 +130,8 @@ export const AstronomyLab: React.FC = () => {
               if (m === 'labwork') {
                 setIsRadialFall(false);
                 setStarMassSolar(1.0);
+                setRecords([]);
+                setResetSignal((n) => n + 1);
               }
             }}
             presets={ASTRONOMY_PRESETS}
@@ -196,7 +201,7 @@ export const AstronomyLab: React.FC = () => {
           </div>
         </section>
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        {!isRadialFall && <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="mb-2 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Activity className="h-4 w-4 text-sky-600" />
@@ -210,14 +215,15 @@ export const AstronomyLab: React.FC = () => {
           </div>
           <LiveChartCanvas
             mode="scatter-line"
-            points={records.map((r) => ({ x: r.a3, y: r.t2 }))}
+            points={currentRecords.map((r) => ({ x: r.a3, y: r.t2 }))}
             slope={1 / Math.max(0.1, starMassSolar)}
-            maxX={12}
-            maxY={12}
+            maxX={Math.max(1, ...currentRecords.map((r) => r.a3)) * 1.12}
+            maxY={Math.max(1, ...currentRecords.map((r) => r.t2)) * 1.12}
             xLabel="a³, а.е.³"
             yLabel="T², год²"
           />
-        </section>
+          <p className="mt-2 text-xs text-slate-600">На графике только орбиты для текущей массы звезды; все замеры с указанием массы сохранены в таблице.</p>
+        </section>}
       </div>
 
       {/* Right: Controls, Formulas / LabWork, Table */}
@@ -229,9 +235,10 @@ export const AstronomyLab: React.FC = () => {
               Параметры орбиты
             </h3>
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-slate-600">
-              <input
+              <input aria-label="Секторы второго закона Кеплера"
                 type="checkbox"
                 checked={showSectors}
+                disabled={isRadialFall}
                 onChange={(e) => setShowSectors(e.target.checked)}
                 className="accent-sky-600"
               />
@@ -243,7 +250,7 @@ export const AstronomyLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Большая полуось a (а.е.)</span>
-                <input
+                <input aria-label="Большая полуось, а.е."
                   type="number"
                   min={0.2}
                   max={3.0}
@@ -257,13 +264,13 @@ export const AstronomyLab: React.FC = () => {
                   className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
                 />
               </div>
-              <input
+              <input aria-label="Большая полуось, а.е."
                 type="range"
                 min={0.2}
-                max={2.5}
+                max={3.0}
                 step={0.1}
                 disabled={isRadialFall}
-                value={Math.min(semiMajorAu, 2.5)}
+                value={semiMajorAu}
                 onChange={(e) => setSemiMajorAu(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-sky-600"
               />
@@ -272,7 +279,7 @@ export const AstronomyLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Эксцентриситет e</span>
-                <input
+                <input aria-label="Эксцентриситет"
                   type="number"
                   min={0}
                   max={0.9}
@@ -286,13 +293,13 @@ export const AstronomyLab: React.FC = () => {
                   className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700"
                 />
               </div>
-              <input
+              <input aria-label="Эксцентриситет"
                 type="range"
                 min={0}
-                max={0.85}
+                max={0.9}
                 step={0.05}
                 disabled={isRadialFall}
-                value={Math.min(eccentricity, 0.85)}
+                value={eccentricity}
                 onChange={(e) => setEccentricity(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-emerald-600"
               />
@@ -305,12 +312,13 @@ export const AstronomyLab: React.FC = () => {
                   {starMassSolar.toFixed(1)} M☉
                 </span>
               </div>
-              <input
+              <input aria-label="Масса звезды, солнечные массы"
                 type="range"
                 min={0.5}
                 max={3.0}
                 step={0.1}
                 value={starMassSolar}
+                disabled={mode === 'labwork' || isRadialFall}
                 onChange={(e) => setStarMassSolar(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-sky-600"
               />
@@ -318,7 +326,9 @@ export const AstronomyLab: React.FC = () => {
           </div>
         </div>
 
-        {mode === 'free' ? (
+        {isRadialFall ? (
+          <LiveFormulaCard items={[{label: 'Радиальное движение', symbolic: 'a = GM/r²; L = 0', substituted: 'Орбитального периода нет; секторы не образуются', result: telemetry.impacted ? 'Падение завершено' : `t = ${(telemetry.timeYears * 365.25).toFixed(1)} сут.`, accentClass: 'text-sky-700'}]} />
+        ) : mode === 'free' ? (
           <LiveFormulaCard
             items={[
               {
@@ -349,20 +359,21 @@ export const AstronomyLab: React.FC = () => {
             goal="Проверить третий закон Кеплера K = T² / a³ для звезды массы 1 M☉ на трёх орбитах (a = 1; 1.6; 2 а.е.)."
             steps={[
               'Задайте a = 1.0, 1.6 и 2.0 а.е. при M = 1.0 M☉.',
-              'Зафиксируйте период T в таблице замеров для каждой орбиты.',
+              'Зафиксируйте расчётный период T в таблице для каждой орбиты.',
               'Вычислите отношение K = T² / a³ и введите значение для проверки.',
             ]}
             targetLabel="Постоянная Кеплера K = T² / a³"
             targetUnit="год²/а.е.³"
             referenceValue={1.0 / starMassSolar}
             tolerancePercent={5}
+            disabledReason={![1, 1.6, 2].every((a) => currentRecords.some((r) => Math.abs(r.aAu - a) < 0.001)) ? "Запишите замеры на трёх заданных орбитах: a = 1; 1,6 и 2 а.е." : undefined}
             hintText="Для звезды массой 1 M☉ в единицах а.е. и год отношение T²/a³ равно 1.00."
           />
         )}
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        {!isRadialFall && <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="mb-2.5 flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900">Таблица орбит</h3>
+            <h3 className="text-sm font-bold text-slate-900">Таблица расчётов орбит</h3>
             <div className="flex gap-1.5">
               <button
                 type="button"
@@ -374,6 +385,7 @@ export const AstronomyLab: React.FC = () => {
               </button>
               {records.length > 0 && (
                 <button
+                  aria-label="Очистить таблицу"
                   type="button"
                   onClick={() => {
                     labAudio.playClick();
@@ -391,6 +403,7 @@ export const AstronomyLab: React.FC = () => {
             <table className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
+                  <th className="py-1 pr-2">M, M☉</th>
                   <th className="py-1 pr-2">a, а.е.</th>
                   <th className="py-1 pr-2">T, лет</th>
                   <th className="py-1 pr-2">a³</th>
@@ -401,13 +414,14 @@ export const AstronomyLab: React.FC = () => {
               <tbody className="font-mono-tech divide-y divide-slate-100">
                 {records.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-4 text-center font-sans text-slate-400">
+                    <td colSpan={6} className="py-4 text-center font-sans text-slate-400">
                       Нажмите «В таблицу», чтобы зафиксировать орбиту
                     </td>
                   </tr>
                 ) : (
                   records.map((r) => (
                     <tr key={r.id}>
+                      <td className="py-1 pr-2">{r.massSolar.toFixed(1)}</td>
                       <td className="py-1 pr-2">{r.aAu.toFixed(2)}</td>
                       <td className="py-1 pr-2 font-semibold text-sky-700">
                         {r.periodYr.toFixed(2)}
@@ -416,6 +430,7 @@ export const AstronomyLab: React.FC = () => {
                       <td className="py-1 pr-2 text-emerald-600">{r.t2.toFixed(2)}</td>
                       <td className="py-1 text-right">
                         <button
+                          aria-label="Удалить замер"
                           type="button"
                           onClick={() => {
                             labAudio.playClick();
@@ -432,7 +447,7 @@ export const AstronomyLab: React.FC = () => {
               </tbody>
             </table>
           </div>
-        </div>
+        </div>}
       </aside>
     </div>
   );

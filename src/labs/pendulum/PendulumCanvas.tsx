@@ -130,8 +130,10 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
     bobY: 0,
   });
 
+  const lastReset = useRef(resetSignal);
   useEffect(() => {
-    if (resetSignal > 0) {
+    if (resetSignal !== lastReset.current) {
+      lastReset.current = resetSignal;
       simRef.current = {
         angleRad: (initialAngleDeg * Math.PI) / 180,
         angularVelRadS: 0,
@@ -229,7 +231,7 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
       // Pivot & Stand
       const pivotX = Math.round(width * 0.5);
       const pivotY = 48;
-      const maxVisualLen = Math.max(140, height - pivotY - 56);
+      const maxVisualLen = Math.max(80, Math.min(height - pivotY - 70, (width / 2 - 58) / Math.sin(55 * Math.PI / 180)));
       const stringPx = Math.min(maxVisualLen, Math.max(80, curParams.lengthM * 165));
 
       dragRef.current.pivotX = pivotX;
@@ -330,7 +332,7 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
         const fgPx = Math.min(72, Math.max(22, curParams.massKg * 9.81 * 12));
         drawVector(ctx, bobX, bobY + bobR, 0, fgPx, '#DC2626', 'Fтяж');
 
-        const tensionPx = fgPx * Math.cos(state.angleRad);
+        const tensionPx = Math.min(100, fgPx * Math.max(0, (metrics.tensionN ?? 0) / (curParams.massKg * 9.81)));
         const ux = -Math.sin(state.angleRad);
         const uy = -Math.cos(state.angleRad);
         drawVector(
@@ -417,7 +419,7 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
 
   return (
     <div ref={containerRef} className="relative h-full min-h-[370px] w-full select-none overflow-hidden">
-      <canvas
+      <canvas role="img" aria-label="Колебания груза на нити с положением равновесия и векторами сил"
         ref={canvasRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}

@@ -8,6 +8,7 @@ export interface SpectrumTransition {
   rangeLabel: string;
   colorHex: string;
   seriesName: string;
+  process: 'emission' | 'absorption' | 'none';
 }
 
 export function energyLevelEv(n: number): number {
@@ -34,12 +35,9 @@ export function computeHydrogenTransition(nFrom: number, nTo: number): SpectrumT
   if (wavelengthNm < 380) rangeLabel = 'Ультрафиолет (невидимый)';
   else if (wavelengthNm > 750) rangeLabel = 'Инфракрасный (невидимый)';
 
-  const seriesName =
-    nLower === 1
-      ? 'Серия Лаймана (УФ)'
-      : nLower === 2
-        ? 'Серия Бальмера'
-        : 'Серия Пашена (ИК)';
+  const seriesNames = ['Серия Лаймана (УФ)', 'Серия Бальмера', 'Серия Пашена (ИК)', 'Серия Брэккета (ИК)', 'Серия Пфунда (ИК)', 'Серия Хамфриса (ИК)'];
+  const seriesName = nFrom === nTo ? 'Нет перехода' : seriesNames[nLower - 1] ?? 'Инфракрасная серия';
+  const process = nFrom > nTo ? 'emission' : nFrom < nTo ? 'absorption' : 'none';
 
   return {
     nUpper,
@@ -49,5 +47,6 @@ export function computeHydrogenTransition(nFrom: number, nTo: number): SpectrumT
     rangeLabel,
     colorHex: wavelengthToVisibleColor(wavelengthNm),
     seriesName,
+    process,
   };
 }

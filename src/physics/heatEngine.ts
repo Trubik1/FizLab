@@ -12,7 +12,8 @@ export interface HeatEngineMetrics {
   qInJ: number;
   qOutJ: number;
   workCycleJ: number;
-  efficiencyPct: number;
+  /** Undefined when the cycle receives no heat. */
+  efficiencyPct: number | null;
   tMaxK: number;
 }
 
@@ -42,7 +43,7 @@ export function computeHeatEngine(params: HeatEngineParams): HeatEngineMetrics {
   const qOutJ = q34Abs + q41Abs;
 
   const workCycleJ = dp * dv;
-  const efficiencyPct = qInJ > 0 ? (workCycleJ / qInJ) * 100 : 0;
+  const efficiencyPct = qInJ > 0 ? (workCycleJ / qInJ) * 100 : null;
   const tMaxK = (pMax * vMax) / (Math.max(0.005, params.moles) * R_GAS);
 
   return {

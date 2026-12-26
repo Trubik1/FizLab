@@ -95,9 +95,10 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
 
       const lensX = Math.round(width * 0.5);
       const axisY = Math.round(height * 0.52);
-      const maxSpanCm = 110; // -110 cm to +110 cm visible
+      const maxSpanCm = 165; // Full ±150 cm operating range with margins.
       const pxPerCm = (width * 0.45) / maxSpanCm;
-      const pxPerCmY = Math.min(12, (height * 0.34) / 12);
+      const imageHeight = Math.min(Math.abs(res.imageHeightCm ?? 0), 50);
+      const pxPerCmY = Math.min(9, height * .27 / Math.max(12, cur.objectHeightCm, imageHeight));
 
       dragRef.current.lensX = lensX;
       dragRef.current.pxPerCm = pxPerCm;
@@ -117,10 +118,10 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       ctx.fillStyle = '#475569';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      for (let cm = -100; cm <= 100; cm += 10) {
+      for (let cm = -150; cm <= 150; cm += 10) {
         const x = lensX + cm * pxPerCm;
         if (x < 22 || x > width - 22) continue;
-        const isMajor = cm % 20 === 0;
+        const isMajor = cm % (width < 460 ? 50 : 30) === 0;
         ctx.strokeStyle = '#64748B';
         ctx.lineWidth = isMajor ? 1.4 : 0.9;
         ctx.beginPath();
@@ -192,7 +193,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       ctx.restore();
 
       // 6. Object Arrow
-      const objX = Math.max(22, lensX - cur.objectDistanceCm * pxPerCm);
+      const objX = lensX - cur.objectDistanceCm * pxPerCm;
       const objTipY = axisY - cur.objectHeightCm * pxPerCmY;
       dragRef.current.objX = objX;
 
@@ -212,11 +213,11 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       ctx.fill();
       ctx.font = '700 11px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`Предмет (d=${cur.objectDistanceCm} см)`, objX, objTipY - 14);
+      ctx.fillText(`Предмет: ${cur.objectDistanceCm} см`, Math.max(66, Math.min(width - 66, objX)), 45);
       ctx.restore();
 
       // 7. Screen (draggable)
-      const screenX = Math.min(width - 22, lensX + cur.screenDistanceCm * pxPerCm);
+      const screenX = lensX + cur.screenDistanceCm * pxPerCm;
       dragRef.current.screenX = screenX;
       ctx.save();
       ctx.strokeStyle = res.isFocusedOnScreen ? '#059669' : '#475569';
@@ -229,9 +230,9 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       ctx.font = '700 10.5px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(
-        res.isFocusedOnScreen ? 'Экран (резко!)' : `Экран (${cur.screenDistanceCm} см)`,
-        screenX,
-        axisY - lensHalfH * 0.88 - 10
+        res.isFocusedOnScreen ? 'Экран (резко!)' : `Экран: ${cur.screenDistanceCm} см`,
+        Math.max(55, Math.min(width - 57, screenX)),
+        62
       );
       ctx.restore();
 
@@ -262,13 +263,13 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
         ctx.fillStyle = '#B45309';
         ctx.font = '700 12px system-ui, sans-serif';
         ctx.textAlign = 'right';
-        ctx.fillText('d = F → лучи параллельны, изображения нет', width - 20, 26);
+        ctx.fillText('d = F: выходят параллельные лучи', width - 14, 23);
         ctx.restore();
       } else if (res.imageDistanceCm !== null && res.imageHeightCm !== null) {
         const bCm = res.imageDistanceCm;
         const imgX = lensX + bCm * pxPerCm;
         const imgTipY = axisY - res.imageHeightCm * pxPerCmY;
-        const isOffScreen = imgX < 18 || imgX > width - 18;
+        const isOffScreen = imgX < 18 || imgX > width - 18 || imgTipY < 78 || imgTipY > benchY - 20;
 
         if (showRaysRef.current) {
           ctx.save();
@@ -298,7 +299,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
           ctx.stroke();
 
           // Virtual dashed extensions if virtual image (b < 0)
-          if (!res.isReal && !isOffScreen) {
+          if (!res.isReal && !hideFocalRef.current) {
             ctx.setLineDash([4, 4]);
             ctx.strokeStyle = '#059669';
             ctx.beginPath();
@@ -312,18 +313,29 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
           ctx.restore();
         }
 
-        if (isOffScreen) {
+        if (hideFocalRef.current) {
+          // Only the actual screen is the measuring instrument in lab mode:
+          // defocused real projections are blurred, no theoretical b marker.
+          if (res.isReal) {
+            ctx.save();
+            const ray1Y = objTipY + (axisY - objTipY) / (cur.focalLengthAbsCm * pxPerCm) * (screenX - lensX);
+            const ray2Y = axisY + (axisY - objTipY) / (lensX - objX) * (screenX - lensX);
+            const projectionY = Math.min(axisY + lensHalfH * .83, (ray1Y + ray2Y) / 2);
+            ctx.strokeStyle = res.isFocusedOnScreen ? '#059669' : 'rgba(5,150,105,.6)';
+            ctx.lineWidth = res.isFocusedOnScreen ? 5 : 8;
+            ctx.filter = res.isFocusedOnScreen ? 'none' : 'blur(3px)';
+            ctx.beginPath();
+            ctx.moveTo(screenX, axisY);
+            ctx.lineTo(screenX, projectionY);
+            ctx.stroke();
+            ctx.restore();
+          }
+        } else if (isOffScreen) {
           ctx.save();
           ctx.fillStyle = '#0369A1';
           ctx.font = '700 11.5px system-ui, sans-serif';
-          ctx.textAlign = bCm > 0 ? 'right' : 'left';
-          ctx.fillText(
-            bCm > 0
-              ? `Изображение за границей стенда: b = +${bCm.toFixed(1)} см →`
-              : `← Мнимое изображение за границей: b = ${bCm.toFixed(1)} см`,
-            bCm > 0 ? width - 18 : 18,
-            26
-          );
+          ctx.textAlign = 'center';
+          ctx.fillText(`За краем схемы: b = ${bCm.toFixed(1)} см`, lensX, 22);
           ctx.restore();
         } else {
           // Draw image arrow
@@ -351,8 +363,8 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
           ctx.textAlign = 'center';
           ctx.fillText(
             res.isReal ? `Действ. (b=${bCm.toFixed(0)} см)` : `Мнимое (b=${bCm.toFixed(0)} см)`,
-            imgX,
-            res.isInverted ? imgTipY + 16 : imgTipY - 14
+            Math.max(64, Math.min(width - 64, imgX)),
+            res.isInverted ? Math.min(benchY - 3, imgTipY + 16) : Math.max(75, imgTipY - 14)
           );
           ctx.restore();
         }
@@ -362,7 +374,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       ctx.fillStyle = '#475569';
       ctx.font = '500 11px system-ui, sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText('Перетащите предмет или экран вдоль скамьи', 14, 22);
+      ctx.fillText('Вертикальный масштаб отдельный', 14, height - 39);
       ctx.restore();
     };
 
@@ -377,7 +389,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
-    if (Math.abs(x - dragRef.current.objX) < 28) {
+    if (Math.abs(x - dragRef.current.objX) < 28 && Math.abs(x - dragRef.current.objX) <= Math.abs(x - dragRef.current.screenX)) {
       dragRef.current.target = 'object';
       dragRef.current.pointerId = e.pointerId;
       canvas.setPointerCapture(e.pointerId);
@@ -417,6 +429,8 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
     <div ref={containerRef} className="relative h-full min-h-[370px] w-full select-none overflow-hidden">
       <canvas
         ref={canvasRef}
+        role="img"
+        aria-label="Оптическая скамья. Предмет и экран можно перемещать; те же параметры доступны в панели управления."
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
