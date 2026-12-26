@@ -21,6 +21,7 @@ import { PhotoelectricLab } from './photoelectric/PhotoelectricLab';
 import { RadioactiveDecayLab } from './radioactiveDecay/RadioactiveDecayLab';
 import { RefractionLab } from './refraction/RefractionLab';
 import { SpectraLab } from './spectra/SpectraLab';
+import { WavesLab } from './waves/WavesLab';
 import type { LabModuleMeta } from './types';
 
 export const LAB_REGISTRY: LabModuleMeta[] = [
@@ -221,6 +222,17 @@ export const LAB_REGISTRY: LabModuleMeta[] = [
     subtitle: 'Преломление в призме, разложение белого света и зависимость показателя преломления от длины волны',
     status: 'ready',
     component: DispersionLab,
+  },
+  {
+    id: 'wave-interference',
+    number: 24,
+    grade: '11 класс',
+    category: 'Оптика и волны',
+    title: 'Интерференция волн на воде',
+    shortTitle: '24. Интерференция волн',
+    subtitle: 'Сложение круговых волн от двух источников и дифракция на щели',
+    status: 'ready',
+    component: WavesLab,
   },
   {
     id: 'photoelectric',

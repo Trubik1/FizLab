@@ -14,7 +14,7 @@ function resolveAnchors(root: HTMLElement): Anchor[] {
   const headings = visible<HTMLElement>('h3');
   const findHeading = (pattern: RegExp) => headings.find(heading => pattern.test(heading.textContent ?? ''));
   const canvas = visible<HTMLCanvasElement>('canvas')[0];
-  const title = visible<HTMLElement>('[data-lab-heading]')[0];
+  const title = visible<HTMLElement>('[data-workspace-heading], [data-lab-heading]')[0];
   const bench = canvas ?? title;
   if (bench) anchors.push({id:'bench',label:'Стенд',target:bench});
 

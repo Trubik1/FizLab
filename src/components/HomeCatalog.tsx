@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import {
+  ArrowDown,
+  Bookmark, Shuffle, X, Volume2, VolumeX,
   ArrowRight,
   Atom,
   Eye,
@@ -11,10 +13,17 @@ import {
 import { LAB_REGISTRY } from '../labs/registry';
 import type { LabCategory, LabModuleMeta } from '../labs/types';
 import { labAudio } from '../utils/sound';
-import { HeroBackgroundCanvas } from './HeroBackgroundCanvas';
+import { PrismScene } from './PrismScene';
+import './Home.css';
+import './Catalog.css';
+import { LabPreview } from './LabPreview';
 import { matchesCatalogSearch } from './catalogSearch';
 
 interface HomeCatalogProps {
+  soundEnabled: boolean;
+  toggleSound: () => void;
+  favorites: string[];
+  toggleFavorite: (id:string) => void;
   onSelectLab: (labId: string) => void;
 }
 
@@ -51,7 +60,7 @@ const CATEGORIES: {
     icon: Eye,
     accentBg: 'bg-cyan-50 border-cyan-200',
     accentText: 'text-cyan-800',
-    description: 'Линзы, преломление, дифракция, поляризация, интерференция и дисперсия',
+    description: 'Линзы, преломление и дисперсия света, дифракция и интерференция волн',
   },
   {
     name: 'Кванты, ядро и астрономия',
@@ -64,22 +73,19 @@ const CATEGORIES: {
 
 type GradeFilter = 'Все' | '9 класс' | '10 класс' | '11 класс';
 
-export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
+export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab, favorites, toggleFavorite, soundEnabled, toggleSound }) => {
   const [gradeFilter, setGradeFilter] = useState<GradeFilter>('Все');
   const [search, setSearch] = useState<string>('');
-  const [categoryFilter,setCategoryFilter]=useState<LabCategory | ''>('');
 
-  const readyCount = LAB_REGISTRY.filter(lab => lab.status === 'ready').length;
-  const countForm = new Intl.PluralRules('ru').select(readyCount);
-  const label = countForm === 'one' ? 'опыт' : countForm === 'few' ? 'опыта' : 'опытов';
+  const [savedOnly, setSavedOnly] = useState(false);
+  const [category, setCategory] = useState<LabCategory | 'Все'>('Все');
+  const clearFilters = () => { setGradeFilter('Все'); setSearch(''); setSavedOnly(false); setCategory('Все'); };
   const filteredLabs = LAB_REGISTRY.filter(lab =>
-    lab.status === 'ready' &&
-    (gradeFilter === 'Все' || lab.grade === gradeFilter) &&
-    (!categoryFilter || lab.category === categoryFilter) &&
-    matchesCatalogSearch(search,[lab.title,lab.shortTitle,lab.subtitle,lab.category,lab.grade,lab.id])
+    lab.component && (gradeFilter === 'Все' || lab.grade === gradeFilter) &&
+    (category === 'Все' || lab.category === category) &&
+    matchesCatalogSearch(search, [lab.title, lab.subtitle, lab.category, lab.grade]) &&
+    (!savedOnly || favorites.includes(lab.id))
   );
-  const filtered=gradeFilter !== 'Все' || search !== '' || categoryFilter !== '';
-  const resetFilters=()=>{setGradeFilter('Все');setSearch('');setCategoryFilter('');};
 
   const handleOpen = (lab: LabModuleMeta): void => {
     labAudio.playClick();
@@ -87,132 +93,151 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
   };
 
   return (
-    <div className="space-y-5 pb-10 sm:space-y-8">
-      {/* Clean Hero with Subtle Live Physics Background */}
-      <section className="relative overflow-hidden rounded-2xl border border-slate-300/80 bg-white p-4 shadow-xs sm:p-8">
-        <HeroBackgroundCanvas />
-
-        <div className="relative z-10 max-w-2xl">
-          <h2 tabIndex={-1} data-catalog-heading className="text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">
-            Виртуальные лабораторные работы по физике
-          </h2>
-          <p className="mt-2.5 text-sm leading-relaxed text-slate-700">
-            {readyCount} {label} для 9–11 классов: управляйте приборами, снимайте показания и проверяйте расчёты.
-          </p>
-        </div>
-
-        {/* Filter & Search Bar */}
-        <div className="relative z-10 mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-200 pt-3 sm:mt-6 sm:gap-3 sm:pt-4">
-          <div role="group" aria-label="Фильтр по классу" className="grid w-full grid-cols-4 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:gap-2">
-            {(['Все', '9 класс', '10 класс', '11 класс'] as GradeFilter[]).map((g) => (
-              <button
-                key={g}
-                type="button"
-                aria-pressed={gradeFilter === g}
-                onClick={() => {
-                  labAudio.playClick();
-                  setGradeFilter(g);
-                }}
-                className={`min-h-10 min-w-0 rounded-lg px-1 py-1.5 text-xs font-bold transition sm:px-3 ${
-                  gradeFilter === g
-                    ? 'bg-sky-700 text-white shadow-xs'
-                    : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
-                }`}
-              >
-                {g}
-              </button>
-            ))}
+    <div className="home-catalog">
+      <section className="home-intro">
+        <header className="home-head">
+          <div className="home-brand">
+            <svg width="39" height="38" viewBox="0 0 42 40" fill="none" aria-hidden="true">
+              <path d="M3 33L20 4L37 33H3Z" stroke="white" strokeWidth="2.6" strokeLinejoin="round"/>
+              <path d="M1 24L15 21L27 21L42 23" stroke="#ff9285" strokeWidth="2"/>
+              <path d="M15 21L28 23L42 28" stroke="#9cf5c0" strokeWidth="2"/>
+              <path d="M15 21L29 25L42 33" stroke="#91a4ff" strokeWidth="2"/>
+            </svg>ФизЛаб
           </div>
-
-          <div className="relative w-full sm:flex-1 sm:min-w-56">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-600" />
-            <input
-              type="text"
-              aria-label="Поиск эксперимента"
-              placeholder="Найти эксперимент..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white min-h-11 py-2 pr-3 pl-9 text-sm font-medium text-slate-900 placeholder:text-slate-500 focus:border-sky-600 focus:outline-none"
-            />
+          <nav aria-label="Навигация">
+            <a href="#topics" onClick={clearFilters}>Все опыты</a>
+            <button onClick={()=>{clearFilters();setSavedOnly(true);document.getElementById('topics')?.scrollIntoView();}}>
+              <Bookmark size={17}/>Избранное{favorites.length ? ` · ${favorites.length}` : ''}
+            </button>
+            <button className="random-lab" aria-label="Случайный опыт" onClick={()=>handleOpen(LAB_REGISTRY[Math.floor(Math.random()*LAB_REGISTRY.length)])}>
+              <Shuffle size={17}/><span>Случайный опыт</span>
+            </button>
+            <button type="button" className="sound-button" aria-label={soundEnabled ? "Выключить звук" : "Включить звук"} onClick={toggleSound}>{soundEnabled ? <Volume2 size={19}/> : <VolumeX size={19}/>}</button>
+          </nav>
+        </header>
+        <div className="home-split">
+          <div className="home-copy">
+            <h1>Виртуальная<br/>лаборатория<br/><em>по физике</em></h1>
+            <p>Меняйте условия опыта и сразу смотрите, как меняются движение, силы и свет. Сверяйте расчёты с показаниями приборов.</p>
+            <a href="#topics" onClick={clearFilters}>Выбрать опыт <ArrowDown size={19}/></a>
           </div>
-          <label className="flex w-full items-center gap-2 sm:w-auto">
-            <span className="sr-only">Раздел физики</span>
-            <select aria-label="Раздел физики" value={categoryFilter} onChange={event=>setCategoryFilter(event.target.value as LabCategory | '')} className="min-h-11 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-900 sm:max-w-64">
-              <option value="">Все разделы</option>
-              {CATEGORIES.map(category=><option key={category.name} value={category.name}>{category.name}</option>)}
-            </select>
-          </label>
-          {filtered && (
-            <div className="flex w-full items-center justify-between gap-2 sm:mt-1">
-              <p role="status" aria-live="polite" className="text-xs font-medium text-slate-700">Найдено: {filteredLabs.length} из {readyCount}</p>
-              <button type="button" onClick={resetFilters} className="min-h-9 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100">
-                Сбросить фильтры
-              </button>
-            </div>
-          )}
+          <PrismScene onOpen={() => onSelectLab("dispersion")}/>
         </div>
+        <footer className="home-foot">
+          <span>{LAB_REGISTRY.length} опыта <b>/</b> {CATEGORIES.length} разделов <b>/</b> 9–11 классы</span>
+          <a href="#topics" onClick={clearFilters}>К каталогу <ArrowDown size={16}/></a>
+        </footer>
       </section>
-
-      {/* Grouped Sections by Physics Topic */}
-      {CATEGORIES.map((cat) => {
-        const items = filteredLabs.filter((lab) => lab.category === cat.name);
-        if (items.length === 0) return null;
-        const Icon = cat.icon;
-
-        return (
-          <section key={cat.name} className="space-y-3 sm:space-y-4">
-            <div className="flex items-center gap-3 px-1">
-              <div
-                className={`flex h-9 w-9 items-center justify-center rounded-xl border ${cat.accentBg} ${cat.accentText}`}
-              >
-                <Icon className="h-4 w-4" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-950">{cat.name}</h3>
-                <p className="text-xs font-medium text-slate-700">{cat.description}</p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
-              {items.map((lab) => (
+      <div id="topics" className="catalog-content mx-auto max-w-[1440px] space-y-8 px-[6%] pt-12 pb-16">
+        <section>
+          <h2 data-catalog-heading tabIndex={-1} className="text-3xl font-extrabold tracking-tight">Опыты по темам</h2>
+          {/* Filter & Search Bar */}
+          <div className="relative z-10 mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
+            <div className="flex flex-wrap gap-2">
+              {(['Все', '9 класс', '10 класс', '11 класс'] as GradeFilter[]).map((g) => (
                 <button
-                  key={lab.id}
-                  data-catalog-card={lab.id}
+                  key={g}
+                  aria-pressed={gradeFilter === g}
                   type="button"
-                  onClick={() => handleOpen(lab)}
-                  className="group flex flex-col justify-between rounded-xl sm:rounded-2xl border border-slate-300/90 bg-white p-3.5 sm:p-5 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-sky-600 hover:shadow-md"
+                  onClick={() => {
+                    labAudio.playClick();
+                    setGradeFilter(g);
+                  }}
+                  className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                    gradeFilter === g
+                      ? 'bg-sky-700 text-white shadow-xs'
+                      : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
+                  }`}
                 >
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between sm:mb-3">
-                      <span className="rounded-md bg-sky-50 px-2.5 py-0.5 text-[11px] font-bold text-sky-800">
-                        {lab.grade}
-                      </span>
-                      <span aria-hidden="true" className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-700 sm:hidden">Открыть <ArrowRight className="size-3.5"/></span>
-                    </div>
-                    <h4 className="text-sm font-bold text-slate-950 group-hover:text-sky-700">
-                      {lab.title}
-                    </h4>
-                    <p className="mt-1.5 text-xs leading-relaxed text-slate-700">
-                      {lab.subtitle}
-                    </p>
-                  </div>
-
-                  <div className="mt-4 hidden items-center justify-between border-t border-slate-200 pt-3 text-xs font-bold text-sky-700 sm:flex">
-                    <span>Открыть стенд</span>
-                    <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-1" />
-                  </div>
+                  {g}
                 </button>
               ))}
+              <button type="button" className="catalog-saved" aria-pressed={savedOnly} onClick={()=>setSavedOnly(!savedOnly)}><Bookmark size={15}/>Избранное</button>
             </div>
-          </section>
-        );
-      })}
 
-      {filteredLabs.length === 0 && (
-        <div className="rounded-2xl border border-slate-300 bg-white p-8 text-center text-sm font-medium text-slate-700">
-          По вашему запросу ничего не найдено.
-        </div>
-      )}
+            <label className="flex items-center gap-2 text-sm"><span>Раздел</span><select aria-label="Раздел физики" value={category} onChange={e=>setCategory(e.target.value as LabCategory | "Все")} className="rounded-lg border border-slate-300 p-2"><option value="Все">Все разделы</option>{CATEGORIES.map(c=><option key={c.name}>{c.name}</option>)}</select></label>
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-600" />
+              <input
+                type="search"
+                aria-label="Найти эксперимент"
+                placeholder="Найти эксперимент…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white py-2 pr-3 pl-9 text-xs font-medium text-slate-900 placeholder:text-slate-500 focus:border-sky-600 focus:outline-none"
+              />
+            </div>
+          </div>
+        </section>
+
+        {(search || gradeFilter !== 'Все' || category !== 'Все' || savedOnly) && <div className="flex items-center justify-between text-sm">
+          <span role="status">Найдено опытов — {filteredLabs.length}</span>
+          <button className="flex items-center gap-2 cursor-pointer text-indigo-700" onClick={clearFilters}><X size={15}/>Сбросить фильтры</button>
+        </div>}
+        {/* Grouped Sections by Physics Topic */}
+        {CATEGORIES.map((cat) => {
+          const items = filteredLabs.filter((lab) => lab.category === cat.name);
+          if (items.length === 0) return null;
+          const Icon = cat.icon;
+
+          return (
+            <section key={cat.name} className="catalog-topic space-y-4" data-topic={cat.name}>
+              <div className="flex items-center gap-3 px-1">
+                <div
+                  className={`flex h-9 w-9 items-center justify-center rounded-xl border ${cat.accentBg} ${cat.accentText}`}
+                >
+                  <Icon className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-950">{cat.name}</h3>
+                  <p className="text-xs font-medium text-slate-700">{cat.description}</p>
+                </div>
+              </div>
+
+              <div className="catalog-grid">
+                {items.map((lab) => (
+                  <article className="catalog-item" key={lab.id}>
+                  <button
+                    type="button"
+                    onClick={() => handleOpen(lab)}
+                    data-catalog-card={lab.id} className="catalog-card group"
+                  >
+                    <LabPreview id={lab.id} />
+                    <div className="catalog-card-copy">
+                      <div className="mb-3 flex items-center justify-between">
+                        <span className="rounded-md bg-sky-50 px-2.5 py-0.5 text-[11px] font-bold text-sky-800">
+                          {lab.grade}
+                        </span>
+                      </div>
+                      <h4 className="text-sm font-bold text-slate-950 group-hover:text-sky-700">
+                        {lab.title}
+                      </h4>
+                      <p className="mt-1.5 text-xs leading-relaxed text-slate-700">
+                        {lab.subtitle}
+                      </p>
+                    </div>
+
+                    <div className="mt-4 flex items-center justify-between border-t border-slate-200 pt-3 text-xs font-bold text-sky-700">
+                      <span>Открыть стенд</span>
+                      <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-1" />
+                    </div>
+                  </button>
+                  <button className="save-lab" aria-pressed={favorites.includes(lab.id)} aria-label={`${favorites.includes(lab.id)?'Убрать из избранного':'В избранное'} — ${lab.title}`} onClick={()=>toggleFavorite(lab.id)}>
+                    <Bookmark size={18} fill={favorites.includes(lab.id)?'currentColor':'none'}/>
+                  </button>
+                  </article>
+                ))}
+              </div>
+            </section>
+          );
+        })}
+
+        {filteredLabs.length === 0 && (
+          <div className="rounded-2xl border border-slate-300 bg-white p-8 text-center text-sm font-medium text-slate-700">
+            {savedOnly && favorites.length === 0 ? 'Здесь появятся опыты, которые вы отметите закладкой на карточке или на стенде.' : 'По вашему запросу ничего не найдено.'}
+          </div>
+        )}
+      </div>
     </div>
   );
 };
