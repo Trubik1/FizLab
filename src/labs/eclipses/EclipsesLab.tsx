@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Moon } from 'lucide-react';
-import { drawCorona, drawDisk, makeMoon, makeSky, makeSun } from '../astronomy/skyVisuals';
+import { drawCorona, makeSky } from '../astronomy/skyVisuals';
+import { drawSphere, projector, starHalo, ECLIPSE_CAMERA, type Vec3, type Camera, type ScreenPoint } from '../astronomy/planetarium';
+import { PlanetariumCameraControls } from '../astronomy/PlanetariumCameraControls';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
@@ -33,6 +35,7 @@ export const EclipsesLab: React.FC = () => {
   const [sunRadiusDeg] = useState<number>(0.266);
   const [offsetDeg, setOffsetDeg] = useState<number>(0);
   const [showLabels, setShowLabels] = useState<boolean>(true);
+  const [camera,setCamera] = useState<Camera>(ECLIPSE_CAMERA);
 
   const res = computeEclipse({ phaseDeg, moonRadiusDeg, sunRadiusDeg, offsetDeg });
 
@@ -46,87 +49,119 @@ export const EclipsesLab: React.FC = () => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const moonTexture=makeMoon(), sunTexture=makeSun();
-    const draw = (): void => {
-      const rect = container.getBoundingClientRect();
-      const width = Math.max(280, Math.floor(rect.width));
-      const height = Math.max(340, Math.floor(rect.height));
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
+    // The observer image and the spatial view are separate cameras of the
+    // same phase/offset state. Angular overlap is not inferred from the
+    // pedagogically exaggerated distances in the spatial overview.
+    const draw=()=>{
+      const rect=container.getBoundingClientRect();
+      const width=Math.max(280,Math.floor(rect.width)),height=Math.max(340,Math.floor(rect.height));
+      const dpr=Math.min(window.devicePixelRatio||1,2);
+      canvas.width=Math.floor(width*dpr);canvas.height=Math.floor(height*dpr);
+      canvas.style.width=`${width}px`;canvas.style.height=`${height}px`;
+      ctx.setTransform(dpr,0,0,dpr,0,0);
       ctx.drawImage(makeSky(width,height),0,0,width,height);
-      const leftCx=Math.round(width*.25),rightCx=Math.round(width*.75),cy=Math.round(height*.50);
-      const rMoonView=Math.min(width*.165,height*.23,104);
-      // Realistic lunar surface within the exact geometric phase mask.
-      ctx.textAlign='center';ctx.font='700 12px system-ui,sans-serif';ctx.fillStyle='#d7e7f1';
-      ctx.fillText('Фаза Луны',leftCx,28,width/2-20);
-      ctx.fillText('Вид на Солнце',rightCx,28,width/2-20);
-      ctx.strokeStyle='rgba(128,174,194,.28)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(width/2,13);ctx.lineTo(width/2,height-13);ctx.stroke();
-      drawDisk(ctx,moonTexture,leftCx,cy,rMoonView,.19);
       const f=res.illuminatedFraction;
-      const rx=Math.max(0.001,Math.abs(1-2*f))*rMoonView;
-      if(f>=.999999)drawDisk(ctx,moonTexture,leftCx,cy,rMoonView);
-      else if(f>.000001){
-        ctx.save();ctx.beginPath();
-        if(phaseDeg<=180)ctx.arc(leftCx,cy,rMoonView,-Math.PI/2,Math.PI/2);
-        else ctx.arc(leftCx,cy,rMoonView,Math.PI/2,Math.PI*1.5);
-        ctx.closePath();ctx.clip();drawDisk(ctx,moonTexture,leftCx,cy,rMoonView);ctx.restore();
-        ctx.save();ctx.beginPath();ctx.ellipse(leftCx,cy,rx,rMoonView,0,0,Math.PI*2);ctx.clip();
-        drawDisk(ctx,moonTexture,leftCx,cy,rMoonView,f>=.5?1:.19);ctx.restore();
+      const phaseRad=phaseDeg*Math.PI/180, offsetRad=offsetDeg*Math.PI/180;
+      // View basis: right follows increasing longitude from conjunction,
+      // up follows celestial north, z points from the Moon to the observer.
+      // light.z = -cos(phase) cos(offset), matching illuminatedFraction.
+      const moonLight:Vec3=[Math.sin(phaseRad),-Math.sin(offsetRad)*Math.cos(phaseRad),-Math.cos(offsetRad)*Math.cos(phaseRad)];
+      const phaseText=`${(f*100).toFixed(1)}% освещено`;
+      const wrappedStatus=res.eclipseType==='none'?['Затмения нет']:res.eclipseType==='total'?['Полное','солнечное затмение']:res.eclipseType==='annular'?['Кольцеобразное','затмение']:['Частичное','солнечное затмение'];
+      function aperture(cx:number,cy:number,halfWidth:number,halfHeight:number,rSun:number,id:string) {
+        // One exact angular scale in the observer aperture. Projected
+        // longitudinal and transverse offsets define the SAME overlap as physics.
+        const scale=rSun/sunRadiusDeg;
+        const rMoon=moonRadiusDeg*scale;
+        ctx!.save();ctx!.beginPath();ctx!.rect(cx-halfWidth,cy-halfHeight,halfWidth*2,halfHeight*2);ctx!.clip();
+        if(res.eclipseType==='total')drawCorona(ctx!,cx,cy,rSun);
+        else starHalo(ctx!,cx,cy,rSun);
+        drawSphere(ctx!,cx,cy,rSun,{material:'sun',light:[0,0,1]},id+'-sun');
+        if(res.centerSeparationDeg<1.25){
+          const x=cx+res.longitudeOffsetDeg*scale,y=cy-offsetDeg*scale;
+          ctx!.fillStyle='#050b12';ctx!.beginPath();ctx!.arc(x,y,rMoon,0,2*Math.PI);ctx!.fill();
+          ctx!.strokeStyle='rgba(174,189,199,.35)';ctx!.lineWidth=.65;ctx!.stroke();
+        }
+        ctx!.restore();
       }
-      ctx.strokeStyle='rgba(161,189,203,.22)';ctx.lineWidth=.6;
-      ctx.beginPath();ctx.arc(leftCx,cy,rMoonView,0,Math.PI*2);ctx.stroke();
-
-      if (showLabels) {
-        ctx.fillStyle = '#CBD5E1';
-        ctx.font = '700 11px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(`φ = ${phaseDeg.toFixed(2)}°`, leftCx, Math.min(height-40,cy+rMoonView+24));
-        ctx.fillText(`Освещено ${(res.illuminatedFraction * 100).toFixed(2)}%`, leftCx, Math.min(height-24,cy+rMoonView+40),width/2-16);
-      }
-
-      // Magnified sky view, clipped to its own panel. Only the solar disk
-      // and an actually nearby lunar silhouette are drawn here.
-      const pxPerDeg = Math.min(height * .98, width / 4 / .68);
-      const sunR = sunRadiusDeg * pxPerDeg;
-      const moonR = moonRadiusDeg * pxPerDeg;
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(width / 2 + 4, 52, width / 2 - 8, Math.max(0, height - 100));
-      ctx.clip();
-      if(res.eclipseType==='total')drawCorona(ctx,rightCx,cy,sunR);
-      else {
-        const glow=ctx.createRadialGradient(rightCx,cy,sunR*.96,rightCx,cy,sunR*1.32);
-        glow.addColorStop(0,'rgba(244,190,90,.24)');glow.addColorStop(1,'rgba(244,190,90,0)');
-        ctx.fillStyle=glow;ctx.beginPath();ctx.arc(rightCx,cy,sunR*1.32,0,Math.PI*2);ctx.fill();
-      }
-      drawDisk(ctx,sunTexture,rightCx,cy,sunR);
-      if (res.centerSeparationDeg < 1.2) {
-        const moonX = rightCx + res.longitudeOffsetDeg * pxPerDeg;
-        const moonY = cy - offsetDeg * pxPerDeg;
-        ctx.fillStyle = '#07121e';
-        ctx.strokeStyle = 'rgba(162,185,200,.45)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.arc(moonX, moonY, moonR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-      ctx.restore();
-
-      if (showLabels) {
-        ctx.fillStyle = '#F8FAFC';
-        ctx.textAlign = 'center';
-        ctx.font = '700 11px system-ui, sans-serif';
-        const labels = res.eclipseType === 'none' ? ['Затмения нет'] :
-          res.eclipseType === 'total' ? ['Полное', 'солнечное затмение'] :
-          res.eclipseType === 'partial' ? ['Частичное', 'солнечное затмение'] :
-          ['Кольцеобразное', 'затмение'];
-        for (let i = 0; i < labels.length; i++) ctx.fillText(labels[i], rightCx, Math.min(height-39,cy+Math.max(sunR,moonR)+32) + i*15, width / 2 - 20);
+      if(camera.top){
+        // Precise apparent view, with spherical shading for the Moon and a
+        // common angular scale for both solar/lunar disks in the right panel.
+        const cx1=width*.25,cx2=width*.75,cy=height*.44;
+        const r=Math.min(width*.16,height*.23,105);
+        ctx.strokeStyle='rgba(142,184,207,.31)';ctx.lineWidth=1;
+        ctx.beginPath();ctx.moveTo(width/2,45);ctx.lineTo(width/2,height-15);ctx.stroke();
+        ctx.font='700 11px system-ui,sans-serif';ctx.fillStyle='#ccdeea';ctx.textAlign='center';ctx.fillText('НАБЛЮДАТЕЛЬ НА ЗЕМЛЕ',width/2,21);
+        ctx.font='600 12px system-ui,sans-serif';ctx.fillText('Лунный диск',cx1,50,width/2-20);ctx.fillText('Солнечные диски',cx2,50,width/2-20);
+        drawSphere(ctx,cx1,cy,r,{material:'moon',light:moonLight,ambient:.10},'phase-large');
+        const sunDisplayR=Math.min(r*.78,(width/4-10)/2.1,height*.15);
+        aperture(cx2,cy,width/4-7,height*.36,sunDisplayR,'aperture-large');
+        if(showLabels){
+          ctx.fillStyle='#d4e8f3';ctx.font='600 12px ui-monospace,monospace';ctx.fillText(phaseText,cx1,cy+r+26,width/2-18);
+          ctx.font='500 10px system-ui,sans-serif';ctx.fillStyle='#9eb9c9';ctx.fillText(`φ = ${phaseDeg.toFixed(2)}°`,cx1,cy+r+43);
+          ctx.font='700 11px system-ui,sans-serif';ctx.fillStyle='#e6eef5';wrappedStatus.forEach((line,i)=>ctx.fillText(line,cx2,cy+r+27+15*i,width/2-14));
+          const scalePx=.5*sunDisplayR/sunRadiusDeg,scaleY=height-33,scaleX=cx2-scalePx/2;
+          ctx.strokeStyle='#b9d4e4';ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(scaleX,scaleY);ctx.lineTo(scaleX+scalePx,scaleY);ctx.moveTo(scaleX,scaleY-4);ctx.lineTo(scaleX,scaleY+4);ctx.moveTo(scaleX+scalePx,scaleY-4);ctx.lineTo(scaleX+scalePx,scaleY+4);ctx.stroke();
+          ctx.fillStyle='#c9deea';ctx.font='600 10px ui-monospace,monospace';ctx.fillText('0,5°',cx2,scaleY-8);
+        }
+      }else{
+        // Spatial scene. Moon uses true model longitude and transverse
+        // angular offset. Visual Sun distance and body sizes are schematic.
+        const wide=width>=680;
+        const sceneW=wide?width*.71:width;
+        const sceneH=wide?height:height-110;
+        const sceneCx=sceneW/2,sceneCy=sceneH*.52;
+        const phi=phaseDeg*Math.PI/180,beta=offsetDeg*Math.PI/180;
+        const earth:Vec3=[0,0,0],moon:Vec3=[Math.cos(phi)*Math.cos(beta),Math.sin(phi)*Math.cos(beta),Math.sin(beta)],sun:Vec3=[1.85,0,0];
+        const ring:Vec3[]=Array.from({length:121},(_,i)=>[Math.cos(i*2*Math.PI/120),Math.sin(i*2*Math.PI/120),0]);
+        const p=projector(camera,[...ring,sun],{width:sceneW,height:sceneH,centerX:sceneCx,centerY:sceneCy,paddingX:wide?62:44,paddingY:46});
+        const {project}=p;
+        const path=(points:readonly Vec3[],close=false)=>{
+          ctx!.beginPath();points.forEach((v,i)=>{const q=project(v);if(i===0)ctx!.moveTo(q.x,q.y);else ctx!.lineTo(q.x,q.y);});if(close)ctx!.closePath();
+        };
+        ctx.save();ctx.beginPath();ctx.rect(0,0,sceneW,sceneH);ctx.clip();
+        path(ring,true);ctx.fillStyle='rgba(36,96,127,.13)';ctx.fill();ctx.strokeStyle='#739aae';ctx.lineWidth=1;ctx.stroke();
+        ctx.strokeStyle='rgba(130,185,207,.30)';ctx.setLineDash([4,4]);
+        path([[-1.06,0,0],sun]);ctx.stroke();path([[0,-1.06,0],[0,1.06,0]]);ctx.stroke();ctx.setLineDash([]);
+        // Parallel solar rays emphasize propagation direction, not a false
+        // oversized shadow cone that would imply a universal eclipse.
+        for(const yy of [-.48,-.24,.24,.48]){
+          const q0=project([1.58,yy,0]),q1=project([-.98,yy,0]);
+          ctx.strokeStyle='rgba(240,200,120,.23)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(q0.x,q0.y);ctx.lineTo(q1.x,q1.y);ctx.stroke();
+          const angle=Math.atan2(q1.y-q0.y,q1.x-q0.x);ctx.fillStyle='rgba(240,200,120,.38)';ctx.beginPath();ctx.moveTo(q1.x,q1.y);ctx.lineTo(q1.x-7*Math.cos(angle-.44),q1.y-7*Math.sin(angle-.44));ctx.lineTo(q1.x-7*Math.cos(angle+.44),q1.y-7*Math.sin(angle+.44));ctx.closePath();ctx.fill();
+        }
+        const ep=project(earth),mp=project(moon),sp=project(sun);
+        const light=p.viewVector([1,0,0]);
+        path([earth,moon]);ctx.strokeStyle='rgba(194,227,241,.55)';ctx.setLineDash([3,4]);ctx.stroke();ctx.setLineDash([]);
+        const arc:Vec3[]=[];for(let i=0;i<=Math.max(1,Math.ceil(phaseDeg/5));i++){const angle=phi*i/Math.max(1,Math.ceil(phaseDeg/5));arc.push([.43*Math.cos(angle),.43*Math.sin(angle),0]);}
+        path(arc);ctx.strokeStyle='#96d7f0';ctx.lineWidth=1.5;ctx.stroke();
+        const earthR=Math.max(16,Math.min(wide?36:22,p.pxPerUnit*.225))*ep.magnification;
+        const moonR=Math.max(9,Math.min(wide?19:12,p.pxPerUnit*.112))*mp.magnification;
+        const sunR=Math.max(20,Math.min(wide?43:24,p.pxPerUnit*.30))*sp.magnification;
+        const body=(point:ScreenPoint,radius:number,which:'earth'|'moon'|'sun',name:string)=>{
+          if(which==='sun')starHalo(ctx!,point.x,point.y,radius);
+          drawSphere(ctx!,point.x,point.y,radius,{material:which,light:which==='sun'?[0,0,1]:light,yaw:camera.yaw+12,pitch:camera.elevation-25,ambient:which==='earth'?.13:.085},'eclipse-space-'+which);
+          if(showLabels){ctx!.font='700 10px system-ui,sans-serif';ctx!.textAlign='center';ctx!.fillStyle='#d7e4ec';ctx!.fillText(name,Math.max(32,Math.min(sceneW-32,point.x)),Math.min(sceneH-10,point.y+radius+14),65);}
+        };
+        [{q:ep,r:earthR,kind:'earth' as const,name:'Земля'},{q:mp,r:moonR,kind:'moon' as const,name:'Луна'},{q:sp,r:sunR,kind:'sun' as const,name:'Солнце'}].sort((a,b)=>a.q.depth-b.q.depth).forEach(o=>body(o.q,o.r,o.kind,o.name));
+        ctx.restore();
+        ctx.textAlign='left';ctx.fillStyle='#dbeaf3';ctx.font='700 11px system-ui,sans-serif';ctx.fillText('СОЛНЦЕ · ЗЕМЛЯ · ЛУНА',13,20);
+        ctx.fillStyle='#9db9ca';ctx.font='500 10px system-ui,sans-serif';ctx.fillText('Расстояния, размеры и рельеф условны',13,35,sceneW-26);
+        if(showLabels){ctx.fillText(`φ = ${phaseDeg.toFixed(2)}°   β = ${offsetDeg.toFixed(3)}°`,13,sceneH-11,sceneW-24);}
+        // Always-visible observer preview. For exact disk analysis, switch
+        // to the larger front-on instrument with its angular scale.
+        const panelX=wide?sceneW+9:11,panelY=wide?48:sceneH+6;
+        const panelW=wide?width-panelX-12:width-22,panelH=wide?height-63:98;
+        ctx.fillStyle='rgba(15,35,50,.92)';ctx.strokeStyle='#3d6479';ctx.lineWidth=1;
+        ctx.beginPath();ctx.roundRect(panelX,panelY,panelW,panelH,12);ctx.fill();ctx.stroke();
+        ctx.fillStyle='#c4d9e5';ctx.font='600 10px system-ui,sans-serif';ctx.textAlign='left';ctx.fillText('ВИД С ЗЕМЛИ',panelX+10,panelY+15);
+        const c1=wide?panelX+panelW/2:panelX+panelW*.25,c2=wide?c1:panelX+panelW*.75;
+        const y1=wide?panelY+panelH*.29:panelY+48,y2=wide?panelY+panelH*.76:y1;
+        const rr=wide?Math.min(57,panelW*.28,panelH*.15):19;
+        drawSphere(ctx,c1,y1,rr,{material:'moon',light:moonLight,ambient:.10},'phase-preview');
+        aperture(c2,y2,wide?panelW/2-8:panelW*.24,wide?panelH*.24:34,rr*.80,'aperture-preview');
+        if(showLabels){ctx.font='600 10px system-ui,sans-serif';ctx.textAlign='center';ctx.fillStyle='#d3e5ef';ctx.fillText(phaseText,c1,y1+rr+13,wide?panelW-12:panelW*.49-8);
+          const label=res.eclipseType==='total'?'Полное затмение':res.eclipseType==='annular'?'Кольцеобразное':res.eclipseType==='partial'?'Частичное затмение':'Затмения нет';ctx.fillText(label,c2,y2+rr+13,wide?panelW-12:panelW*.49-8);}
       }
     };
 
@@ -134,7 +169,7 @@ export const EclipsesLab: React.FC = () => {
     const obs = new ResizeObserver(draw);
     obs.observe(container);
     return () => obs.disconnect();
-  }, [phaseDeg, moonRadiusDeg, sunRadiusDeg, offsetDeg, showLabels, res]);
+  }, [phaseDeg, moonRadiusDeg, sunRadiusDeg, offsetDeg, showLabels, res, camera]);
 
   const handleApplyPreset = (presetId: string): void => {
     labAudio.playClick();
@@ -172,9 +207,10 @@ export const EclipsesLab: React.FC = () => {
             onReset={() => handleApplyPreset('total')}
           />
 
-          <div ref={containerRef} className="min-h-[370px] flex-1 lg:min-h-[430px]">
-            <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label="Фаза Луны и вид солнечного затмения в увеличенном масштабе" />
+          <div ref={containerRef} className="min-h-[400px] flex-1 lg:min-h-[450px]">
+            <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label="Трёхмерное расположение Солнца, Земли и Луны и вид дисков из точки наблюдения на Земле" />
           </div>
+          <PlanetariumCameraControls camera={camera} setCamera={setCamera} defaults={ECLIPSE_CAMERA} topLabel="Вид с Земли" />
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
             <div>

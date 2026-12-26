@@ -1,10 +1,13 @@
 import React, { useEffect, useRef } from 'react';
 import { computeRefraction, type RefractionParams } from '../../physics/refraction';
 import { labAudio } from '../../utils/sound';
+import { drawRefractionScene, OPTICAL_Z } from './RefractionScene';
+import type { Camera } from '../optical3d/project';
 
 interface RefractionCanvasProps {
   params: RefractionParams;
   showAngles: boolean;
+  spatial?: boolean;
   hideIndex?: boolean;
   onChangeAngle: (deg: number) => void;
 }
@@ -49,11 +52,13 @@ function drawRayArrow(
 export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
   params,
   showAngles,
+  spatial = true,
   hideIndex = false,
   onChangeAngle,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cameraRef = useRef<Camera|null>(null);
 
   const paramsRef = useRef(params);
   const showAngRef = useRef(showAngles);
@@ -94,6 +99,11 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
 
       const cur = paramsRef.current;
       const res = computeRefraction(cur);
+      if (spatial) {
+        cameraRef.current=drawRefractionScene(ctx,width,height,cur,showAngRef.current,hideIndexRef.current);
+        return;
+      }
+      cameraRef.current=null;
 
       const cx = Math.round(width * 0.5);
       const cy = Math.round(height * 0.5);
@@ -305,7 +315,7 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
     const observer = new ResizeObserver(draw);
     observer.observe(container);
     return () => observer.disconnect();
-  }, [params, showAngles, hideIndex]);
+  }, [params, showAngles, hideIndex, spatial]);
 
   const updateAngleFromPointer = (clientX: number, clientY: number): void => {
     const canvas = canvasRef.current;
@@ -313,8 +323,9 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
     const rect = canvas.getBoundingClientRect();
     const x = clientX - rect.left;
     const y = clientY - rect.top;
-    const dx = Math.max(0, dragRef.current.cx - x);
-    const dy = Math.max(6, dragRef.current.cy - y);
+    const world=cameraRef.current?.plane(x,y,OPTICAL_Z);
+    const dx=world?Math.max(0,-world[0]):Math.max(0,dragRef.current.cx-x);
+    const dy=world?Math.max(.001,world[1]):Math.max(6,dragRef.current.cy-y);
     const deg = Math.min(89.9, Math.max(0, (Math.atan2(dx, dy) * 180) / Math.PI));
     onChangeRef.current(Number(deg.toFixed(1)));
   };
@@ -324,12 +335,15 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
       <canvas
         ref={canvasRef}
         role="img"
-        aria-label="Оптический диск: красный падающий луч, жёлтый отражённый, зелёный преломлённый. Угол меняется перемещением лазера или через панель."
+        aria-label={spatial?'3D-гониометр с лазером и объёмным полукруглым образцом. Перетащите лазер или измените угол в панели.':'Вид сверху: красный падающий, жёлтый отражённый и зелёный преломлённый луч.'}
         onPointerDown={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           const x = e.clientX - rect.left;
           const y = e.clientY - rect.top;
-          if (x > dragRef.current.cx + 14 || y > dragRef.current.cy + 14) return;
+          if(cameraRef.current){
+            const at=cameraRef.current.plane(x,y,OPTICAL_Z);
+            if(!at || at[0]>.22 || at[1]<-.22 || Math.hypot(at[0],at[1])<.27)return;
+          }else if (x > dragRef.current.cx + 14 || y > dragRef.current.cy + 14) return;
           dragRef.current.active = true;
           dragRef.current.pointerId = e.pointerId;
           e.currentTarget.setPointerCapture(e.pointerId);

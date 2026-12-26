@@ -39,6 +39,7 @@ export const RefractionLab: React.FC = () => {
   const [n2, setN2] = useState<number>(1.5);
   const [incidentDeg, setIncidentDeg] = useState<number>(45);
   const [showAngles, setShowAngles] = useState<boolean>(true);
+  const [spatial,setSpatial]=useState(true);
   const [recordsByMode, setRecordsByMode] = useState<Record<LabMode, RefractionRecord[]>>({ free: [], labwork: [] });
   const allRecords = recordsByMode[mode];
 
@@ -127,9 +128,17 @@ export const RefractionLab: React.FC = () => {
             }}
           />
 
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-3 py-2">
+            <div className="inline-flex gap-1 rounded-lg border border-slate-200 bg-white p-0.5" role="group" aria-label="Режим изображения">
+              <button type="button" aria-pressed={spatial} onClick={()=>setSpatial(true)} className={`rounded-md px-3 py-1.5 text-xs font-semibold ${spatial?'bg-sky-700 text-white':'text-slate-600'}`}>3D-стенд</button>
+              <button type="button" aria-pressed={!spatial} onClick={()=>setSpatial(false)} className={`rounded-md px-3 py-1.5 text-xs font-semibold ${!spatial?'bg-sky-700 text-white':'text-slate-600'}`}>Схема</button>
+            </div>
+            <span className="text-xs text-slate-600">Перетащите лазер; измерения углов точнее видны на схеме сверху.</span>
+          </div>
           <div className="min-h-[380px] flex-1 lg:min-h-[430px]">
             <RefractionCanvas
               params={{ n1: effectiveN1, n2: effectiveN2, incidentDeg }}
+              spatial={spatial}
               showAngles={showAngles}
               hideIndex={mode === 'labwork'}
               onChangeAngle={setIncidentDeg}

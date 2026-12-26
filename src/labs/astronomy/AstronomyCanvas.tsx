@@ -1,12 +1,13 @@
-import React, { useEffect, useRef } from 'react';
-import { drawDisk, makeSky, makeSun } from './skyVisuals';
+import React, { useEffect, useRef, useState } from 'react';
+import { makeSky } from './skyVisuals';
+import { drawSphere, projector, starHalo, sub, norm, ORBIT_CAMERA, type Vec3, type Camera } from './planetarium';
+import { PlanetariumCameraControls } from './PlanetariumCameraControls';
 import {
   computeOrbitSummary,
   evaluateKeplerOrbit,
   type OrbitParams,
   type OrbitPoint,
   type RadialFallState,
-  SOLAR_RADIUS_AU,
   stepRadialFall,
 } from '../../physics/astronomy';
 
@@ -76,6 +77,9 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
   resetSignal,
   onTelemetry,
 }) => {
+  const [camera,setCamera] = useState<Camera>(ORBIT_CAMERA);
+  const cameraRef=useRef(camera);
+  useEffect(()=>{cameraRef.current=camera;},[camera]);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -130,7 +134,7 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
     let width = container.clientWidth;
     let height = container.clientHeight;
     let sky: HTMLCanvasElement;
-    const sunTexture=makeSun();
+
 
     const resize = (): void => {
       const rect = container.getBoundingClientRect();
@@ -208,145 +212,99 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
         );
       }
 
-      // Center the full ellipse, not its focus. Scale is fixed across one
-      // orbit and uniform in X/Y; the instrument scale bar uses the same value.
+      // One XYZ scene: the body centers, orbital curve, filled sectors,
+      // vectors and coordinate lattice all pass through the SAME camera.
       ctx.drawImage(sky,0,0,width,height);
-      const radial=radialRef.current;
-      const sideMargin=width<400?38:75;
-      const usableW=Math.max(80,width-2*sideMargin);
-      const usableH=Math.max(120,height-132);
-      const pxPerAu=radial?usableW/.31:Math.min(usableW/(2*cur.semiMajorAu),usableH/(2*summary.semiMinorAu));
-      const starX=radial?Math.round(width*.20):Math.round(width/2+cur.semiMajorAu*cur.eccentricity*pxPerAu);
-      const starY=Math.round(height*.51);
-      ctx.save();ctx.strokeStyle='rgba(137,181,208,.13)';ctx.lineWidth=1;ctx.setLineDash([3,5]);
-      ctx.beginPath();ctx.moveTo(sideMargin/2,starY);ctx.lineTo(width-sideMargin/2,starY);ctx.moveTo(starX,60);ctx.lineTo(starX,height-60);ctx.stroke();ctx.restore();
-
-      const toScreenX = (xAu: number): number => starX + xAu * pxPerAu;
-      const toScreenY = (yAu: number): number => starY - yAu * pxPerAu;
-
-      if (!radialRef.current) {
-        // 2. Equal-Area Sectors (2nd Law of Kepler)
-        if (showSecRef.current) {
-          const sectorDuration = summary.periodYears / 12;
-          const drawSector = (tStart: number, color: string): void => {
-            ctx.save();
-            ctx.fillStyle = color;
-            ctx.strokeStyle = color.replace('.25','.75');ctx.lineWidth=1;
-            ctx.beginPath();
-            ctx.moveTo(starX, starY);
-            const steps = 16;
-            for (let i = 0; i <= steps; i++) {
-              const p = evaluateKeplerOrbit(cur, tStart + (i / steps) * sectorDuration);
-              ctx.lineTo(toScreenX(p.xAu), toScreenY(p.yAu));
-            }
-            ctx.closePath();
-            ctx.fill();ctx.stroke();
-            ctx.restore();
+      const radial=radialRef.current,view=cameraRef.current;
+      const unit=radial?.25:cur.semiMajorAu;
+      const centerOffset=radial?-.125:cur.semiMajorAu*cur.eccentricity;
+      const world=(x:number,y:number,z=0):Vec3=>[(x+centerOffset)/unit,y/unit,z/unit];
+      const star=world(0,0),planet=world(pt.xAu,pt.yAu);
+      const radiusGrid=1.12;
+      const frameBounds:Vec3[]=[];
+      for(let i=0;i<100;i++){const a=i/100*2*Math.PI;frameBounds.push([radiusGrid*Math.cos(a),radiusGrid*Math.sin(a)*(radial?.6:Math.sqrt(1-cur.eccentricity**2)+.10),0]);}
+      const proj=projector(view,frameBounds,{width,height,centerX:width/2,centerY:height*.53,paddingX:width<400?26:60,paddingY:74});
+      const project=proj.project;
+      const sp=project(star),pp=project(planet);
+      const path=(points:readonly Vec3[],close=false)=>{
+        ctx.beginPath();points.forEach((p,i)=>{const v=project(p);if(i===0)ctx.moveTo(v.x,v.y);else ctx.lineTo(v.x,v.y);});if(close)ctx.closePath();
+      };
+      // Grid is a spatial plane, not a second physical orbit. Perspective
+      // compresses it with distance; top view remains rigorously to scale.
+      const outer:Vec3[]=Array.from({length:121},(_,i)=>[radiusGrid*Math.cos(2*Math.PI*i/120),radiusGrid*Math.sin(2*Math.PI*i/120)*(radial?.60:Math.sqrt(1-cur.eccentricity**2)+.10),0]);
+      path(outer,true);ctx.fillStyle='rgba(23,65,90,.22)';ctx.fill();ctx.strokeStyle='rgba(137,181,208,.34)';ctx.lineWidth=1;ctx.stroke();
+      ctx.save();path(outer,true);ctx.clip();
+      ctx.strokeStyle='rgba(118,174,202,.13)';ctx.lineWidth=.8;
+      for(let q=-1.2;q<=1.25;q+=.20){path([[q,-1.2,0],[q,1.2,0]]);ctx.stroke();path([[-1.2,q,0],[1.2,q,0]]);ctx.stroke();}
+      ctx.strokeStyle='rgba(136,202,224,.29)';path([[-1.2,0,0],[1.2,0,0]]);ctx.stroke();path([[0,-1.2,0],[0,1.2,0]]);ctx.stroke();ctx.restore();
+      if(!radial) {
+        if(showSecRef.current){
+          const dt=summary.periodYears/12;
+          const sector=(start:number,fill:string,stroke:string)=>{
+            const points:Vec3[]=[star];
+            for(let i=0;i<=64;i++){const p=evaluateKeplerOrbit(cur,start+i/64*dt);points.push(world(p.xAu,p.yAu));}
+            path(points,true);ctx.fillStyle=fill;ctx.fill();ctx.strokeStyle=stroke;ctx.lineWidth=1.3;ctx.stroke();
           };
-          // Sector near periapsis (t=0) and near apoapsis (t=T/2)
-          drawSector(0, 'rgba(14, 165, 233, 0.25)');
-          drawSector(summary.periodYears * 0.5 - sectorDuration * 0.5, 'rgba(16, 185, 129, 0.25)');
+          sector(0,'rgba(45,170,224,.30)','#68c6ed');
+          sector(summary.periodYears*.5-dt*.5,'rgba(50,209,159,.25)','#77d6b4');
         }
-
-        // 3. Orbit Ellipse
-        ctx.save();
-        ctx.strokeStyle = 'rgba(162, 200, 219, .68)';
-        ctx.lineWidth = 1.3;
-        ctx.beginPath();
-        for (let i = 0; i <= 120; i++) {
-          const t = (i / 120) * summary.periodYears;
-          const p = evaluateKeplerOrbit(cur, t);
-          const sx = toScreenX(p.xAu);
-          const sy = toScreenY(p.yAu);
-          if (i === 0) ctx.moveTo(sx, sy);
-          else ctx.lineTo(sx, sy);
+        const orbital:Vec3[]=[];
+        // Geometric ellipse samples in eccentric anomaly give a smooth path.
+        for(let i=0;i<=200;i++){
+          const anomaly=2*Math.PI*i/200;
+          orbital.push(world(cur.semiMajorAu*(Math.cos(anomaly)-cur.eccentricity), summary.semiMinorAu*Math.sin(anomaly)));
         }
-        ctx.closePath();
-        ctx.stroke();
-
-        // Periapsis & Apoapsis markers
-        const rpX = toScreenX(summary.periapsisAu);
-        const raX = toScreenX(-summary.apoapsisAu);
-        ctx.fillStyle = '#38BDF8';
-        ctx.font = '600 10.5px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        for(const x of [rpX,raX]){ctx.strokeStyle='#83c9df';ctx.beginPath();ctx.moveTo(x,starY-4);ctx.lineTo(x,starY+4);ctx.stroke();}
-        const px1=Math.max(39,Math.min(width-39,rpX)),px2=Math.max(39,Math.min(width-39,raX));
-        ctx.fillText(`rₚ=${summary.periapsisAu.toFixed(2)}`,px1,starY+26,76);
-        ctx.fillText(`rₐ=${summary.apoapsisAu.toFixed(2)}`,px2,starY+26,76);
-        ctx.restore();
-      } else {
-        // Radial infall track
-        ctx.save();
-        ctx.strokeStyle = 'rgba(248, 113, 113, 0.45)';
-        ctx.setLineDash([4, 4]);
-        ctx.beginPath();
-        ctx.moveTo(starX, starY);
-        ctx.lineTo(toScreenX(0.25), starY);
-        ctx.stroke();
-        ctx.restore();
+        for(let i=1;i<orbital.length;i++){
+          const p=project(orbital[i-1]),q=project(orbital[i]);
+          ctx.strokeStyle=q.depth>0?'#c3e4f3':'#7aabc5';ctx.lineWidth=q.depth>0?1.8:1.15;
+          ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke();
+        }
+        const apses:[Vec3,string][]=[[world(summary.periapsisAu,0),`rₚ ${summary.periapsisAu.toFixed(2)}`],[world(-summary.apoapsisAu,0),`rₐ ${summary.apoapsisAu.toFixed(2)}`]];
+        for(const [point,label] of apses){
+          const p=project(point);
+          ctx.fillStyle='#a6d9ed';ctx.beginPath();ctx.arc(p.x,p.y,2.8,0,Math.PI*2);ctx.fill();
+          ctx.font='600 10px ui-monospace,monospace';ctx.textAlign='center';ctx.fillText(label,Math.min(width-35,Math.max(35,p.x)),Math.min(height-55,p.y+21));
+        }
+      }else{
+        ctx.strokeStyle='#a0c4d4';ctx.setLineDash([4,4]);path([star,world(.25,0)]);ctx.stroke();ctx.setLineDash([]);
       }
-
-      // Star at the exact focus of the mathematical ellipse. Its visible
-      // radius is amplified and explicitly identified as such.
-      const visualStarR=radial?Math.max(11,SOLAR_RADIUS_AU*pxPerAu):Math.min(21,width*.055);
-      const glow=ctx.createRadialGradient(starX,starY,visualStarR*.6,starX,starY,visualStarR*2.65);
-      glow.addColorStop(0,'rgba(255,212,113,.68)');glow.addColorStop(.37,'rgba(245,161,64,.27)');glow.addColorStop(1,'rgba(255,170,80,0)');
-      ctx.fillStyle=glow;ctx.beginPath();ctx.arc(starX,starY,visualStarR*2.65,0,Math.PI*2);ctx.fill();
-      drawDisk(ctx,sunTexture,starX,starY,visualStarR);
-      ctx.strokeStyle='#f7d285';ctx.lineWidth=.8;ctx.beginPath();ctx.arc(starX,starY,visualStarR,0,Math.PI*2);ctx.stroke();
-      // 5. Planet / Comet
-      const px = toScreenX(pt.xAu);
-      const py = toScreenY(pt.yAu);
-
-      // Radius vector from star to planet
-      ctx.save();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
-      ctx.setLineDash([3, 3]);
-      ctx.beginPath();
-      ctx.moveTo(starX, starY);
-      ctx.lineTo(px, py);
-      ctx.stroke();
-      ctx.restore();
-
-      // A small lit globe; its centre is the model point. The lighting
-      // follows the star, and never moves the point or alters the orbit.
-      const pr=width<400?7:9;
-      const lightAngle=Math.atan2(starY-py,starX-px);
-      const lx=Math.cos(lightAngle),ly=Math.sin(lightAngle);
-      const planet=ctx.createRadialGradient(px+lx*pr*.55,py+ly*pr*.55,1,px,py,pr*1.08);
-      planet.addColorStop(0,impacted?'#ffb4a5':'#cceaf2');planet.addColorStop(.4,impacted?'#ed685e':'#4b9fc2');planet.addColorStop(.76,impacted?'#902b35':'#285975');planet.addColorStop(1,'#142a3e');
-      ctx.fillStyle=planet;ctx.beginPath();ctx.arc(px,py,pr,0,Math.PI*2);ctx.fill();
-      ctx.strokeStyle='rgba(209,237,250,.65)';ctx.lineWidth=.85;ctx.stroke();
-
-      // 6. Velocity & Acceleration vectors
-      if (showVecRef.current && !impacted) {
-        const vScale=Math.min(8,(width<400?41:68)/Math.max(1,radial?pt.speedAuYr:summary.speedPeriapsisAuYr));
-        drawVec(ctx, px, py, pt.vxAuYr * vScale, -pt.vyAuYr * vScale, '#34D399', 'v');
-
-        const dirX = -pt.xAu / Math.max(0.01, pt.rAu);
-        const dirY = pt.yAu / Math.max(0.01, pt.rAu);
-        const aLen = Math.min(width<400?36:55, Math.max(8, pt.accelAuYr2 * .85));
-        drawVec(ctx, px, py, dirX * aLen, dirY * aLen, '#FB7185', 'a');
+      // Radius vector stays in the model plane. Arrows project world vectors,
+      // rather than being rotated after the fact as screen decorations.
+      ctx.save();ctx.strokeStyle='rgba(181,215,231,.56)';ctx.setLineDash([3,4]);path([star,planet]);ctx.stroke();ctx.restore();
+      const sunR=Math.min(width<400?22:39,proj.pxPerUnit*.185)*sp.magnification;
+      const planetR=Math.max(8,Math.min(width<400?13:22,proj.pxPerUnit*.11))*pp.magnification;
+      const lightV=norm(proj.viewVector(sub(star,planet)));
+      const rotation=pt.trueAnomalyRad*140/Math.PI+view.yaw;
+      const bodies=[{depth:sp.depth,draw:()=>{starHalo(ctx,sp.x,sp.y,sunR);drawSphere(ctx,sp.x,sp.y,sunR,{material:'sun',light:[0,0,1],yaw:view.yaw},'orbit-sun');}},{depth:pp.depth,draw:()=>{
+        if(!impacted)drawSphere(ctx,pp.x,pp.y,planetR,{material:Math.abs(cur.semiMajorAu-1)<.03&&cur.eccentricity<.05?'earth':'rock',light:lightV,yaw:rotation,pitch:view.elevation/2,ambient:.09},'orbit-planet');
+      }}].sort((a,b)=>a.depth-b.depth);
+      bodies.forEach(b=>b.draw());
+      // Markers and force vectors are deliberately diagram overlays: body
+      // centers and directions are from the same 3D projection.
+      if(showVecRef.current&&!impacted){
+        const maxV=Math.max(1,radial?pt.speedAuYr:summary.speedPeriapsisAuYr),vs=.37/maxV;
+        const velocityTip:Vec3=[planet[0]+pt.vxAuYr*vs,planet[1]+pt.vyAuYr*vs,0];
+        const vTip=project(velocityTip);
+        drawVec(ctx,pp.x,pp.y,vTip.x-pp.x,vTip.y-pp.y,'#76ddb8','v');
+        const dir=norm(sub(star,planet)),length=Math.min(.35,Math.max(.13,pt.accelAuYr2*.013));
+        const tip=project([planet[0]+dir[0]*length,planet[1]+dir[1]*length,0]);
+        drawVec(ctx,pp.x,pp.y,tip.x-pp.x,tip.y-pp.y,'#ff9c84','a');
       }
-
-      // Readable calibrated scale, and an honest size/vector note.
-      const target=(width<400?65:120)/pxPerAu;
-      const scaleAU=[.01,.02,.05,.1,.2,.5,1,2,5].reduce((best,v)=>v<=target?v:best,.01);
-      const scalePx=scaleAU*pxPerAu;
-      const scaleX=18,scaleY=height-24;
-      ctx.strokeStyle='#9ebdcd';ctx.fillStyle='#c4dbe5';ctx.lineWidth=1.2;
-      ctx.beginPath();ctx.moveTo(scaleX,scaleY-3);ctx.lineTo(scaleX,scaleY+3);ctx.moveTo(scaleX,scaleY);ctx.lineTo(scaleX+scalePx,scaleY);ctx.moveTo(scaleX+scalePx,scaleY-3);ctx.lineTo(scaleX+scalePx,scaleY+3);ctx.stroke();
-      ctx.font='600 10px ui-monospace,monospace';ctx.textAlign='left';ctx.fillText(`${scaleAU} а.е.`,scaleX,scaleY-8);
-      ctx.fillStyle='#d4e2eb';ctx.font='700 11px system-ui,sans-serif';ctx.fillText(radial?'РАДИАЛЬНОЕ ПАДЕНИЕ':'ПЛОСКОСТЬ ОРБИТЫ',13,19);
-      ctx.fillStyle='#8faec0';ctx.font='500 10px system-ui,sans-serif';
-      ctx.fillText('Размеры тел и длины стрелок условны',13,34,width-26);
+      ctx.textAlign='left';ctx.fillStyle='#e1eff6';ctx.font='700 11px system-ui,sans-serif';
+      ctx.fillText(radial?'РАДИАЛЬНОЕ ПАДЕНИЕ':view.top?'ПЛОСКОСТЬ ОРБИТЫ':'ПРОСТРАНСТВЕННАЯ ОРБИТА',14,20);
+      ctx.font='500 10px system-ui,sans-serif';ctx.fillStyle='#a2bccc';ctx.fillText('Размеры тел, рельеф и стрелки условны',14,35,width-28);
+      if(impacted){ctx.fillStyle='#ffbeac';ctx.fillText('Касание поверхности звезды',14,51,width-28);}
+      const target=(width<400?50:95)*unit/proj.pxPerUnit;
+      const scaleAu=[.01,.02,.05,.1,.2,.5,1,2,5].reduce((best,v)=>v<=target?v:best,.01);
+      if(view.top){
+        const scale=scaleAu*proj.pxPerUnit/unit;
+        ctx.strokeStyle='#adc8d9';ctx.fillStyle='#c5dfe9';ctx.lineWidth=1.3;ctx.beginPath();ctx.moveTo(14,height-18);ctx.lineTo(14+scale,height-18);ctx.moveTo(14,height-22);ctx.lineTo(14,height-14);ctx.moveTo(14+scale,height-22);ctx.lineTo(14+scale,height-14);ctx.stroke();ctx.font='600 10px ui-monospace,monospace';ctx.fillText(`${scaleAu} а.е.`,14,height-26);
+      }else{
+        ctx.font='600 10px ui-monospace,monospace';ctx.fillStyle='#adc8d9';ctx.fillText(radial?'r₀ = 0.25 а.е.':`a = ${cur.semiMajorAu.toFixed(2)} а.е.`,14,height-20);
+      }
       if(showSecRef.current&&!radial){
-        ctx.fillStyle='#81caef';ctx.fillRect(width-113,height-40,7,7);
-        ctx.fillStyle='#75d7b7';ctx.fillRect(width-113,height-25,7,7);
-        ctx.fillStyle='#d1e4ec';ctx.font='500 10px system-ui,sans-serif';ctx.fillText('S₁ за T/12',width-100,height-33);ctx.fillText('S₂ = S₁',width-100,height-18);
+        ctx.fillStyle='#6cc8ed';ctx.fillRect(width-104,height-37,8,8);ctx.fillStyle='#79d7ba';ctx.fillRect(width-104,height-23,8,8);ctx.fillStyle='#d0e4ed';ctx.font='600 10px system-ui,sans-serif';ctx.fillText('S₁ за T/12',width-91,height-30);ctx.fillText('S₂ = S₁',width-91,height-16);
       }
-      if(impacted){ctx.fillStyle='#f8c6b7';ctx.font='700 11px system-ui,sans-serif';ctx.fillText('Касание поверхности звезды',13,50,width-26);}
 
       animId = requestAnimationFrame(render);
     };
@@ -359,8 +317,12 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
   }, []);
 
   return (
-    <div ref={containerRef} className="relative h-full min-h-[370px] w-full select-none overflow-hidden">
-      <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label="Орбитальная траектория, положение планеты и векторы движения" />
+    <div className="flex h-full min-h-0 w-full flex-col">
+      <div ref={containerRef} className="relative min-h-[360px] flex-1 select-none overflow-hidden">
+        <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label="Пространственная орбита, звезда и планета, траектория и векторы движения" />
+      </div>
+      <PlanetariumCameraControls camera={camera} setCamera={setCamera} defaults={ORBIT_CAMERA} topLabel="Вид сверху" />
+      {showSectors&&!isRadialFall&&!camera.top&&<p className="bg-[#152736] px-3 pb-2 text-[11px] text-slate-300">Равенство площадей проверяйте в плоскости орбиты («Вид сверху»): в перспективе площади выглядят по-разному.</p>}
     </div>
   );
 };

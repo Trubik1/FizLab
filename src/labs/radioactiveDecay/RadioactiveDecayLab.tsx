@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Activity, Atom, Plus, Trash2, X } from 'lucide-react';
+import { Activity, Atom, Plus, Trash2, X, RotateCw } from 'lucide-react';
+import { DecayChamberView, sampleGrid } from './DecayChamber';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
@@ -43,6 +44,10 @@ export const RadioactiveDecayLab: React.FC = () => {
   const [halfLifeS, setHalfLifeS] = useState<number>(4.0);
   const [seed, setSeed] = useState<number>(42);
   const [showVectors, setShowVectors] = useState<boolean>(true);
+  const [viewAngle,setViewAngle]=useState(0);
+  const [viewLayer,setViewLayer]=useState(0);
+  const layers=sampleGrid(initialCount).ny;
+  const selectedLayer=Math.min(viewLayer,layers);
   const [timeScale, setTimeScale] = useState<number>(1);
   const [isPaused, setIsPaused] = useState<boolean>(false);
 
@@ -73,11 +78,11 @@ export const RadioactiveDecayLab: React.FC = () => {
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const stateRef = useRef({ timeScale, isPaused, showVectors });
+  const stateRef = useRef({ timeScale, isPaused, showVectors, viewAngle, viewLayer: selectedLayer });
 
   useEffect(() => {
-    stateRef.current = { timeScale, isPaused, showVectors };
-  }, [timeScale, isPaused, showVectors]);
+    stateRef.current = { timeScale, isPaused, showVectors, viewAngle, viewLayer: selectedLayer };
+  }, [timeScale, isPaused, showVectors, viewAngle, selectedLayer]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -86,24 +91,13 @@ export const RadioactiveDecayLab: React.FC = () => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const bead = (colors: [string,string,string]) => {
-      const tile=document.createElement('canvas');tile.width=32;tile.height=32;
-      const t=tile.getContext('2d')!;
-      const g=t.createRadialGradient(11,9,1,16,16,15);
-      g.addColorStop(0,colors[0]);g.addColorStop(.55,colors[1]);g.addColorStop(1,colors[2]);
-      t.fillStyle=g;t.beginPath();t.arc(16,16,14,0,Math.PI*2);t.fill();
-      t.strokeStyle='rgba(20,47,65,.20)';t.lineWidth=1.2;t.stroke();
-      return tile;
-    };
-    const aliveBead=bead(['#d5f4fd','#459fbc','#176283']);
-    const recentBead=bead(['#fff1cd','#e8a250','#9a5a28']);
-    const decayedBead=bead(['#f1f5f6','#b7c5ce','#869da8']);
+    const chamber=new DecayChamberView();
     let width = container.clientWidth;
     let height = container.clientHeight;
     const resize = (): void => {
       const rect = container.getBoundingClientRect();
       width = Math.max(280, Math.floor(rect.width));
-      height = Math.max(320, Math.floor(rect.height));
+      height = Math.max(width<620?448:428, Math.floor(rect.height));
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
@@ -154,38 +148,7 @@ export const RadioactiveDecayLab: React.FC = () => {
         }
       }
 
-      // Each visible bead corresponds to exactly one simulated nucleus.
-      // The tray is an educational counting model, not literal atomic imaging.
-      const bg=ctx.createLinearGradient(0,0,0,height);
-      bg.addColorStop(0,'#eaf1f4');bg.addColorStop(.7,'#f5f7f8');bg.addColorStop(1,'#d7e1e6');
-      ctx.fillStyle=bg;ctx.fillRect(0,0,width,height);
-      const trayW=Math.min(width-28,height*2),trayH=height-93;
-      const trayX=(width-trayW)/2,trayY=50;
-      ctx.save();ctx.shadowColor='rgba(40,71,87,.22)';ctx.shadowBlur=15;ctx.shadowOffsetY=6;
-      const frame=ctx.createLinearGradient(0,trayY,0,trayY+trayH);frame.addColorStop(0,'#94acb7');frame.addColorStop(.08,'#e1e8ea');frame.addColorStop(.78,'#d5e0e6');frame.addColorStop(1,'#96aebc');
-      ctx.fillStyle=frame;ctx.strokeStyle='#8ca6b1';ctx.lineWidth=1;ctx.beginPath();ctx.roundRect(trayX,trayY,trayW,trayH,13);ctx.fill();ctx.stroke();ctx.restore();
-      ctx.fillStyle='#f1f6f7';ctx.strokeStyle='#a7bdc8';ctx.beginPath();ctx.roundRect(trayX+11,trayY+11,trayW-22,trayH-22,8);ctx.fill();ctx.stroke();
-      const n=times.length;
-      const usableW=trayW-38,usableH=trayH-38;
-      const cols=Math.ceil(Math.sqrt(n*usableW/usableH)),rows=Math.ceil(n/cols);
-      const cell=Math.min(usableW/cols,usableH/rows);
-      const x0=trayX+(trayW-cols*cell)/2,y0=trayY+(trayH-rows*cell)/2;
-      const r=Math.min(13,cell*.39);
-      // At very dense grids, keep crisp circles rather than upscaled gradients.
-      for(let i=0;i<n;i++){
-        const cx=x0+(i%cols+.5)*cell,cy=y0+(Math.floor(i/cols)+.5)*cell;
-        const isAlive=times[i]>t,justDecayed=!isAlive&&t-times[i]<.25;
-        if(r>=2.4)ctx.drawImage(isAlive?aliveBead:justDecayed?recentBead:decayedBead,cx-r,cy-r,r*2,r*2);
-        else {ctx.fillStyle=isAlive?'#2086ae':justDecayed?'#d99042':'#b9cad2';ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.fill();}
-      }
-      ctx.textAlign='left';ctx.fillStyle='#405d6b';ctx.font='700 10px system-ui,sans-serif';
-      ctx.fillText('УЧЕБНЫЙ ОБРАЗЕЦ',trayX+3,19);
-      ctx.fillStyle='#193a50';ctx.font='700 13px ui-monospace,monospace';
-      if(cur.showVectors)ctx.fillText(`N = ${alive} / ${n}`,trayX+3,36,trayW-100);
-      ctx.fillStyle='#476473';ctx.textAlign='right';ctx.font='600 11px ui-monospace,monospace';
-      if(cur.showVectors)ctx.fillText(`t = ${t.toFixed(1)} с`,trayX+trayW-3,36);
-      ctx.fillStyle='#536d7a';ctx.textAlign='center';ctx.font='600 10px system-ui,sans-serif';
-      ctx.fillText('Одна точка = одно ядро в модели',width/2,height-17,width-24);
+      chamber.draw(ctx,width,height,times,t,alive,cur.viewAngle,cur.viewLayer,cur.showVectors);
 
       animId = requestAnimationFrame(render);
     };
@@ -255,11 +218,21 @@ export const RadioactiveDecayLab: React.FC = () => {
             }}
           />
 
-          <div ref={containerRef} className="min-h-[360px] flex-1 lg:min-h-[410px]">
-            <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label="Синие ядра ещё не распались, оранжевые только что распались, серые уже распались" />
+          <div className="space-y-2 border-b border-slate-200 bg-slate-50 px-3 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700">3D-образец · один шар = одно ядро</span>
+              <button type="button" aria-label="Повернуть объёмный образец" onClick={()=>setViewAngle(a=>a===0?Math.PI*.40:0)} className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700"><RotateCw className="h-3 w-3"/> Ракурс</button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <label htmlFor="decay-layer" className="font-medium text-slate-600">Срез образца</label>
+              <input type="range" id="decay-layer" aria-label="Слой объёмного образца (0 — весь объём)" min={0} max={layers} step={1} value={selectedLayer} onChange={e=>setViewLayer(Number(e.target.value))} className="min-w-[90px] flex-1 accent-sky-600" />
+              <span className="min-w-16 text-right font-semibold tabular-nums text-slate-700">{selectedLayer===0?'Весь объём':`Слой ${selectedLayer}/${layers}`}</span>
+            </div>
           </div>
-
-          <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 px-4 py-2 text-[11px] text-slate-700"><span><i aria-hidden="true" className="mr-1.5 inline-block size-2.5 rounded-full bg-sky-600" />Не распалось</span><span><i aria-hidden="true" className="mr-1.5 inline-block size-2.5 rounded-full bg-amber-500" />Только что распалось</span><span><i aria-hidden="true" className="mr-1.5 inline-block size-2.5 rounded-full bg-slate-300" />Распалось</span></div>
+          <div ref={containerRef} className="min-h-[450px] flex-1 lg:min-h-[430px]">
+            <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label={`Статистическая модель в трёхмерной камере. Начальное число ядер ${initialCount}, осталось ${remainingCount}, распалось ${initialCount-remainingCount}. ${selectedLayer===0?'Вид всего объёма':`Выбран слой ${selectedLayer} из ${layers}`}.`}/>
+          </div>
+          <p className="border-t border-slate-200 px-3 py-2 text-xs text-slate-600">Цвет и размер шаров условны. Срез и поворот не меняют число ядер или время распада.</p>
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
             <div>
               <div className="text-[11px] font-medium text-slate-500">Осталось N(t)</div>

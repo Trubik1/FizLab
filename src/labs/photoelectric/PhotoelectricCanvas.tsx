@@ -1,5 +1,7 @@
-import React, { useEffect, useRef } from 'react';
-import { type PhotoelectricParams, type PhotoelectricResult } from '../../physics/photoelectric';
+import React, { useEffect, useRef, useState } from 'react';
+import type { PhotoelectricParams, PhotoelectricResult } from '../../physics/photoelectric';
+import { electronPoints } from './photoelectronMotion';
+import { buildWorkstation, drawSourceLens, photonPosition, ANODE, CATHODE, lampNose, View, type Vec } from './photoelectricScene';
 
 interface PhotoelectricCanvasProps {
   params: PhotoelectricParams;
@@ -8,248 +10,115 @@ interface PhotoelectricCanvasProps {
   isPaused: boolean;
   showLabels: boolean;
 }
-
-function wavelengthToColor(nm: number): string {
-  if (nm < 380) return '#7C3AED'; // UV indicator
-  if (nm < 450) return '#2563EB';
-  if (nm < 495) return '#0284C7';
-  if (nm < 570) return '#059669';
-  if (nm < 620) return '#D97706';
-  return '#DC2626';
+function wavelengthColor(nm:number):readonly[number,number,number]{
+  if(nm<380)return [132,95,208]; // UV shown in conventional false color.
+  if(nm<440)return [100,89,218];
+  if(nm<490)return [59,133,224];
+  if(nm<510)return [47,166,182];
+  if(nm<570)return [67,163,93];
+  if(nm<590)return [231,199,53];
+  if(nm<620)return [229,135,52];
+  return [205,63,55];
 }
-
-export const PhotoelectricCanvas: React.FC<PhotoelectricCanvasProps> = ({
-  params,
-  result,
-  timeScale,
-  isPaused,
-  showLabels,
-}) => {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-
-  const paramsRef = useRef(params);
-  const resultRef = useRef(result);
-  const timeScaleRef = useRef(timeScale);
-  const isPausedRef = useRef(isPaused);
-  const labelsRef = useRef(showLabels);
-
-  useEffect(() => {
-    paramsRef.current = params;
-    resultRef.current = result;
-    timeScaleRef.current = timeScale;
-    isPausedRef.current = isPaused;
-    labelsRef.current = showLabels;
-  }, [params, result, timeScale, isPaused, showLabels]);
-
-  const phaseRef = useRef(0);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    let width = container.clientWidth;
-    let height = container.clientHeight;
-
-    const resize = (): void => {
-      const rect = container.getBoundingClientRect();
-      width = Math.max(280, Math.floor(rect.width));
-      height = Math.max(340, Math.floor(rect.height));
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+function caption(res:PhotoelectricResult,params:PhotoelectricParams):string {
+  if(params.intensityPct===0)return 'Источник выключен';
+  if(!res.hasEmission)return 'Энергии фотона недостаточно';
+  if(res.currentMa===0)return 'Фотоэмиссия есть, анодный ток равен нулю';
+  return 'Фотоэмиссия: электроны достигают анода';
+}
+function marker(view:View,p:Vec,text:string,left:boolean){
+  const a=view.project(p), c=view.ctx;
+  const bx= Math.max(9, Math.min(view.w-9,a.x+(left?-21:21)));
+  const by= Math.max(16,a.y-38);
+  c.strokeStyle='#82949c';c.lineWidth=.8;
+  c.beginPath();c.moveTo(a.x,a.y);c.lineTo(bx,by+7);c.stroke();
+  c.fillStyle='#28414c';c.font='600 10px system-ui,sans-serif';c.textAlign=left?'right':'left';
+  const width=c.measureText(text).width;
+  const tx=left?Math.max(width+5,bx):Math.min(view.w-width-5,bx);
+  c.fillText(text,tx,by);
+}
+export const PhotoelectricCanvas:React.FC<PhotoelectricCanvasProps> = ({params,result,timeScale,isPaused,showLabels})=>{
+  const containerRef=useRef<HTMLDivElement>(null), canvasRef=useRef<HTMLCanvasElement>(null);
+  const stateRef=useRef({params,result,timeScale,isPaused,showLabels,side:false,yaw:.22});
+  const [side,setSide]=useState(false), [yaw,setYaw]=useState(.22);
+  useEffect(()=>{stateRef.current={params,result,timeScale,isPaused,showLabels,side,yaw};},[params,result,timeScale,isPaused,showLabels,side,yaw]);
+  const phase=useRef(0);
+  useEffect(()=>{
+    const el=containerRef.current,canvas=canvasRef.current,ctx=canvas?.getContext('2d');
+    if(!el||!canvas||!ctx)return;
+    const station=buildWorkstation();
+    let width=0,height=0,request=0,last=performance.now();
+    let view:View|null=null, viewKey='';
+    const resize=()=>{
+      if(el.clientWidth===0||el.clientHeight===0)return;
+      width=el.clientWidth;height=el.clientHeight;
+      const dpr=Math.min(window.devicePixelRatio||1,2);
+      if(canvas.width!== Math.round(width*dpr)||canvas.height!==Math.round(height*dpr)){
+        canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
+      }
     };
-
-    resize();
-    const observer = new ResizeObserver(resize);
-    observer.observe(container);
-
-    let animId = 0;
-    let lastTime = performance.now();
-
-    const render = (now: number): void => {
-      const realDt = Math.min((now - lastTime) / 1000, 0.033);
-      lastTime = now;
-
-      if (!isPausedRef.current) {
-        phaseRef.current = (phaseRef.current + realDt * 0.75 * timeScaleRef.current) % 1;
-      }
-
-      const cur = paramsRef.current;
-      const res = resultRef.current;
-      const photonColor = wavelengthToColor(cur.wavelengthNm);
-
-      // Lab bench backdrop and the glass body of the photoelectric cell.
-      const tubeW = Math.min(440, width - 36);
-      const tubeH = Math.min(186, height * .43);
-      const tubeX = (width - tubeW) / 2;
-      const tubeY = 92;
-      const endY = tubeY + tubeH;
-      const tableY = height - 95;
-      const bg = ctx.createLinearGradient(0,0,0,height);
-      bg.addColorStop(0,'#eaf0f5');bg.addColorStop(.68,'#f7f9fa');bg.addColorStop(1,'#d4dfe5');
-      ctx.fillStyle=bg;ctx.fillRect(0,0,width,height);
-      const bench=ctx.createLinearGradient(0,tableY,0,height);
-      bench.addColorStop(0,'#dae3e9');bench.addColorStop(1,'#bccdd6');
-      ctx.fillStyle=bench;ctx.fillRect(0,tableY,width,height-tableY);
-      ctx.strokeStyle='#bac8cf';ctx.beginPath();ctx.moveTo(0,tableY);ctx.lineTo(width,tableY);ctx.stroke();
-      const cathX = tubeX + Math.min(55,tubeW*.18);
-      const anodeX = tubeX + tubeW - Math.min(55,tubeW*.18);
-      const plateTop = tubeY + 38, plateBot = endY - 44;
-      const meterWidth=Math.min(tubeW+14,410);
-      const meterX=(width-meterWidth)/2;
-      const meterY=Math.min(height-101,endY+22);
-      // Insulated leads run behind the transparent cell to instrument housing.
-      for (const [x,lead] of [[cathX,'#465966'],[anodeX,'#9c553b']] as const) {
-        ctx.lineCap='round';ctx.lineJoin='round';
-        ctx.strokeStyle='#40515d';ctx.lineWidth=9;ctx.beginPath();ctx.moveTo(x,plateBot);ctx.lineTo(x,meterY+12);ctx.stroke();
-        ctx.strokeStyle=lead;ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(x,plateBot);ctx.lineTo(x,meterY+12);ctx.stroke();
-        const boot=ctx.createLinearGradient(x-10,0,x+10,0);boot.addColorStop(0,'#455a67');boot.addColorStop(.45,'#a0b0b9');boot.addColorStop(1,'#3b4e5a');
-        ctx.fillStyle=boot;ctx.beginPath();ctx.roundRect(x-11,endY-10,22,20,5);ctx.fill();
-      }
-      // Laminated glass, smooth clear center and darker ground rim.
-      const glass=ctx.createLinearGradient(0,tubeY,0,endY);
-      glass.addColorStop(0,'rgba(255,255,255,.98)');glass.addColorStop(.14,'rgba(196,219,227,.77)');glass.addColorStop(.43,'rgba(247,252,254,.67)');glass.addColorStop(.7,'rgba(229,244,249,.60)');glass.addColorStop(.93,'rgba(142,191,208,.61)');glass.addColorStop(1,'rgba(105,151,167,.75)');
-      ctx.fillStyle=glass;ctx.strokeStyle='#62818f';ctx.lineWidth=1.5;
-      ctx.beginPath();ctx.roundRect(tubeX,tubeY,tubeW,tubeH,tubeH*.43);ctx.fill();ctx.stroke();
-      ctx.strokeStyle='rgba(255,255,255,.8)';ctx.lineWidth=2;
-      ctx.beginPath();ctx.roundRect(tubeX+4,tubeY+4,tubeW-8,tubeH-8,tubeH*.41);ctx.stroke();
-      const shine=ctx.createLinearGradient(tubeX,0,tubeX+tubeW,0);
-      shine.addColorStop(0,'rgba(53,91,106,.22)');shine.addColorStop(.16,'rgba(255,255,255,.64)');shine.addColorStop(.3,'rgba(255,255,255,0)');shine.addColorStop(.77,'rgba(255,255,255,0)');shine.addColorStop(.87,'rgba(255,255,255,.52)');shine.addColorStop(1,'rgba(53,91,106,.18)');
-      ctx.fillStyle=shine;ctx.beginPath();ctx.roundRect(tubeX+7,tubeY+8,tubeW-14,tubeH-16,tubeH*.39);ctx.fill();
-      const drawPlate=(x:number,cathode:boolean)=>{
-        const g=ctx.createLinearGradient(x-7,0,x+7,0);
-        g.addColorStop(0,cathode?'#274b67':'#627681');g.addColorStop(.24,cathode?'#84bed3':'#f1f5f6');g.addColorStop(.58,cathode?'#4988a8':'#a4b6c0');g.addColorStop(1,'#334d5a');
-        ctx.fillStyle=g;ctx.strokeStyle='#385461';ctx.lineWidth=1;
-        ctx.beginPath();ctx.roundRect(x-6,plateTop,12,plateBot-plateTop,3);ctx.fill();ctx.stroke();
-        ctx.fillStyle='#e9f8fa';ctx.fillRect(x-3,plateTop+4,1,plateBot-plateTop-8);
-      };
-      drawPlate(cathX,true);drawPlate(anodeX,false);
-      if(labelsRef.current){
-        ctx.fillStyle='#2e5266';ctx.font='700 11px system-ui,sans-serif';ctx.textAlign='center';
-        ctx.fillText('Катод (К)',cathX,plateBot+21);ctx.fillText('Анод (А)',anodeX,plateBot+21);
-      }
-      // Source head and tapered ray cone, aimed at the photosensitive cathode.
-      const sourceX=tubeX+tubeW*.26, sourceY=tubeY-20;
-      const aimX=cathX,aimY=plateTop+28;
-      const angle=Math.atan2(aimY-sourceY,aimX-sourceX);
-      if(cur.intensityPct>0){
-        ctx.save();ctx.globalAlpha=cur.intensityPct/100*.17;
-        const beam=ctx.createLinearGradient(sourceX,sourceY,aimX,aimY);beam.addColorStop(0,photonColor);beam.addColorStop(1,'#bae6fd');
-        ctx.fillStyle=beam;ctx.beginPath();ctx.moveTo(sourceX-8,sourceY+3);ctx.lineTo(sourceX+8,sourceY+3);ctx.lineTo(aimX+8,plateBot-9);ctx.lineTo(aimX-8,plateTop+8);ctx.closePath();ctx.fill();ctx.restore();
-      }
-      ctx.save();ctx.translate(sourceX,sourceY);ctx.rotate(angle);
-      const lamp=ctx.createLinearGradient(0,-15,0,15);lamp.addColorStop(0,'#748f9b');lamp.addColorStop(.23,'#e1eaed');lamp.addColorStop(.57,'#78919c');lamp.addColorStop(1,'#314d5d');
-      ctx.fillStyle=lamp;ctx.strokeStyle='#45606a';ctx.lineWidth=1;
-      ctx.beginPath();ctx.roundRect(-29,-13,36,26,7);ctx.fill();ctx.stroke();
-      ctx.fillStyle='#243b4a';ctx.beginPath();ctx.roundRect(2,-15,10,30,4);ctx.fill();
-      ctx.fillStyle=cur.intensityPct?photonColor:'#718693';ctx.beginPath();ctx.roundRect(10,-10,4,20,2);ctx.fill();
-      ctx.restore();
-      if(labelsRef.current){ctx.font='600 10px system-ui,sans-serif';ctx.fillStyle='#3b5a69';ctx.textAlign='left';ctx.fillText(`λ = ${cur.wavelengthNm} нм${cur.wavelengthNm<380?' (УФ)':''}`, Math.max(12,sourceX+22),sourceY-4,Math.max(75,width-sourceX-30));}
-      // Incident Photons hitting Cathode
-      const photonCount = Math.max(1, Math.round((cur.intensityPct / 100) * 6));
-      if (cur.intensityPct > 0) {
-        ctx.save();
-        ctx.fillStyle = photonColor;
-        for (let i = 0; i < photonCount; i++) {
-          const t = (phaseRef.current + i / photonCount) % 1;
-          const startX = sourceX;
-          const startY = sourceY+9;
-          const endX = cathX + 4;
-          const endY = plateTop + 12 + (i % 3) * (plateBot-plateTop-24)/2;
-          const px = startX + (endX - startX) * t;
-          const py = startY + (endY - startY) * t;
-          ctx.shadowColor=photonColor;ctx.shadowBlur=5;
-          ctx.beginPath();ctx.arc(px,py,3.4,0,Math.PI*2);ctx.fill();
-          ctx.shadowBlur=0;ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(px-.7,py-.7,1.1,0,Math.PI*2);ctx.fill();ctx.fillStyle=photonColor;
+    const ro=new ResizeObserver(resize);ro.observe(el);resize();
+    const render=(now:number)=>{
+      const dt=Math.max(0,Math.min(.033,(now-last)/1000));last=now;
+      if(width&&height){
+        const st=stateRef.current, p=st.params,r=st.result;
+        if(!st.isPaused)phase.current=(phase.current+dt*.75*st.timeScale)%1;
+        const color=wavelengthColor(p.wavelengthNm), light=`rgb(${color.join(',')})`;
+        const bg=ctx.createLinearGradient(0,0,0,height);
+        bg.addColorStop(0,'#dfe8ed');bg.addColorStop(.56,'#f5f8fa');bg.addColorStop(.75,'#e7eef1');bg.addColorStop(1,'#c3d1d8');
+        ctx.fillStyle=bg;ctx.fillRect(0,0,width,height);
+        const key=`${width}|${height}|${st.side}|${st.yaw}`;
+        if(!view||viewKey!==key){
+          view=new View(ctx,width,height,st.side?0:st.yaw,st.side?.04:.25,Math.min((width-24)/5.02,(height-44)/3.95),height*.49);
+          view.mesh(station);view.freezeStatic();viewKey=key;
         }
-        ctx.restore();
-      }
-
-      // Emitted Electrons (if E_gamma >= A)
-      if (res.hasEmission) {
-        const electronCount = Math.max(4, Math.round((cur.intensityPct / 100) * 12));
-        // Schematic trajectories: some electrons reach the anode even under a
-        // retarding voltage, while the rest turn back toward the cathode.
-        // Positive voltage accelerates all emitted electrons; finite collection
-        // efficiency is built into the simplified current-vs-voltage curve.
-        const collected = cur.voltageV >= 0 ? electronCount
-          : res.collectionFraction > 0 ? Math.max(1, Math.min(electronCount - 1, Math.round(electronCount * res.collectionFraction))) : 0;
-        ctx.save();
-        ctx.fillStyle = '#059669';
-        ctx.shadowColor='rgba(5,150,105,.35)';ctx.shadowBlur=3;
-        for (let i = 0; i < electronCount; i++) {
-          const t = (phaseRef.current + i / electronCount) % 1;
-          const reachesAnode = i < collected;
-          const turnFraction = Math.min(0.92, Math.max(0.04,
-            res.stoppingVoltageV * (0.3 + 0.6 * (i + 1) / electronCount) / Math.max(0.05, -cur.voltageV)));
-          const travel = reachesAnode ? t : turnFraction * (1 - (2 * t - 1) ** 2);
-          const ex = cathX + 5 + (anodeX - cathX - 5) * travel;
-          const ey = plateTop + 14 + ((i * 23) % (plateBot - plateTop - 28));
-          ctx.beginPath();
-          ctx.arc(ex, ey, 3.8, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.shadowBlur=0;ctx.fillStyle='#d1fae5';ctx.beginPath();ctx.arc(ex-.8,ey-.8,1.15,0,Math.PI*2);ctx.fill();ctx.fillStyle='#059669';ctx.shadowBlur=3;
+        const base=view.project([0,-1.61,0]),left=view.project([-2.32,-1.63,.10]),right=view.project([2.32,-1.63,.10]);
+        const shadowWidth=Math.abs(right.x-left.x)*.57;
+        ctx.fillStyle='rgba(47,73,86,.14)';ctx.beginPath();ctx.ellipse(base.x,base.y+9,shadowWidth,Math.max(8,view.scale*.18),0,0,Math.PI*2);ctx.fill();
+        drawSourceLens(view,color,p.intensityPct);
+        if(p.intensityPct>0){
+          // Three subtle light rays ending on the coated inner cathode surface.
+          for(const target of [CATHODE,[-1.143,.26,.16],[-1.143,-.18,-.18]] as Vec[]){
+            view.segment(lampNose,target,`rgba(${color.join(',')},${.08+p.intensityPct*.0020})`,1);
+          }
+          const count=Math.max(1,Math.round(p.intensityPct*.075));
+          for(let i=0;i<count;i++)view.bead(photonPosition(i,count,phase.current),.043,light,'#fff');
         }
-        ctx.restore();
+        for(const e of electronPoints(p,r,phase.current))view.bead([e.x,e.y,e.z],.043,'#147c6c','#dafaed');
+        view.panel(-.69,-.99,1.326,.84,.30,'ТОК, мА',r.currentMa.toFixed(2));
+        view.panel(.25,-.99,1.326,.84,.30,'U, В',p.voltageV.toFixed(2));
+        view.flush();
+        if(st.showLabels){
+          marker(view,[-1.15,.50,.12],'Катод',true);
+          marker(view,[ANODE[0],.43,.08],'Анод',false);
+          const msg=`λ ${p.wavelengthNm} нм${p.wavelengthNm<380?' · УФ':''}`;
+          ctx.font='600 10px system-ui,sans-serif';ctx.textAlign='left';ctx.fillStyle='#375465';
+          ctx.fillText(msg,Math.min(width-ctx.measureText(msg).width-8,width/2+view.scale*.40),20);
+        }
       }
-
-      // Integrated instrument case; numerals remain measured model values.
-      ctx.save();
-      ctx.fillStyle='rgba(53,73,83,.19)';ctx.beginPath();ctx.ellipse(width/2,meterY+87,meterWidth*.53,11,0,0,Math.PI*2);ctx.fill();
-      const caseG=ctx.createLinearGradient(0,meterY,0,meterY+88);
-      caseG.addColorStop(0,'#637d8b');caseG.addColorStop(.12,'#324d5c');caseG.addColorStop(1,'#243b48');
-      ctx.fillStyle=caseG;ctx.strokeStyle='#28414f';ctx.lineWidth=1.3;
-      ctx.beginPath();ctx.roundRect(meterX,meterY,meterWidth,82,12);ctx.fill();ctx.stroke();
-      ctx.strokeStyle='rgba(255,255,255,.25)';ctx.beginPath();ctx.roundRect(meterX+3,meterY+3,meterWidth-6,76,9);ctx.stroke();
-      const displayW=(meterWidth-38)/2;
-      const instrument=(x:number,title:string,value:string,unit:string)=>{
-        ctx.fillStyle='#c9dce3';ctx.font='700 9.5px system-ui,sans-serif';ctx.textAlign='center';
-        ctx.fillText(title,x+displayW/2,meterY+15,displayW-4);
-        const screen=ctx.createLinearGradient(0,meterY+21,0,meterY+58);screen.addColorStop(0,'#c6e8e4');screen.addColorStop(1,'#a9d0c5');
-        ctx.fillStyle=screen;ctx.strokeStyle='#102c3b';ctx.lineWidth=1.5;ctx.beginPath();ctx.roundRect(x,meterY+22,displayW,31,5);ctx.fill();ctx.stroke();
-        ctx.fillStyle='#173c42';ctx.font='700 18px ui-monospace,monospace';ctx.fillText(value,x+displayW/2,meterY+44,displayW-10);
-        ctx.fillStyle='#d0dce0';ctx.font='600 10px system-ui,sans-serif';ctx.fillText(unit,x+displayW/2,meterY+68);
-      };
-      instrument(meterX+12,'ТОК',res.currentMa.toFixed(2),'мА');
-      instrument(meterX+26+displayW,'НАПРЯЖЕНИЕ',cur.voltageV.toFixed(2),'В');
-      ctx.restore();
-
-      // Status caption distinguishes source off from insufficient photon energy.
-      if (labelsRef.current) {
-        ctx.save();
-        ctx.font = '700 11.5px system-ui, sans-serif';
-        ctx.fillStyle = res.hasEmission ? '#059669' : '#DC2626';
-        ctx.textAlign = 'center';
-        ctx.fillText(
-          cur.intensityPct === 0 ? 'Источник света выключен'
-            : !res.hasEmission ? 'Энергии фотона недостаточно'
-            : res.currentMa === 0 ? (width < 380 ? 'Фотоэмиссия есть, ток равен 0' : 'Фотоэмиссия есть, анодный ток отсутствует')
-            : (width < 380 ? 'Электроны достигают анода' : 'Фотоэмиссия есть, часть электронов достигает анода'),
-          width / 2, 22, width - 24
-        );
-        ctx.restore();
-      }
-
-      animId = requestAnimationFrame(render);
+      request=requestAnimationFrame(render);
     };
-
-    animId = requestAnimationFrame(render);
-    return () => {
-      cancelAnimationFrame(animId);
-      observer.disconnect();
-    };
-  }, []);
-
+    request=requestAnimationFrame(render);
+    return ()=>{cancelAnimationFrame(request);ro.disconnect();};
+  },[]);
   return (
-    <div ref={containerRef} className="relative h-full min-h-[370px] w-full select-none overflow-hidden">
-      <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label="Фотоэлемент: фотоны падают на катод, электроны движутся к аноду" />
+    <div className="flex h-full flex-col bg-slate-100">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-slate-200 bg-white px-3 py-2">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+          <button type="button" aria-pressed={!side} onClick={()=>{setSide(false);setYaw(.22);}} className={`rounded-md border px-2.5 py-1.5 ${!side?'border-sky-700 bg-sky-50 text-sky-900':'border-slate-200'}`}>3D-стенд</button>
+          <button type="button" aria-pressed={side} onClick={()=>setSide(true)} className={`rounded-md border px-2.5 py-1.5 ${side?'border-sky-700 bg-sky-50 text-sky-900':'border-slate-200'}`}>Вид сбоку</button>
+          {!side&& <button type="button" onClick={()=>setYaw(y=>y>0?-.22:.22)} aria-label="Повернуть стенд" className="rounded-md border border-slate-200 px-2.5 py-1.5">↺</button>}
+        </div>
+        <span className={`text-xs font-semibold ${result.hasEmission?'text-emerald-800':'text-slate-600'}`}>{caption(result,params)}</span>
+      </div>
+      <div ref={containerRef} className="relative min-h-[335px] flex-1 w-full overflow-hidden sm:min-h-[390px]">
+        <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" role="img" aria-label="Пространственный вакуумный фотоэлемент с катодом, сетчатым анодом, источником света, амперметром и вольтметром"/>
+      </div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 px-3 pb-2 pt-1 text-[11px] text-slate-700">
+        <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-full" style={{backgroundColor:`rgb(${wavelengthColor(params.wavelengthNm).join(',')})`}} aria-hidden="true"/>Фотоны (цвет условный для УФ)</span>
+        <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-emerald-700" aria-hidden="true"/>Электроны</span>
+        <span>Траектории схематические; скорость визуализации замедлена.</span>
+      </div>
     </div>
   );
 };

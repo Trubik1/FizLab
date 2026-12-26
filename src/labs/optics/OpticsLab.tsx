@@ -8,6 +8,7 @@ import { computeOptics, type LensType, type OpticsParams } from '../../physics/o
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 import { OpticsCanvas } from './OpticsCanvas';
+import { OpticsBench3D } from './OpticsBench3D';
 
 interface OpticsRecord {
   id: number;
@@ -45,6 +46,8 @@ export const OpticsLab: React.FC = () => {
   const [objectHeightCm, setObjectHeightCm] = useState<number>(5);
   const [screenDistanceCm, setScreenDistanceCm] = useState<number>(60);
   const [showRays, setShowRays] = useState<boolean>(true);
+  const [view, setView] = useState<'3d' | 'diagram'>('3d');
+  const [flipped, setFlipped] = useState(false);
   const [recordsByMode, setRecordsByMode] = useState<Record<LabMode, OpticsRecord[]>>({ free: [], labwork: [] });
   const effectiveF = mode === 'labwork' ? HIDDEN_LAB_F_CM : focalLengthAbsCm;
   const params: OpticsParams = {
@@ -145,17 +148,18 @@ export const OpticsLab: React.FC = () => {
             }}
           />
 
-          <div className="min-h-[380px] flex-1 lg:min-h-[430px]">
-            <OpticsCanvas
-              params={params}
-              showRays={showRays}
-              hideFocalMarkers={mode === 'labwork'}
-              onChangeObjectDist={setObjectDistanceCm}
-              onChangeScreenDist={setScreenDistanceCm}
-            />
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2">
+            <div role="group" aria-label="Вид оптической скамьи" className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs font-semibold">
+              <button type="button" aria-pressed={view === '3d'} onClick={() => setView('3d')} className={`rounded-md px-3 py-1.5 ${view === '3d' ? 'bg-slate-800 text-white' : 'text-slate-700'}`}>3D-стенд</button>
+              <button type="button" aria-pressed={view === 'diagram'} onClick={() => setView('diagram')} className={`rounded-md px-3 py-1.5 ${view === 'diagram' ? 'bg-slate-800 text-white' : 'text-slate-700'}`}>Схема лучей</button>
+            </div>
+            {view === '3d' && <button type="button" onClick={() => setFlipped(v => !v)} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700">Сменить ракурс</button>}
           </div>
-
-          <p className="border-t border-slate-100 px-3 py-1.5 text-xs text-slate-600">Предмет и экран можно перемещать на схеме или ползунками. Пунктир — геометрические продолжения лучей.</p>
+          <div className="min-h-[340px] flex-1 lg:min-h-[430px]">
+            {view === '3d' ? <OpticsBench3D params={params} showRays={showRays} hideFocalMarkers={mode === 'labwork'} flipped={flipped} onChangeObjectDist={setObjectDistanceCm} onChangeScreenDist={setScreenDistanceCm} />
+              : <OpticsCanvas params={params} showRays={showRays} hideFocalMarkers={mode === 'labwork'} onChangeObjectDist={setObjectDistanceCm} onChangeScreenDist={setScreenDistanceCm} />}
+          </div>
+          <p className="border-t border-slate-100 px-3 py-1.5 text-xs text-slate-600">{view === '3d' ? 'Пространственный вид установки; форма стекла иллюстрирует тип тонкой линзы. Для точного построения выберите схему лучей.' : 'Боковая схема: горизонтальный и вертикальный масштабы подписаны.'} Предмет и экран перемещаются по скамье или ползунками. Пунктир — геометрическое продолжение луча.</p>
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
             <div>
               <div className="text-[11px] font-medium text-slate-500">Расстояние b</div>

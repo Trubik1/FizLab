@@ -5,6 +5,7 @@ import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { computeDiffraction } from '../../physics/diffraction';
 import { labAudio } from '../../utils/sound';
+import { drawDiffractionScene } from './DiffractionScene';
 import type { LabMode, LabPreset } from '../types';
 
 const DIFF_PRESETS: LabPreset[] = [
@@ -45,6 +46,7 @@ export const DiffractionLab: React.FC = () => {
   const [screenDistanceM, setScreenDistanceM] = useState<number>(0.5);
   const [isWhiteLight, setIsWhiteLight] = useState<boolean>(false);
   const [showRays, setShowRays] = useState<boolean>(true);
+  const [spatial,setSpatial]=useState(true);
   const [measurementCm, setMeasurementCm] = useState<number | null>(null);
 
   const working = mode === 'labwork';
@@ -79,6 +81,10 @@ export const DiffractionLab: React.FC = () => {
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if(spatial) {
+        drawDiffractionScene(ctx,width,height,{wavelength,density,distance,white,showRays,result:res,color:nmToCss});
+        return;
+      }
 
       const backdrop=ctx.createLinearGradient(0,0,0,height);
       backdrop.addColorStop(0,'#253743');backdrop.addColorStop(.6,'#142831');backdrop.addColorStop(1,'#12212A');
@@ -280,7 +286,7 @@ export const DiffractionLab: React.FC = () => {
     const obs = new ResizeObserver(draw);
     obs.observe(container);
     return () => obs.disconnect();
-  }, [wavelength, density, distance, white, showRays, res]);
+  }, [wavelength, density, distance, white, showRays, res, spatial]);
 
   const handleApplyPreset = (presetId: string): void => {
     labAudio.playClick();
@@ -319,12 +325,19 @@ export const DiffractionLab: React.FC = () => {
             onReset={() => { setShowRays(true); if (working) setMeasurementCm(null); else handleApplyPreset('red-650'); }}
           />
 
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-3 py-2">
+            <div className="inline-flex gap-1 rounded-lg border border-slate-200 bg-white p-0.5" role="group" aria-label="Режим изображения">
+              <button type="button" aria-pressed={spatial} onClick={()=>setSpatial(true)} className={`rounded-md px-3 py-1.5 text-xs font-semibold ${spatial?'bg-sky-700 text-white':'text-slate-600'}`}>3D-стенд</button>
+              <button type="button" aria-pressed={!spatial} onClick={()=>setSpatial(false)} className={`rounded-md px-3 py-1.5 text-xs font-semibold ${!spatial?'bg-sky-700 text-white':'text-slate-600'}`}>Схема</button>
+            </div>
+            <span className="text-xs text-slate-600">На схеме — отдельная шкала экрана для точного замера.</span>
+          </div>
           <div ref={containerRef} className="min-h-[370px] flex-1 lg:min-h-[430px]">
-            <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label="Слева угловая схема дифракции. Справа экран с физической шкалой от минус 40 до плюс 40 сантиметров." />
+            <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label={spatial?'3D-оптическая скамья: источник, дифракционная решётка, подвижный экран с максимумами и физической шкалой.':'Слева угловая схема дифракции. Справа экран с физической шкалой от минус 40 до плюс 40 сантиметров.'} />
           </div>
           <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-600">
             {white ? 'Белый свет: центральная полоса и спектры ±1 порядка; на рисунке не показаны более высокие спектры.' : 'Все попадающие на экран максимумы показаны линиями; номера подписаны там, где помещаются.'}
-            {' '}Яркость условная; слева показаны углы, справа — расстояния. При θ = 90° максимум не попадает на конечный экран.
+            {' '}Яркость условная; {spatial?'3D-стенд показывает расположение приборов и лучей в перспективе. Точную шкалу откройте в режиме «Схема».':'слева показаны углы, справа — расстояния.'} При θ = 90° максимум не попадает на конечный экран.
           </p>
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
