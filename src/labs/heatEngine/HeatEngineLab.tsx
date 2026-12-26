@@ -1,11 +1,14 @@
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { heatEngine as draftSchemas } from '../../utils/generatedDraftSchemas';
 import { PistonRig3D,thermoBackground,gradient,round } from '../thermoVisual';
 import React, { useEffect, useRef, useState } from 'react';
-import { Activity, Flame } from 'lucide-react';
+import { Activity, Flame, Plus, Trash2 } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { computeHeatEngine } from '../../physics/heatEngine';
+import { measuredCycleEfficiency, type CycleReading } from '../../physics/electrothermoMeasurements';
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 
@@ -23,18 +26,21 @@ const ENGINE_PRESETS: LabPreset[] = [
 ];
 
 export const HeatEngineLab: React.FC = () => {
-  const [mode, setMode] = useState<LabMode>('free');
+  const [mode, setMode] = useSavedLabState<LabMode>('heat-engine','mode','free',draftSchemas.mode);
   const [moles] = useState<number>(0.04);
-  const [pMinKpa, setPMinKpa] = useState<number>(100);
-  const [pMaxKpa, setPMaxKpa] = useState<number>(200);
-  const [vMinL, setVMinL] = useState<number>(1.0);
-  const [vMaxL, setVMaxL] = useState<number>(2.0);
+  const [pMinKpa, setPMinKpa] = useSavedLabState<number>('heat-engine','pMinKpa',100,draftSchemas.pMinKpa);
+  const [pMaxKpa, setPMaxKpa] = useSavedLabState<number>('heat-engine','pMaxKpa',200,draftSchemas.pMaxKpa);
+  const [vMinL, setVMinL] = useSavedLabState<number>('heat-engine','vMinL',1.0,draftSchemas.vMinL);
+  const [vMaxL, setVMaxL] = useSavedLabState<number>('heat-engine','vMaxL',2.0,draftSchemas.vMaxL);
   const [showVectors, setShowVectors] = useState<boolean>(true);
   const [timeScale, setTimeScale] = useState<number>(1);
   const [isPaused, setIsPaused] = useState<boolean>(false);
 
   const metrics = computeHeatEngine({ moles, pMinKpa, pMaxKpa, vMinL, vMaxL });
   const inLabWork = mode === 'labwork';
+  const [recordedStates,setRecordedStates]=useSavedLabState<CycleReading[]>('heat-engine','recordedStates',[],draftSchemas.recordedStates);
+  const [activeCorner,setActiveCorner]=useState<number|null>(null);
+  const measuredEfficiency=measuredCycleEfficiency(recordedStates);
   const eta = metrics.efficiencyPct;
   const cycleStates = [
     { number: 1, p: pMinKpa, v: vMinL },
@@ -46,7 +52,7 @@ export const HeatEngineLab: React.FC = () => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const phaseRef = useRef<number>(0);
-  const sessions=useRef<Partial<Record<LabMode,{pMinKpa:number;pMaxKpa:number;vMinL:number;vMaxL:number;phase:number;isPaused:boolean}>>>({});
+  const [sessions,setSessions]=useSavedLabState<Partial<Record<LabMode,{pMinKpa:number;pMaxKpa:number;vMinL:number;vMaxL:number;phase:number;isPaused:boolean;activeCorner:number|null}>>>('heat-engine','sessions',{},draftSchemas.sessions,value=>Object.fromEntries(Object.entries(value).map(([m,v])=>[m,{...v,phase:0,isPaused:false,activeCorner:null}])));
   const stateRef = useRef({ pMinKpa, pMaxKpa, vMinL, vMaxL, timeScale, isPaused, showVectors });
 
   useEffect(() => {
@@ -239,6 +245,18 @@ export const HeatEngineLab: React.FC = () => {
     };
   }, [moles]);
 
+  const observeCorner=(number:number)=>{
+    labAudio.playClick();
+    setIsPaused(true);phaseRef.current=(number-1)/4;setActiveCorner(number);
+  };
+  const saveCorner=()=>{
+    if(!inLabWork||!isPaused||activeCorner===null)return;
+    const corner=cycleStates.find(st=>st.number===activeCorner);
+    if(!corner)return;
+    labAudio.playRecord();
+    setRecordedStates(prev=>[...prev.filter(r=>r.number!==corner.number),corner].sort((a,b)=>a.number-b.number));
+  };
+  const visibleStates=inLabWork?recordedStates:cycleStates;
   const handleApplyPreset = (presetId: string): void => {
     labAudio.playClick();
     if (presetId === 'cycle') {
@@ -263,19 +281,19 @@ export const HeatEngineLab: React.FC = () => {
             onChangeMode={(m) => {
               labAudio.playClick();
               if (m === mode) return;
-              sessions.current[mode]={pMinKpa,pMaxKpa,vMinL,vMaxL,phase:phaseRef.current,isPaused};
-              const next=sessions.current[m]??{pMinKpa:100,pMaxKpa:200,vMinL:1,vMaxL:2,phase:0,isPaused:false};
-              setMode(m);setPMinKpa(next.pMinKpa);setPMaxKpa(next.pMaxKpa);setVMinL(next.vMinL);setVMaxL(next.vMaxL);phaseRef.current=next.phase;setIsPaused(next.isPaused);
+              setSessions(prev=>({...prev,[mode]:{pMinKpa,pMaxKpa,vMinL,vMaxL,phase:phaseRef.current,isPaused,activeCorner}}));
+              const next=sessions[m]??{pMinKpa:100,pMaxKpa:200,vMinL:1,vMaxL:2,phase:0,isPaused:m==='labwork',activeCorner:m==='labwork'?1:null};
+              setMode(m);setPMinKpa(next.pMinKpa);setPMaxKpa(next.pMaxKpa);setVMinL(next.vMinL);setVMaxL(next.vMaxL);phaseRef.current=next.phase;setIsPaused(next.isPaused);setActiveCorner(next.activeCorner);
             }}
             presets={inLabWork ? [] : ENGINE_PRESETS}
             onApplyPreset={handleApplyPreset}
             showVectors={showVectors}
             onToggleVectors={() => setShowVectors((v) => !v)}
             isPaused={isPaused}
-            onTogglePause={() => setIsPaused((p) => !p)}
+            onTogglePause={() => {setActiveCorner(null);setIsPaused(p => !p);}}
             timeScale={timeScale}
             onChangeTimeScale={(s) => setTimeScale(s)}
-            onReset={() => { handleApplyPreset('cycle'); phaseRef.current = 0; setIsPaused(false); }}
+            onReset={() => { handleApplyPreset('cycle'); phaseRef.current = 0; setIsPaused(inLabWork);setActiveCorner(inLabWork?1:null);if(inLabWork)setRecordedStates([]); }}
           />
 
           <div className="border-b border-slate-100 px-4 py-2 text-xs text-slate-600">
@@ -339,13 +357,13 @@ export const HeatEngineLab: React.FC = () => {
             <Flame className="h-4 w-4 text-sky-600" />
             Границы p–V цикла
           </h3>
-          {inLabWork && <p className="mb-2 text-xs text-slate-600">Границы цикла зафиксированы для расчёта по четырём участкам.</p>}
+          {inLabWork && <p className="mb-2 text-xs text-slate-600">Границы цикла зафиксированы. Снимите показания прибора в каждой из четырёх точек диаграммы.</p>}
           <div className="space-y-2.5 text-xs">
             <div>
               <div className="mb-1 flex justify-between font-semibold">
                 <span>pₘᵢₙ / pₘₐₓ (кПа)</span>
                 <span className="font-mono-tech text-red-600">
-                  {pMinKpa} ↔ {pMaxKpa}
+                  {inLabWork?'Зафиксировано':`${pMinKpa} ↔ ${pMaxKpa}`}
                 </span>
               </div>
               <input
@@ -364,7 +382,7 @@ export const HeatEngineLab: React.FC = () => {
               <div className="mb-1 flex justify-between font-semibold">
                 <span>Vₘᵢₙ / Vₘₐₓ (л)</span>
                 <span className="font-mono-tech text-sky-700">
-                  {vMinL.toFixed(1)} ↔ {vMaxL.toFixed(1)}
+                  {inLabWork?'Зафиксировано':`${vMinL.toFixed(1)} ↔ ${vMaxL.toFixed(1)}`}
                 </span>
               </div>
               <input
@@ -383,16 +401,30 @@ export const HeatEngineLab: React.FC = () => {
         </div>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <h3 className="mb-2 text-sm font-bold text-slate-900">Состояния цикла</h3>
+          <h3 className="mb-2 text-sm font-bold text-slate-900">{inLabWork?'Снятые показания':'Состояния цикла'}</h3>
+          {inLabWork&&<div className="mb-3 space-y-2 border-b border-slate-200 pb-3 text-xs">
+            <p className="text-slate-700">Останавливайте поршень в точках 1–4, читайте p и V на приборе, заносите каждое состояние.</p>
+            <div className="grid grid-cols-4 gap-1">
+              {cycleStates.map(st=><button type="button" aria-label={'Установить точку '+st.number} aria-pressed={activeCorner===st.number} key={st.number} onClick={()=>observeCorner(st.number)}
+                className={'min-h-10 rounded-lg border font-semibold '+(activeCorner===st.number?'bg-sky-700 text-white border-sky-700':'border-slate-300 text-slate-700')}>{st.number}</button>)}
+            </div>
+            <p className="font-semibold text-slate-800">{activeCorner!==null&&isPaused?`Точка ${activeCorner}: ${cycleStates[activeCorner-1].p} кПа • ${cycleStates[activeCorner-1].v.toFixed(1)} л`:'Выберите точку, чтобы снять показания.'}</p>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={saveCorner} disabled={!isPaused||activeCorner===null}
+                className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-sky-700 px-3 py-1.5 font-semibold text-white disabled:bg-slate-200 disabled:text-slate-600"><Plus className="h-4 w-4"/>Записать состояние</button>
+              <button type="button" aria-label="Очистить показания" onClick={()=>setRecordedStates([])} disabled={recordedStates.length===0} className="min-h-10 rounded border border-slate-300 px-2 text-slate-600 disabled:opacity-50"><Trash2 className="h-4 w-4"/></button>
+            </div>
+          </div>}
           <table className="w-full text-left text-xs tabular-nums">
             <thead><tr className="border-b border-slate-200 text-slate-600">
               <th className="py-1">№</th><th className="py-1">p, кПа</th><th className="py-1">V, л</th>
               <th className="py-1">T, K</th>
             </tr></thead>
-            <tbody>{cycleStates.map(st => <tr key={st.number} className="border-b border-slate-100">
+            <tbody>{visibleStates.map(st => <tr key={st.number} className="border-b border-slate-100">
               <td className="py-1">{st.number}</td><td>{st.p}</td><td>{st.v.toFixed(1)}</td><td>{(st.p * st.v / (moles * 8.314)).toFixed(1)}</td>
             </tr>)}</tbody>
           </table>
+          {inLabWork&&<p className="mt-2 text-xs text-slate-600" aria-live="polite">Записано: {recordedStates.length}/4.</p>}
           <p className="mt-3 text-xs leading-relaxed text-slate-700">
             Q = ΔU + A, U = 3pV/2. Изохора: A = 0, Q = 3VΔp/2. Изобара: Q = 5pΔV/2. При нагреве подводится Q₁₂ + Q₂₃; на обратных ветвях Q отрицательна.
           </p>
@@ -421,15 +453,15 @@ export const HeatEngineLab: React.FC = () => {
           <LabWorkPanel
             goal="Вычислить работу цикла A и КПД η тепловой машины по площади p–V диаграммы."
             steps={[
-              'Установите цикл 100↔200 кПа и 1.0↔2.0 л.',
+              'Цикл задан. Остановите прибор в каждой точке 1–4 и запишите измеренные p и V.',
               'По диаграмме и таблице найдите A = Δp·ΔV, затем Qподв = 3VₘᵢₙΔp/2 + 5pₘₐₓΔV/2.',
               'Вычислите КПД η = (A / Qподв) · 100% и проверьте ответ.',
             ]}
             targetLabel="КПД цикла η"
             targetUnit="%"
-            referenceValue={eta ?? 0}
-            disabledReason={eta === null ? 'КПД для цикла без подвода теплоты не определён.' : undefined}
-            tolerancePercent={5}
+            referenceValue={measuredEfficiency ?? 0}
+            disabledReason={measuredEfficiency===null?'Сначала внесите показания всех четырёх точек цикла.':undefined}
+            tolerancePercent={2}
             hintText="Разделите работу A на подведённую теплоту Qподв и умножьте на 100%."
           />
         )}

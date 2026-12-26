@@ -235,3 +235,10 @@ export function stepArchimedes(
 export function archimedesRunId(params: ArchimedesParams): string {
   return [params.liquidDensityKgM3, params.bodyDensityKgM3, params.bodyVolumeCm3, params.isSuspended, params.targetSubmergedFraction].join('|');
 }
+
+/** Both arrows share one scale even for a very light floating body.
+ * Zero means no arrow; the largest force fits in the available scene space. */
+export function archimedesVectorLengths(gravityN: number, buoyancyN: number, availablePx: number) {
+  const scale = Math.max(0, availablePx) / Math.max(gravityN, buoyancyN, Number.EPSILON);
+  return { gravityPx: gravityN * scale, buoyancyPx: buoyancyN * scale };
+}

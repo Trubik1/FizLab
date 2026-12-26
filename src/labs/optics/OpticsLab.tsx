@@ -1,10 +1,12 @@
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { optics as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useState } from 'react';
 import { Activity, Eye, Plus, Trash2, X } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
-import { computeOptics, type LensType, type OpticsParams } from '../../physics/optics';
+import { computeOptics, meanMeasuredFocus, focusFromDistances, type LensType, type OpticsParams } from '../../physics/optics';
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 import { OpticsCanvas } from './OpticsCanvas';
@@ -39,16 +41,16 @@ const OPTICS_PRESETS: LabPreset[] = [
 const HIDDEN_LAB_F_CM = 22;
 
 export const OpticsLab: React.FC = () => {
-  const [mode, setMode] = useState<LabMode>('free');
-  const [lensType, setLensType] = useState<LensType>('converging');
-  const [focalLengthAbsCm, setFocalLengthAbsCm] = useState<number>(20);
-  const [objectDistanceCm, setObjectDistanceCm] = useState<number>(30);
-  const [objectHeightCm, setObjectHeightCm] = useState<number>(5);
-  const [screenDistanceCm, setScreenDistanceCm] = useState<number>(60);
+  const [mode, setMode] = useSavedLabState<LabMode>('optics','mode','free',draftSchemas.mode);
+  const [lensType, setLensType] = useSavedLabState<LensType>('optics','lensType','converging',draftSchemas.lensType);
+  const [focalLengthAbsCm, setFocalLengthAbsCm] = useSavedLabState<number>('optics','focalLengthAbsCm',20,draftSchemas.focalLengthAbsCm);
+  const [objectDistanceCm, setObjectDistanceCm] = useSavedLabState<number>('optics','objectDistanceCm',30,draftSchemas.objectDistanceCm);
+  const [objectHeightCm, setObjectHeightCm] = useSavedLabState<number>('optics','objectHeightCm',5,draftSchemas.objectHeightCm);
+  const [screenDistanceCm, setScreenDistanceCm] = useSavedLabState<number>('optics','screenDistanceCm',60,draftSchemas.screenDistanceCm);
   const [showRays, setShowRays] = useState<boolean>(true);
   const [view, setView] = useState<'3d' | 'diagram'>('3d');
   const [flipped, setFlipped] = useState(false);
-  const [recordsByMode, setRecordsByMode] = useState<Record<LabMode, OpticsRecord[]>>({ free: [], labwork: [] });
+  const [recordsByMode, setRecordsByMode] = useSavedLabState<Record<LabMode, OpticsRecord[]>>('optics','recordsByMode',{ free: [], labwork: [] },draftSchemas.recordsByMode);
   const effectiveF = mode === 'labwork' ? HIDDEN_LAB_F_CM : focalLengthAbsCm;
   const params: OpticsParams = {
     lensType: mode === 'labwork' ? 'converging' : lensType,
@@ -95,14 +97,16 @@ export const OpticsLab: React.FC = () => {
         ? 'Перед записью совместите экран с плоскостью резкого изображения.'
         : null;
   const validDistinct = new Set(records.map((r) => r.dCm)).size;
+  const meanFocus=meanMeasuredFocus(records);
   const handleAddRecord = (): void => {
     if (measurementIssue || res.imageDistanceCm === null) return;
     labAudio.playRecord();
-    const bMeas = res.isReal ? screenDistanceCm : Number(res.imageDistanceCm.toFixed(1));
-    const fCalc = (objectDistanceCm * bMeas) / (objectDistanceCm + bMeas);
+    const bMeas = Number((res.isReal ? screenDistanceCm : res.imageDistanceCm).toFixed(1));
+    const dMeas=Number(objectDistanceCm.toFixed(1));
+    const fCalc = focusFromDistances(dMeas,bMeas);
     setRecords((prev) => [
-      { id: Date.now(), dCm: objectDistanceCm, bCm: bMeas, fCalcCm: fCalc, lensF: res.focalLengthCm },
-      ...prev.slice(0, 9),
+      { id: Date.now(), dCm: dMeas, bCm: bMeas, fCalcCm: fCalc, lensF: res.focalLengthCm },
+      ...(mode==='labwork'?prev.filter(r=>r.dCm!==dMeas):prev).slice(0, 9),
     ]);
   };
 
@@ -396,13 +400,14 @@ min={1}
             ]}
             targetLabel="Фокусное расстояние линзы F"
             targetUnit="см"
-            referenceValue={HIDDEN_LAB_F_CM}
-            tolerancePercent={6}
+            referenceValue={meanFocus??0}
+            absoluteTolerance={.15}
             disabledReason={validDistinct < 3 ? `Для проверки нужны три измерения с разными d (${validDistinct}/3).` : undefined}
-            hintText="Убедитесь, что экран находится в зоне резкого изображения, и примените F = d·b/(d+b)."
+            hintText="Используйте отсчёты d и b из своей таблицы, найдите F каждого опыта и затем среднее. Проверяется расчёт по вашим показаниям."
           />
         )}
 
+        {mode==='labwork'&&meanFocus!==null&&<div className="rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700"><strong>Качество наведения:</strong> допустимая зона резкости экрана составляет ±2,5 см или ±4% от расстояния изображения (большее из двух). {Math.abs(meanFocus-HIDDEN_LAB_F_CM)>HIDDEN_LAB_F_CM*.06?'Измерения приняты, но наведение у края зоны резкости может создать систематическое отклонение. Уточните экран.':'Средний результат согласуется с точностью модели.'} Расчёт по своей таблице проверяется отдельно.</div>}
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="mb-2.5 flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">Таблица замеров</h3>

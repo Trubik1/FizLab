@@ -1,3 +1,5 @@
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { generator as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useEffect, useRef, useState } from 'react';
 import { Activity, Plus, RotateCw, Trash2, X } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
@@ -5,6 +7,7 @@ import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { advanceGeneratorAngle, evaluateGeneratorAtAngle, type GeneratorParams } from '../../physics/generator';
+import { observedGeneratorPeak } from '../../physics/electrothermoMeasurements';
 import { labAudio } from '../../utils/sound';
 import { drawGenerator3D, type GeneratorCache } from '../electrical/scene3d';
 import { ViewSwitch } from '../electrical/ViewSwitch';
@@ -28,19 +31,20 @@ const Slider: React.FC<SliderProps>=({label,min,max,step,value,onChange,unit='',
 </div>;
 
 export const GeneratorLab: React.FC = () => {
-  const [mode,setMode]=useState<LabMode>('free');
+  const [mode,setMode]=useSavedLabState<LabMode>('generator','mode','free',draftSchemas.mode);
   const [spatial,setSpatial]=useState(true);
-  const [freeParams,setFreeParams]=useState<GeneratorParams>(NOMINAL);
-  const [labParams,setLabParams]=useState<GeneratorParams>(NOMINAL);
+  const [freeParams,setFreeParams]=useSavedLabState<GeneratorParams>('generator','freeParams',NOMINAL,draftSchemas.freeParams);
+  const [labParams,setLabParams]=useSavedLabState<GeneratorParams>('generator','labParams',NOMINAL,draftSchemas.labParams);
   const params=mode==='free'?freeParams:labParams;
   const setParams=mode==='free'?setFreeParams:setLabParams;
   const updateParam=(patch:Partial<GeneratorParams>)=>setParams(prev=>({...prev,...patch}));
   const [showVectors,setShowVectors]=useState(true);
   const [timeScale,setTimeScale]=useState(.5);
   const [isPaused,setIsPaused]=useState(false);
-  const [records,setRecords]=useState<Record[]>([]);
-  const labComplete=[1,2].every(f=>records.some(r=>r.frequency===f));
-  const [snapshot,setSnapshot]=useState(()=>({instant:evaluateGeneratorAtAngle(NOMINAL,0),samples:[] as Sample[]}));
+  const [records,setRecords]=useSavedLabState<Record[]>('generator','records',[],draftSchemas.records);
+  const one=records.find(r=>r.frequency===1),two=records.find(r=>r.frequency===2);
+  const measuredRatio=one&&two&&one.amplitude>0?two.amplitude/one.amplitude:null;
+  const [snapshot,setSnapshot]=useState(()=>({instant:evaluateGeneratorAtAngle(NOMINAL,0),samples:[] as Sample[],epoch:0}));
   const [resetId,setResetId]=useState(0);
   const current=useRef({params,timeScale,isPaused,showVectors,resetId,spatial});
   useEffect(()=>{current.current={params,timeScale,isPaused,showVectors,resetId,spatial};},[params,timeScale,isPaused,showVectors,resetId,spatial]);
@@ -87,10 +91,10 @@ export const GeneratorLab: React.FC = () => {
       }
       const i=evaluateGeneratorAtAngle(p,angle.current);
       if(now-lastTel>=50){lastTel=now;setSnapshot(prev=>{
-        const same=p===current.current.params && state.isPaused && prev.instant.angleRad===i.angleRad && prev.instant.emfV===i.emfV
+        const same=prev.epoch===state.resetId && p===current.current.params && state.isPaused && prev.instant.angleRad===i.angleRad && prev.instant.emfV===i.emfV
           && prev.instant.peakEmfV===i.peakEmfV && prev.instant.periodS===i.periodS && prev.instant.rmsCurrentA===i.rmsCurrentA && prev.instant.fluxMwb===i.fluxMwb
           && prev.samples.length===sampleRef.current.length && prev.samples.at(-1)?.time===sampleRef.current.at(-1)?.time;
-        return same?prev:{instant:i,samples:[...sampleRef.current]};
+        return same?prev:{instant:i,samples:[...sampleRef.current],epoch:state.resetId};
       });}
 
       if(state.spatial){
@@ -242,14 +246,17 @@ export const GeneratorLab: React.FC = () => {
     else if(id==='reverse')updateParam({direction:params.direction===1?-1:1});
   };
   const inst=evaluateGeneratorAtAngle(params,snapshot.instant.angleRad);
+  const observedPeak=snapshot.epoch===resetId ? observedGeneratorPeak(snapshot.samples,params.frequencyHz):null;
+  const showPeak=mode==='free'?inst.peakEmfV:observedPeak;
   const chartPeak=Math.max(.1,inst.peakEmfV,...snapshot.samples.map(s=>Math.abs(s.emf)));
   const changeMode=(m:LabMode)=>{
     if(m===mode)return;
     labAudio.playClick();setMode(m);setIsPaused(false);setResetId(id=>id+1);
   };
   const save=()=>{
+    if(observedPeak===null||mode!=='labwork')return;
     labAudio.playRecord();
-    setRecords(prev=>[{frequency:params.frequencyHz,amplitude:inst.peakEmfV},...prev.filter(r=>r.frequency!==params.frequencyHz)].slice(0,11));
+    setRecords(prev=>[{frequency:params.frequencyHz,amplitude:observedPeak},...prev.filter(r=>r.frequency!==params.frequencyHz)].slice(0,11));
   };
   return <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
     <div className="flex min-w-0 flex-col gap-4 lg:col-span-7 xl:col-span-8">
@@ -263,7 +270,7 @@ export const GeneratorLab: React.FC = () => {
         <p className="px-3 py-2 text-center text-xs text-slate-600">B направлено от N к S. θ — угол между B и нормалью; при θ=0 поток максимален. Два контактных кольца и щётки передают переменный ток лампе. I=ℰ/R (идеальная нагрузка).</p>
         <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
           {[
-            ['Пиковый вольтметр ℰ₀',inst.peakEmfV.toFixed(2)+' В'],
+            ['Пиковый вольтметр ℰ₀',showPeak!==null?showPeak.toFixed(2)+' В':'Ожидание оборота'],
             ['Ток Iд (RMS)',inst.rmsCurrentA.toFixed(2)+' А'],
             ['Поток Φ (один виток)',inst.fluxMwb.toFixed(2)+' мВб'],
             ['Период T',inst.periodS>0?inst.periodS.toFixed(2)+' с':'∞'],
@@ -280,7 +287,7 @@ export const GeneratorLab: React.FC = () => {
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-900"><RotateCw className="h-4 w-4 text-sky-600"/>Параметры генератора</h3>
         <div className="space-y-3 text-xs">
-          <Slider label="Частота вращения f" unit="Гц" min={0} max={5} step={.5} value={params.frequencyHz} decimals={1} onChange={frequencyHz=>updateParam({frequencyHz})}/>
+          <Slider label="Частота вращения f" unit="Гц" min={0} max={5} step={.5} value={params.frequencyHz} decimals={1} onChange={frequencyHz=>{updateParam({frequencyHz});if(mode==='labwork'){setIsPaused(false);setResetId(n=>n+1);}}}/>
           {mode==='labwork'?<p className="rounded-lg bg-slate-50 p-2 text-slate-700">Закреплены N=100, B=0,20 Тл, S=100 см² и R=10 Ом. Меняйте только частоту.</p>:<>
             <Slider label="Число витков N" min={10} max={200} step={10} value={params.turns} onChange={turns=>updateParam({turns})}/>
             <Slider label="Магнитная индукция B" unit="Тл" min={.05} max={.5} step={.05} value={params.magneticFieldT} decimals={2} onChange={magneticFieldT=>updateParam({magneticFieldT})}/>
@@ -295,20 +302,21 @@ export const GeneratorLab: React.FC = () => {
         {label:'3. Закон Фарадея',symbolic:'ℰ = −N·dΦ/dt = NBSωsinθ',substituted:`${params.turns}·${params.magneticFieldT}·${(params.areaCm2*1e-4).toFixed(4)}·${(2*Math.PI*params.frequencyHz*params.direction).toFixed(3)}·${Math.sin(inst.angleRad).toFixed(3)}`,result:inst.emfV.toFixed(3)+' В'},
       ]}/>:<>
         <LabWorkPanel goal="Проверить, во сколько раз изменится амплитуда ЭДС при удвоении частоты."
-          steps={['N, B, S и R закреплены. Установите f=1 Гц и занесите показание пикового вольтметра в таблицу.',
-            'Установите f=2 Гц и вновь запишите амплитуду ℰ₀.',
+          steps={['N, B, S и R закреплены. Установите f=1 Гц, дождитесь полного оборота рамки и занесите измеренное пиковое напряжение в таблицу.',
+            'Установите f=2 Гц, дождитесь нового оборота и запишите амплитуду ℰ₀.',
             'Рассчитайте отношение ℰ₀(2 Гц) / ℰ₀(1 Гц). Сравните с отношением частот.']}
-          targetLabel="Отношение амплитуд" targetUnit="раз" referenceValue={2} tolerancePercent={5}
-          disabledReason={labComplete?undefined:'Сначала запишите измерения при 1 и 2 Гц.'}
+          targetLabel="Отношение амплитуд" targetUnit="раз" referenceValue={measuredRatio??0} tolerancePercent={2}
+          disabledReason={measuredRatio!==null?undefined:'Сначала запишите измерения при 1 и 2 Гц.'}
           hintText="Разделите большее показание пикового вольтметра на меньшее."/>
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900">Таблица замеров</h3>
-            <div className="flex gap-2"><button onClick={save} className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white"><Plus className="h-4 w-4"/>В таблицу</button>
+            <div className="flex gap-2"><button onClick={save} disabled={observedPeak===null} className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white disabled:bg-slate-200 disabled:text-slate-600"><Plus className="h-4 w-4"/>В таблицу</button>
               <button aria-label="Очистить измерения" onClick={()=>setRecords([])} className="rounded-lg border border-slate-200 px-2 text-slate-600"><Trash2 className="h-4 w-4"/></button></div>
           </div>
+          {observedPeak===null&&<p className="mb-2 text-xs text-slate-600">{params.frequencyHz===0?'Установите частоту выше нуля.':'Дождитесь полного оборота после изменения частоты; пик снимается с осциллограммы.'}</p>}
           <table className="w-full text-left text-xs tabular-nums"><thead><tr className="border-b border-slate-200"><th className="py-2">f, Гц</th><th>ℰ₀, В</th><th><span className="sr-only">Удалить</span></th></tr></thead>
-            <tbody>{records.map(r=><tr key={r.frequency} className="border-b border-slate-100"><td className="py-2">{r.frequency.toFixed(1)}</td><td>{r.amplitude.toFixed(3)}</td><td><button className="rounded p-1" aria-label={'Удалить замер '+r.frequency+' Гц'} onClick={()=>setRecords(prev=>prev.filter(x=>x.frequency!==r.frequency))}><X className="h-4 w-4"/></button></td></tr>)}</tbody></table>
+            <tbody>{records.map(r=><tr key={r.frequency} className="border-b border-slate-100"><td className="py-2">{r.frequency.toFixed(1)}</td><td>{r.amplitude.toFixed(2)}</td><td><button className="rounded p-1" aria-label={'Удалить замер '+r.frequency+' Гц'} onClick={()=>setRecords(prev=>prev.filter(x=>x.frequency!==r.frequency))}><X className="h-4 w-4"/></button></td></tr>)}</tbody></table>
           {!records.length&&<p className="py-3 text-xs text-slate-500">Добавьте измерения пикового напряжения.</p>}
         </div>
       </>}

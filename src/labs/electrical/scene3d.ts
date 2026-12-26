@@ -79,8 +79,8 @@ export function drawCircuit3D(live:CanvasRenderingContext2D,w:number,h:number,p:
     line(ctx,c,[v(sx,-.34,.710),v(sx,-.83,.710)],'#3b5866',1.8);
     contact(ctx,c,sp,[202,92,76]);contact(ctx,c,sn,[94,153,191]);
     insetText(ctx,c,w,v(sx,.65,.76),hide?'ℰ ?, r ?':`ℰ ${p.emfV} В · r ${p.internalResistanceOhm} Ом`,-9,'#f2f7f9',w<500?9:11);
-    meter(ctx,c,w,vx,0,.70,.58,'V',m.terminalVoltageV.toFixed(2)+' В','y');
-    meter(ctx,c,w,ax,1.93,.83,.49,'A',m.currentA.toFixed(2)+' А','x');
+    meter(ctx,c,w,vx,0,.70,.58,'V',m.terminalVoltageV.toFixed(3)+' В','y');
+    meter(ctx,c,w,ax,1.93,.83,.49,'A',m.currentA.toFixed(3)+' А','x');
     caseBox(ctx,c,rx,0,.56,.91,.24);
     contact(ctx,c,rp,brass);contact(ctx,c,rn,brass);
     if(m.isShortCircuit){
@@ -97,7 +97,7 @@ export function drawCircuit3D(live:CanvasRenderingContext2D,w:number,h:number,p:
     const hit=switch3(ctx,c,sw,-1.94,p.isClosed,.55);
     label(ctx,w,p.isClosed?'Ключ замкнут':'Ключ разомкнут',w/2,h-15,{color:p.isClosed?'#ace5cd':'#ffc1b4',size:11});
     label(ctx,w,'Вольтметр — на клеммах источника',w/2,18,{size:11});
-    if(w<500)label(ctx,w,`I = ${m.currentA.toFixed(2)} А · U = ${m.terminalVoltageV.toFixed(2)} В`,w/2,38,{size:11,back:true,color:'#dbeff2'});
+    if(w<500)label(ctx,w,`I = ${m.currentA.toFixed(3)} А · U = ${m.terminalVoltageV.toFixed(3)} В`,w/2,38,{size:11,back:true,color:'#dbeff2'});
     saved={key,el,c,hit,routes};
   }
   live.drawImage(saved.el,0,0,w,h);
@@ -173,7 +173,7 @@ export function drawCapacitor3D(ctx:CanvasRenderingContext2D,w:number,h:number,o
     arrow(ctx,c,v(px+.10,y,z),v(nx-.12,y,z),'#a6f2d5',w<500?5:7);
   }
   contact(ctx,c,v(px,halfY,z0+.2),[203,93,76]);contact(ctx,c,v(nx,-halfY,z0+.2),[95,157,196]);
-  const q=o.metrics.chargeNc.toFixed(2)+' нКл';
+  const q=o.metrics.chargeNc.toFixed(3)+' нКл';
   const pl=c.project(v(px,-halfY,z1)),nr=c.project(v(nx,-halfY,z1));
   label(ctx,w,'+q',pl.x-9,pl.y-7,{back:true,color:'#ffb5a6',size:11});label(ctx,w,'−q',nr.x+9,nr.y-7,{back:true,color:'#b7e5ff',size:11});
   label(ctx,w,o.connected?'Подключён · U = const':'Изолирован · q = const',w/2,18,{color:o.connected?'#b0e6d3':'#f4d0a1',size:11});

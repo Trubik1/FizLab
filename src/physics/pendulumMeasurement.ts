@@ -69,3 +69,8 @@ export function pendulumRecordsCsv(records: readonly PendulumRecord[]): string {
   ].join(';'));
   return '\uFEFF' + ['Длина нити l (м);Масса m (г);Число колебаний N;Время t (с);Период T (с)', ...rows].join('\r\n') + '\r\n';
 }
+
+/** A shorter stopwatch reading may be useful for exploration, but cannot complete the prescribed work. */
+export function completeLabPeriod(measurement: PendulumMeasurement): number | null {
+  return measurement.cycles === TARGET_CYCLES ? measuredPeriod(measurement) : null;
+}

@@ -1,7 +1,9 @@
 import React, { createContext, useContext, useId, useState } from 'react';
-import { evaluateAnswer, type AnswerEvaluation } from '../../physics/answerValidation';
+import { evaluateAnswer } from '../../physics/answerValidation';
 import { CheckCircle2, ClipboardCheck, HelpCircle, AlertCircle } from 'lucide-react';
 import { labAudio } from '../../utils/sound';
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import type { DraftSchema } from '../../utils/savedLabStorage';
 
 interface LabWorkPanelProps {
   goal: string;
@@ -24,14 +26,15 @@ interface LabWorkPanelProps {
 interface WorkDraft {
   steps: Record<number, boolean>;
   input: string;
-  answer: { input: string; reference: number; result: AnswerEvaluation } | null;
+  answer: { input: string; reference: number } | null;
 }
 const createDraft = (): WorkDraft => ({ steps: {}, input: '', answer: null });
 const DraftContext = createContext<readonly [WorkDraft, React.Dispatch<React.SetStateAction<WorkDraft>>] | null>(null);
 
 /** State belongs to the visited lab, not to the conditionally mounted work panel. */
-export const WorkDraftProvider: React.FC<React.PropsWithChildren> = ({ children }) => {
-  const draft = useState(createDraft);
+const workSchema: DraftSchema = {object:{steps:{dictionary:'boolean'},input:'string',answer:{anyOf:['null',{object:{input:'string',reference:'number'}}]}}};
+export const WorkDraftProvider: React.FC<React.PropsWithChildren<{labId:string}>> = ({ children,labId }) => {
+  const draft = useSavedLabState<WorkDraft>(labId,'workDraft',createDraft,workSchema);
   return <DraftContext.Provider value={draft}>{children}</DraftContext.Provider>;
 };
 
@@ -53,8 +56,9 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
   const reason = disabledReason || blockedReason || (canCheck === false ? 'Сначала выполните необходимые измерения.' : undefined);
   const inputId = useId();
   const checkResult = !reason && checkedAnswer?.input === studentInput && checkedAnswer.reference === referenceValue
-    ? checkedAnswer.result : null;
+    ? evaluateAnswer(studentInput, referenceValue, { relativePercent: tolerancePercent, absolute: absoluteTolerance, zeroAbsolute: zeroAbsoluteTolerance }) : null;
   const doneCount = steps.filter((_, idx) => checkedSteps[idx]).length;
+  const nextStep=steps.findIndex((_,idx)=>!checkedSteps[idx]);
 
   const toggleStep = (idx: number): void => {
     labAudio.playClick();
@@ -69,7 +73,7 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
       absolute: absoluteTolerance,
       zeroAbsolute: zeroAbsoluteTolerance,
     });
-    setDraft((prev) => ({ ...prev, answer: { input: studentInput, reference: referenceValue, result } }));
+    setDraft((prev) => ({ ...prev, answer: { input: studentInput, reference: referenceValue } }));
     if (result.status === 'ok') labAudio.playSuccess();
     else labAudio.playClick();
   };
@@ -83,7 +87,7 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
         : hintText;
 
   return (
-    <div className="rounded-2xl border border-sky-200 bg-white p-4 shadow-sm">
+    <div data-workspace-task data-workspace-goal={goal} data-workspace-next={nextStep>=0?steps[nextStep]:'Введите итоговый ответ.'} className="rounded-2xl border border-sky-200 bg-white p-4 shadow-sm">
       <div className="mb-2.5 flex items-center gap-2">
         <ClipboardCheck className="h-4 w-4 text-sky-700" />
         <h3 className="text-sm font-bold text-slate-950">Лабораторная работа</h3>

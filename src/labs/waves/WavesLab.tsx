@@ -1,7 +1,11 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { waves as draftSchemas } from '../../utils/generatedDraftSchemas';
+import { useEffect, useRef, useState, type PointerEvent, type KeyboardEvent } from 'react';
 import { Focus, Move, Pause, Play, RotateCcw, Waves } from 'lucide-react';
 import { amplitudeAt,clampSource,combinedAmplitude,DEFAULT_SOURCES,periodSeconds,TAU,TANK_WIDTH,TANK_HEIGHT,WALL_X,type Point,type WaveMode,type WaveParams } from './wavePhysics';
-import { basinLayout,drawSource,drawWall,screenToWorld,Surface,tankFrame,tankOutline,worldToScreen,type Layout } from './waveRenderer';
+import { challengeKey, measureInterference, moveProbe, START_PROBE } from './waveChallenge';
+import { WaveChallenge } from './WaveChallenge';
+import { basinLayout,drawSource,drawWall,screenToWorld,Surface,nextSurfaceTier,tankFrame,tankOutline,worldToScreen,type Layout } from './waveRenderer';
 
 const INITIAL:Record<WaveMode,readonly [Point,Point]>={
   single:[{x:44,y:70},DEFAULT_SOURCES[1]],
@@ -16,12 +20,22 @@ const MODES:{id:WaveMode;label:string}[]=[
 const format=(v:number,d=1)=>v.toFixed(d).replace('.',',');
 type RenderState={params:WaveParams;speed:number;paused:boolean;overlay:boolean;active:number|null;preview:boolean;probe:Point|null;revision:number};
 
-function drawProbe(ctx:CanvasRenderingContext2D,l:Layout,probe:Point){
+function drawProbe(ctx:CanvasRenderingContext2D,l:Layout,probe:Point,params:WaveParams){
   const q=worldToScreen(l,probe);
   ctx.save();ctx.strokeStyle='rgba(8,29,39,.75)';ctx.lineWidth=3.5;
   ctx.beginPath();ctx.arc(q.x,q.y,8,0,TAU);ctx.moveTo(q.x-12,q.y);ctx.lineTo(q.x+12,q.y);ctx.moveTo(q.x,q.y-12);ctx.lineTo(q.x,q.y+12);ctx.stroke();
   ctx.strokeStyle='#f0f9ff';ctx.lineWidth=1.2;
   ctx.beginPath();ctx.arc(q.x,q.y,8,0,TAU);ctx.moveTo(q.x-12,q.y);ctx.lineTo(q.x+12,q.y);ctx.moveTo(q.x,q.y-12);ctx.lineTo(q.x,q.y+12);ctx.stroke();
+  const reading=measureInterference(params,probe);
+  if(reading){
+    const w=94,h=31;
+    const px=Math.max(l.x+2,Math.min(l.x+l.w-w-2,q.x+w+14<l.x+l.w?q.x+14:q.x-w-14));
+    const py=Math.max(l.y+2,Math.min(l.y+l.h-h-2,q.y-h/2));
+    ctx.beginPath();ctx.roundRect(px,py,w,h,4);ctx.fillStyle='rgba(8,29,39,.93)';ctx.fill();
+    ctx.fillStyle='#f0f9ff';ctx.font='700 11px system-ui,sans-serif';ctx.textAlign='left';
+    ctx.fillText(`AΣ/A = ${format(reading.amplitude,2)}`,px+6,py+12);
+    ctx.font='500 10px system-ui,sans-serif';ctx.fillText(`Δr = ${format(reading.delta,2)} см`,px+6,py+25);
+  }
   ctx.restore();
 }
 
@@ -30,17 +44,18 @@ export function WavesLab() {
   const phase=useRef(0), layout=useRef<Layout|null>(null);
   const captured=useRef<{pointerId:number;index:number}|null>(null);
   const [portrait,setPortrait]=useState(false);
-  const [mode,setMode]=useState<WaveMode>('double');
-  const [positions,setPositions]=useState(INITIAL);
-  const [wavelength,setWavelength]=useState(18);
-  const [speed,setSpeed]=useState(24);
-  const [opening,setOpening]=useState(20);
+  const [mode,setMode]=useSavedLabState<WaveMode>('wave-interference','mode','double',draftSchemas.mode);
+  const [positions,setPositions]=useSavedLabState('wave-interference','positions',INITIAL,draftSchemas.positions);
+  const [wavelength,setWavelength]=useSavedLabState('wave-interference','wavelength',18,draftSchemas.wavelength);
+  const [speed,setSpeed]=useSavedLabState('wave-interference','speed',24,draftSchemas.speed);
+  const [opening,setOpening]=useSavedLabState('wave-interference','opening',20,draftSchemas.opening);
   const [paused,setPaused]=useState(false);
   const [overlay,setOverlay]=useState(false);
   const [active,setActive]=useState<number|null>(null);
   const [adjusting,setAdjusting]=useState(false);
-  const [probe,setProbe]=useState<Point|null>(null);
+  const [probe,setProbe]=useSavedLabState<Point|null>('wave-interference','probe',null,draftSchemas.probe);
   const [notice,setNotice]=useState('');
+  const [attempt,setAttempt]=useSavedLabState('wave-interference','attempt',0,draftSchemas.attempt);
   const sources=positions[mode], params:WaveParams={mode,wavelength,sources,opening};
   const stateRef=useRef<RenderState>({params,speed,paused,overlay,active,preview:false,probe,revision:0});
   useEffect(()=>{
@@ -50,46 +65,63 @@ export function WavesLab() {
   useEffect(()=>{
     const el=box.current,c=canvas.current,ctx=c?.getContext('2d',{alpha:false});
     if(!el||!c||!ctx)return;
-    let dpr=1,request=0,last=performance.now(),surface:Surface|null=null,key='',drawnRevision=-1,frameRevision=0;
+    let dpr=1,request=0,last=performance.now(),surface:Surface|null=null,key='',drawnRevision=-1,frameRevision=0,paintedFrame=-1;
+    let visible=true,tier=0,observed=0,elapsed=0,renderMs=0;
+    const clearTiming=()=>{observed=0;elapsed=0;renderMs=0;};
     const resize=()=>{
       const rect=el.getBoundingClientRect();
       if(rect.width<1||rect.height<1)return;
       const isPortrait=rect.width<515;
       setPortrait(isPortrait);
-      dpr=Math.min(window.devicePixelRatio||1,2);
+      dpr=Math.min(window.devicePixelRatio||1,isPortrait?1.5:2);
       const w=Math.round(rect.width*dpr),h=Math.round(rect.height*dpr);
       if(c.width!==w||c.height!==h){c.width=w;c.height=h;ctx.setTransform(dpr,0,0,dpr,0,0);}
       layout.current=basinLayout(rect.width,rect.height,isPortrait);
-      frameRevision++;
+      tier=0;clearTiming();frameRevision++;
     };
     const obs=new ResizeObserver(resize);obs.observe(el);resize();
+    const intersection=new IntersectionObserver(entries=>{
+      visible=entries[0]?.isIntersecting??true;
+      clearTiming();last=performance.now();
+    });
+    intersection.observe(el);
     function draw(now:number){
-      const dt=Math.max(0,Math.min(.05,(now-last)/1000));last=now;
+      const interval=Math.max(0,now-last);last=now;
       const st=stateRef.current,l=layout.current;
-      if(l){
+      if(l&&visible&&!document.hidden){
         const p=st.params;
-        const newKey=[p.mode,p.wavelength,p.opening,p.sources[0].x,p.sources[0].y,p.sources[1].x,p.sources[1].y,l.width,l.height,l.portrait,dpr,st.preview].join('|');
+        const newKey=[p.mode,p.wavelength,p.opening,p.sources[0].x,p.sources[0].y,p.sources[1].x,p.sources[1].y,l.width,l.height,l.portrait,dpr,st.preview,tier].join('|');
         const changed=newKey!==key;
         if(changed){
-          surface=new Surface(p,l,dpr,st.preview);key=newKey;
-          // Exclude the synchronous field rebuild from simulation time.
-          last=performance.now();
+          surface=new Surface(p,l,dpr,st.preview,tier);key=newKey;clearTiming();
         }
         const rev=st.revision+frameRevision*100000;
         if(!st.paused||changed||rev!==drawnRevision){
-          if(!st.paused)phase.current=(phase.current+TAU*st.speed/p.wavelength*dt)%TAU;
-          tankFrame(ctx!,l);surface?.draw(ctx!,l,phase.current,p.mode==='double'&&st.overlay);
+          // Advance on elapsed wall time, not the number of frames. A lower
+          // visual update rate must not alter frequency or the waveform.
+          if(!st.paused&&interval<1000)phase.current=(phase.current+TAU*st.speed/p.wavelength*interval/1000)%TAU;
+          const start=performance.now();
+          if(paintedFrame!==frameRevision){tankFrame(ctx!,l);tankOutline(ctx!,l);paintedFrame=frameRevision;}
+          // The surface covers the complete water rectangle on every frame.
+          // The metallic surround and ruler are static and need no repaint.
+          surface?.draw(ctx!,l,phase.current,p.mode==='double'&&st.overlay);
           if(p.mode==='slit')drawWall(ctx!,l,p.opening);
-          if(st.probe)drawProbe(ctx!,l,st.probe);
+          if(st.probe)drawProbe(ctx!,l,st.probe,p);
           drawSource(ctx!,l,p.sources[0],0,phase.current,st.active===0);
           if(p.mode==='double')drawSource(ctx!,l,p.sources[1],1,phase.current,st.active===1);
-          tankOutline(ctx!,l);drawnRevision=rev;
+          tankOutline(ctx!,l,false);drawnRevision=rev;
+          if(!st.paused&&!st.preview&&!changed&&interval>0&&interval<1000){
+            observed++;elapsed+=interval;renderMs+=performance.now()-start;
+            const candidate=nextSurfaceTier(tier,observed,elapsed,renderMs);
+            if(candidate!==tier){tier=candidate;clearTiming();}
+            else if(observed>=90)clearTiming();
+          }
         }
-      }
+      } else clearTiming();
       request=requestAnimationFrame(draw);
     }
     request=requestAnimationFrame(draw);
-    return()=>{cancelAnimationFrame(request);obs.disconnect();layout.current=null;};
+    return()=>{cancelAnimationFrame(request);obs.disconnect();intersection.disconnect();layout.current=null;};
   },[]);
 
   const updateSource=(idx:number,p:Point)=>{
@@ -136,12 +168,21 @@ export function WavesLab() {
     captured.current=null;setActive(null);setNotice('Источник перемещён');
   }
   const reset=()=>{
-    setPositions(INITIAL);setMode('double');setWavelength(18);setSpeed(24);setOpening(20);setProbe(null);setOverlay(false);setPaused(false);phase.current=0;setNotice('Исходные параметры восстановлены');
+    setAttempt(a=>a+1);setPositions(INITIAL);setMode('double');setWavelength(18);setSpeed(24);setOpening(20);setProbe(null);setOverlay(false);setPaused(false);phase.current=0;setNotice('Исходные параметры восстановлены');
   };
-  const switchMode=(m:WaveMode)=>{if(m===mode)return;setMode(m);setProbe(null);setNotice(MODES.find(x=>x.id===m)!.label);};
+  const switchMode=(m:WaveMode)=>{if(m===mode)return;setMode(m);setProbe(null);setAttempt(v=>v+1);setNotice(MODES.find(x=>x.id===m)!.label);};
+  function placeProbe(){
+    setProbe({...START_PROBE});
+    canvas.current?.focus();
+  }
+  function keyboardProbe(e:KeyboardEvent<HTMLCanvasElement>){
+    if(e.key==='Enter'||e.key===' '){e.preventDefault();setProbe(p=>p??{...START_PROBE});return;}
+    if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))return;
+    e.preventDefault();setProbe(p=>moveProbe(p,e.key,!!layout.current?.portrait,e.shiftKey?5:1));
+  }
+  const reading=probe?measureInterference(params,probe):null;
   const dist=Math.hypot(sources[0].x-sources[1].x,sources[0].y-sources[1].y);
   const readProbe=probe&&!(mode==='slit'&&Math.abs(probe.x-WALL_X)<2&&Math.abs(probe.y-TANK_HEIGHT/2)>opening/2)?combinedAmplitude(amplitudeAt(params,probe.x,probe.y)):null;
-  const delta=probe&&mode==='double'?Math.abs(Math.hypot(probe.x-sources[0].x,probe.y-sources[0].y)-Math.hypot(probe.x-sources[1].x,probe.y-sources[1].y)):null;
   const inputStyle='block h-2 w-full cursor-pointer accent-sky-700';
   const sliderInteraction={onPointerDown:()=>setAdjusting(true),onPointerUp:()=>setAdjusting(false),onPointerCancel:()=>setAdjusting(false),onBlur:()=>setAdjusting(false)};
   return (
@@ -164,12 +205,15 @@ export function WavesLab() {
               <input type="checkbox" checked={overlay} onChange={e=>setOverlay(e.target.checked)} className="size-4 accent-amber-600"/>Показать узлы и пучности
             </label>}
           </div>
+          {mode==='double'&&<p className="border-b border-slate-200 px-3 py-2 text-xs font-semibold leading-relaxed text-slate-700">Коснитесь воды: ищите амплитуду около 2 (усиление) и около 0 (гашение). Запишите две точки.</p>}
           <div ref={box} className="relative w-full overflow-hidden bg-slate-900" style={{aspectRatio:portrait?'0.73':'1.72'}}>
-            <canvas ref={canvas} className="absolute inset-0 block h-full w-full select-none" style={{touchAction:'none',cursor:active===null?'grab':'grabbing'}} role="img" aria-label={`Волновой бассейн. ${mode==='double'?'Два когерентных источника S1 и S2, которые можно перемещать.':mode==='slit'?'Источник и стенка со щелью.':'Один круговой источник.'} Нажмите на воду для контрольной точки.`} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}/>
+            <canvas ref={canvas} className="absolute inset-0 block h-full w-full select-none" style={{touchAction:'none',cursor:active===null?'grab':'grabbing'}} role="group" tabIndex={0} aria-describedby="wave-probe-help" onKeyDown={keyboardProbe} aria-label={`Волновой бассейн. ${mode==='double'?'Два когерентных источника S1 и S2, которые можно перемещать.':mode==='slit'?'Источник и стенка со щелью.':'Один круговой источник.'} Нажмите на воду для контрольной точки.`} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}/>
 
           </div>
+          {mode==='double'&&<WaveChallenge key={challengeKey(params,speed)+':'+attempt} contextKey={challengeKey(params,speed)+':'+attempt} params={params} reading={reading} onPlaceProbe={placeProbe}/>}
           <figcaption className="space-y-2 border-t border-slate-200 px-3 py-3 text-xs leading-relaxed text-slate-700 sm:px-4">
             <p className="flex items-start gap-1.5"><Move className="mt-0.5 size-4 shrink-0 text-sky-700"/><span>Перетащите {mode==='double'?'S₁ или S₂':'S₁'} мышью или пальцем. Нажмите на воду, чтобы узнать расчётную амплитуду в точке.</span></p>
+            <p id="wave-probe-help" className="text-[11px] text-slate-600">Клавиатура: Enter — поставить щуп, стрелки — перемещать; Shift + стрелка — крупный шаг.</p>
             <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px]">
               <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm border border-slate-300 bg-cyan-100"/>Светлый гребень</span>
               <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm border border-slate-300 bg-slate-800"/>Тёмная впадина</span>
@@ -178,9 +222,9 @@ export function WavesLab() {
             <p className="text-[11px] text-slate-500">Модель линейных волн: источники синфазны; отражение от краёв и затухание не учитываются. Цвет и рельеф условны.</p>
           </figcaption>
         </figure>
-        {probe&&<section className="rounded-2xl border border-slate-200 bg-white p-3 text-xs shadow-sm sm:p-4">
+        {probe&&mode!=='double'&&<section className="rounded-2xl border border-slate-200 bg-white p-3 text-xs shadow-sm sm:p-4">
           <div className="flex items-center justify-between gap-2"><h3 className="flex items-center gap-1.5 font-bold text-slate-900"><Focus className="size-4 text-sky-700"/>Контрольная точка</h3><button type="button" onClick={()=>setProbe(null)} className="rounded border border-slate-200 px-2 py-1 text-slate-700">Убрать</button></div>
-          <p className="mt-2 tabular-nums text-slate-700">x = {format(probe.x)} см, y = {format(probe.y)} см{readProbe!==null?<><br/>Расчётная амплитуда AΣ/A = <strong className="text-sky-800">{format(readProbe,2)}</strong>{delta!==null&&<> · разность хода Δr = {format(delta,2)} см</>}</>:<> · точка находится на стенке.</>}</p>
+          <p className="mt-2 tabular-nums text-slate-700">x = {format(probe.x)} см, y = {format(probe.y)} см{readProbe!==null?<><br/>Расчётная амплитуда AΣ/A = <strong className="text-sky-800">{format(readProbe,2)}</strong></>:<> · точка находится на стенке.</>}</p>
         </section>}
       </div>
       <aside className="min-w-0 space-y-3">

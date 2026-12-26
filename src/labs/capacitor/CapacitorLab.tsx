@@ -1,3 +1,5 @@
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { capacitor as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useEffect, useRef, useState } from 'react';
 import { Activity, BatteryCharging, Plus, Trash2, X } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
@@ -5,6 +7,7 @@ import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { computeCapacitor } from '../../physics/capacitor';
+import { capacitorReadingPf, instrumentReading } from '../../physics/electrothermoMeasurements';
 import { labAudio } from '../../utils/sound';
 import { drawCapacitor3D } from '../electrical/scene3d';
 import { ViewSwitch } from '../electrical/ViewSwitch';
@@ -21,8 +24,6 @@ interface CapRecord {
   capPf: number;
 }
 
-let sampleCounter = 0;
-
 const CAP_PRESETS: LabPreset[] = [
   {
     id: 'air',
@@ -37,17 +38,17 @@ const CAP_PRESETS: LabPreset[] = [
 ];
 
 export const CapacitorLab: React.FC = () => {
-  const [mode, setMode] = useState<LabMode>('free');
+  const [mode, setMode] = useSavedLabState<LabMode>('capacitor','mode','free',draftSchemas.mode);
   const [spatial,setSpatial]=useState(true);
-  const [freeArea, setAreaCm2] = useState<number>(200);
-  const [freeGap, setGapMm] = useState<number>(1.0);
-  const [freeEpsilon, setEpsilonR] = useState<number>(1.0);
-  const [freeConnected, setIsConnected] = useState<boolean>(true);
-  const [freeVoltage, setSourceVoltageV] = useState<number>(12);
-  const [isolatedChargeNc, setIsolatedChargeNc] = useState<number>(2.125);
+  const [freeArea, setAreaCm2] = useSavedLabState<number>('capacitor','freeArea',200,draftSchemas.freeArea);
+  const [freeGap, setGapMm] = useSavedLabState<number>('capacitor','freeGap',1.0,draftSchemas.freeGap);
+  const [freeEpsilon, setEpsilonR] = useSavedLabState<number>('capacitor','freeEpsilon',1.0,draftSchemas.freeEpsilon);
+  const [freeConnected, setIsConnected] = useSavedLabState<boolean>('capacitor','freeConnected',true,draftSchemas.freeConnected);
+  const [freeVoltage, setSourceVoltageV] = useSavedLabState<number>('capacitor','freeVoltage',12,draftSchemas.freeVoltage);
+  const [isolatedChargeNc, setIsolatedChargeNc] = useSavedLabState<number>('capacitor','isolatedChargeNc',2.125,draftSchemas.isolatedChargeNc);
   const [showField, setShowField] = useState<boolean>(true);
-  const [allRecords, setRecords] = useState<CapRecord[]>([]);
-  const [labGap, setLabGap] = useState(1);
+  const [allRecords, setRecords] = useSavedLabState<CapRecord[]>('capacitor','allRecords',[],draftSchemas.allRecords);
+  const [labGap, setLabGap] = useSavedLabState('capacitor','labGap',1,draftSchemas.labGap);
   const areaCm2=mode==='labwork'?200:freeArea;
   const gapMm=mode==='labwork'?labGap:freeGap;
   const epsilonR=mode==='labwork'?1:freeEpsilon;
@@ -56,8 +57,7 @@ export const CapacitorLab: React.FC = () => {
   const seriesKey=mode+':'+areaCm2+':'+epsilonR;
   const records=allRecords.filter(r=>r.key===seriesKey);
   const clearSeries=()=>setRecords(prev=>prev.filter(r=>r.key!==seriesKey));
-  const labComplete=[.5,1,2].every(g=>records.some(r=>r.gapMm===g && r.voltage===12));
-  const labReference=computeCapacitor({areaCm2:200,gapMm:2,epsilonR:1,isConnected:true,sourceVoltageV:12,isolatedChargeNc:0}).capacitancePf;
+  const labReference=capacitorReadingPf(records);
 
   const metrics = computeCapacitor({
     areaCm2,
@@ -138,7 +138,7 @@ export const CapacitorLab: React.FC = () => {
       roundBox(ctx,batX-sourceW/2+4,sourceY+40,sourceW-8,15,2,'#d2e2de','#526a72',.7);
       text(ctx,sourceVoltageV+' В',batX,sourceY+51,{size:10,color:'#24434a',weight:700,mono:true,maxWidth:sourceW-11});
 
-      digitalMeter(ctx,voltX,cy,54+27*wide,50,'V',metrics.voltageV.toFixed(1),'В','v','#a7c2ba');
+      digitalMeter(ctx,voltX,cy,54+27*wide,50,'V',metrics.voltageV.toFixed(2),'В','v','#a7c2ba');
 
       // Volumetric slab: translucent dielectric fills the separation, the edges
       // make its presence clear without hiding the field or moving any terminals.
@@ -179,8 +179,8 @@ export const CapacitorLab: React.FC = () => {
         for(let k=1;k<=n;k++)text(ctx,positive?'+':'−',pl+k*plateW/(n+1),y+thick*.78,{size:10.5,color:positive?'#743d35':'#204966',weight:700});
       };
       plate(topY,true);plate(botY,false);
-      text(ctx,`+q = ${metrics.chargeNc.toFixed(2)} нКл`,cx,topY-9,{size:11,mono:true,color:'#8e463d',weight:700,maxWidth:Math.min(stageW-22,plateW+60)});
-      text(ctx,`−q = −${metrics.chargeNc.toFixed(2)} нКл`,cx,botY+thick+17,{size:11,mono:true,color:'#315d80',weight:700,maxWidth:Math.min(stageW-22,plateW+60)});
+      text(ctx,`+q = ${metrics.chargeNc.toFixed(3)} нКл`,cx,topY-9,{size:11,mono:true,color:'#8e463d',weight:700,maxWidth:Math.min(stageW-22,plateW+60)});
+      text(ctx,`−q = −${metrics.chargeNc.toFixed(3)} нКл`,cx,botY+thick+17,{size:11,mono:true,color:'#315d80',weight:700,maxWidth:Math.min(stageW-22,plateW+60)});
       text(ctx,isConnected?'Подключён · U = const':'Изолирован · q = const',width/2,20,{size:12,color:isConnected?'#226b57':'#966732',weight:700,maxWidth:width-14});
       text(ctx,'Обкладки и поле — в условном масштабе',cx,stageBottom-13,{size:10.5,color:'#526c78',maxWidth:stageW-20});
 
@@ -269,7 +269,7 @@ export const CapacitorLab: React.FC = () => {
             <div>
               <div className="text-[11px] font-medium text-slate-500">Заряд q</div>
               <div className="font-mono-tech text-sm font-bold text-red-600">
-                {metrics.chargeNc.toFixed(2)} нКл
+                {metrics.chargeNc.toFixed(3)} нКл
               </div>
             </div>
             <div>
@@ -321,7 +321,7 @@ export const CapacitorLab: React.FC = () => {
           </div>
 
           <div className="space-y-2.5 text-xs">
-            {mode==='labwork' && <p className="rounded-lg bg-slate-50 p-2 text-xs">Для этой работы S=200 см², εᵣ=1, U=12 В закреплены; меняйте только зазор.</p>}
+            {mode==='labwork' && <p className="rounded-lg bg-slate-50 p-2 text-xs">Для этой работы S=200 см², εᵣ=1, U=12 В закреплены; меняйте только зазор. Шаг показаний заряда — 0,001 нКл.</p>}
             <div>
               <div className="mb-1 flex justify-between font-semibold">
                 <span>Площадь пластин S (см²)</span>
@@ -424,11 +424,11 @@ export const CapacitorLab: React.FC = () => {
               'Снимите q и U для зазоров d = 0.5, 1.0, 2.0 мм и добавьте в таблицу.',
               'Рассчитайте C = q / U (в пФ) для зазора d = 2,0 мм и проверьте ответ.',
             ]}
-            disabledReason={labComplete?undefined:'Добавьте три измерения при d = 0,5; 1,0 и 2,0 мм.'}
+            disabledReason={labReference!==null?undefined:'Добавьте три измерения при d = 0,5; 1,0 и 2,0 мм.'}
             targetLabel="Ёмкость C при d = 2 мм"
             targetUnit="пФ"
-            referenceValue={labReference}
-            tolerancePercent={5}
+            referenceValue={labReference ?? 0}
+            tolerancePercent={2}
             hintText="Разделите заряд q (в нКл) на U (в В) и умножьте на 1000 для перевода в пФ."
           />
         )}
@@ -443,16 +443,16 @@ export const CapacitorLab: React.FC = () => {
                   labAudio.playRecord();
                   setRecords((prev) => [
                     {
-                      id: ++sampleCounter,
+                      id: Math.max(Date.now(),...prev.map(r=>r.id+1)),
                       key: seriesKey,
-                      voltage: metrics.voltageV,
-                      charge: metrics.chargeNc,
+                      voltage: instrumentReading(metrics.voltageV,2),
+                      charge: instrumentReading(metrics.chargeNc,3),
                       gapMm,
                       invGap: 1 / gapMm,
                       capPf: metrics.capacitancePf,
                     },
                     ...prev.filter(r=>r.key!==seriesKey),
-                    ...prev.filter(r=>r.key===seriesKey).filter(r=>r.gapMm!==gapMm || r.voltage!==metrics.voltageV).slice(0,29),
+                    ...prev.filter(r=>r.key===seriesKey).filter(r=>r.gapMm!==gapMm || r.voltage!==instrumentReading(metrics.voltageV,2)).slice(0,29),
                   ]);
                 }}
                 className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"

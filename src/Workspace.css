@@ -180,30 +180,102 @@ body:has(.workspace-sidebar[open]) { overflow: hidden; }
   .workspace-advanced-buttons button{font-size:12px;padding:7px 9px;min-height:42px}
 }
 .workspace-main .workspace-toolbar-grade {display:none;}
-.workspace-main .workspace-toolbar > div:first-child {gap:8px;}
-.workspace-main .workspace-toolbar [aria-label="Режим работы"] {margin:0;}
-.workspace-main .workspace-toolbar > div:first-child > div:last-child > button {min-width:0;}
-@media(max-width:639px){
- .workspace-main .workspace-toolbar > div:first-child > div:last-child > button {flex:1}
+
+/* Stand first. The same compact controls are used in each laboratory; no DOM
+   reparenting, hidden duplicate inputs, or altered measurements. */
+.workspace-main {padding-top:22px;}
+.workspace-title {margin-bottom:18px}
+.workspace-start-tip{margin-top:5px}
+.workspace-toolbar{
+  display:grid; grid-template-columns:minmax(0,1fr) max-content max-content;
+  align-items:center;gap:7px; padding:8px 11px;
 }
-.workspace-display-settings {margin-top:7px;}
-.workspace-display-settings summary {display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 2px;color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;list-style:none;}
-.workspace-display-settings summary::-webkit-details-marker{display:none}
-.workspace-display-settings[open] summary svg{transform:rotate(180deg)}
-.workspace-display-settings summary:hover{color:#eef2f8}
-.workspace-display-short {display:none;}
-@media(max-width:639px){
- .workspace-main .workspace-toolbar{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:6px;padding-block:9px;}
- .workspace-main .workspace-toolbar:has(>.workspace-display-settings:not([open])){grid-template-columns:minmax(0,1fr) max-content;}
- .workspace-main .workspace-toolbar > div:first-child{display:contents;}
- .workspace-main .workspace-toolbar > div:first-child > div:first-child{grid-column:1/-1;}
- .workspace-main .workspace-toolbar > div:first-child > div:last-child{min-width:0;gap:5px;}
- .workspace-main .workspace-toolbar:has(>.workspace-display-settings:not([open])) > div:first-child > div:last-child > button{font-size:11.5px;padding-inline:5px;gap:4px;}
- .workspace-main .workspace-toolbar > .workspace-display-settings{margin:0;}
- .workspace-main .workspace-toolbar > .workspace-display-settings:not([open]) summary{min-height:40px;padding-inline:7px;border:1px solid var(--border);border-radius:8px;font-size:12px;}
- .workspace-display-full{display:none;}
- .workspace-display-short{display:inline;}
- .workspace-main .workspace-toolbar > .workspace-display-settings[open]{grid-column:1/-1;}
- .workspace-main .workspace-toolbar > [aria-label="Примеры"]{grid-column:1/-1;margin-top:1px;padding-block:5px 0;}
- .workspace-main .workspace-toolbar > [aria-label="Примеры"] button{min-height:34px;padding-inline:9px;}
+.workspace-toolbar:not(:has(>.workspace-toolbar-extras)){grid-template-columns:minmax(0,1fr) max-content;}
+.workspace-mode-switch{grid-column:1;display:flex;align-items:center;justify-self:start;min-width:0;background:#111419;border:1px solid #343943;border-radius:8px;padding:2px;gap:2px}
+.workspace-mode-switch button{min-height:34px;padding:6px 10px;font-size:12px;line-height:1.15;font-weight:650;border-radius:6px;color:#c5ccda;white-space:nowrap}
+.workspace-mode-switch button[aria-pressed=true]{background:#344362;color:#f4f7ff}
+.workspace-mode-switch button:hover{color:white;background:#2c3546}
+.workspace-action-switch{display:flex;align-items:center;gap:5px}
+.workspace-action-control,.workspace-toolbar-extras>summary{
+  display:flex;align-items:center;justify-content:center;gap:6px;min-height:37px;
+  padding:6px 9px;border-radius:7px;border:1px solid var(--border);font-size:12px;
+  font-weight:600;color:#e0e5ef;white-space:nowrap; cursor:pointer;
 }
+.workspace-action-control:hover,.workspace-toolbar-extras>summary:hover{background:#293344;color:#fff}
+.workspace-toolbar-extras>summary{list-style:none}
+.workspace-toolbar-extras>summary::-webkit-details-marker{display:none}
+.workspace-toolbar-extras[open]{grid-column:1/-1}
+.workspace-toolbar-extras[open]>summary{justify-content:space-between}
+.workspace-toolbar-extras[open]>summary svg{transform:rotate(180deg)}
+.workspace-extras-content{display:grid;gap:8px;padding:8px 0 2px}
+.workspace-extras-content .workspace-examples{border-top:0;padding:0;gap:5px}
+.workspace-extra-settings>div{padding-top:0}
+.workspace-examples{grid-column:1/-1;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.workspace-preset{min-height:34px;padding:5px 9px}
+.workspace-short-label{display:none}
+.workspace-guidance-row,.workspace-measure-row{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;color:#cad5e6;font-size:12px;line-height:1.4;border-top:1px solid var(--border);padding-top:6px}
+.workspace-guidance-row>div{min-width:0}
+.workspace-guidance-row strong{color:#f1f5fb}
+.workspace-guidance-row p + p{margin-top:3px}
+.workspace-task-link{color:var(--accent);font-weight:650;font-size:12px;min-height:38px;flex-shrink:0;padding:5px 6px}
+.workspace-measure-row>button:first-child{min-height:36px;border-radius:7px;background:#365e9e;color:#fff;flex:1;font-weight:650;padding:5px 9px}
+.workspace-measure-row>button:first-child:disabled{background:#363a43;color:#b1b8c5}
+.workspace-main [data-workspace-task] button[aria-pressed]{min-height:38px}
+.workspace-main .workspace-experience :is(.text-slate-400,.text-slate-500){color:#bfc7d5}
+.workspace-main .workspace-experience :is(section,article)>div.tabular-nums .font-mono-tech{font-size:clamp(14px,1.3vw,17px)}
+.workspace-main [data-lab=lever] :is(#lever-drag-help,#hooke-drag-help){padding:6px 9px}
+.workspace-main [data-lab=lever] :is(section,article)>div.tabular-nums>div:last-child{font-weight:700}
+.workspace-main [data-lab=lever] :is(section,article)>div.tabular-nums>div:last-child>div:last-child{color:#f4f7ff;font-size:14px}
+@media (max-width:750px){
+  .workspace {--header-height:48px}
+  .workspace-title{margin-bottom:10px}
+  .workspace-context{font-size:11px;gap:6px;line-height:1.25}
+  .workspace-main{padding:10px 10px calc(88px + env(safe-area-inset-bottom))}
+  .workspace-title h1{font-size:clamp(22px,6.1vw,30px);margin-top:2px;line-height:1.12}
+  .workspace-start-tip{font-size:13px;margin-top:5px;line-height:1.3}
+  .workspace-menu-button{min-height:38px;padding:6px 9px;font-size:13px}
+  .workspace-sound,.workspace-catalog-link{min-height:38px;display:flex;align-items:center}
+  .workspace-toolbar{grid-template-columns:minmax(0,1fr) max-content max-content;gap:4px;padding:5px 6px}
+  .workspace-toolbar:not(:has(>.workspace-toolbar-extras)){grid-template-columns:minmax(0,1fr) max-content;}
+  .workspace-mode-switch{justify-self:stretch}
+  .workspace-mode-switch button{flex:1;min-width:0;min-height:36px;font-size:11.5px;padding:4px 5px}
+  .workspace-short-label{display:inline}
+  .workspace-long-label{display:none}
+  .workspace-action-switch{gap:3px}
+  .workspace-action-control{width:37px;height:40px;padding:0}
+  .workspace-action-control span{display:none}
+  .workspace-toolbar-extras>summary{min-height:40px;padding:4px 6px;font-size:11.5px;gap:2px}
+  .workspace-preset{min-height:38px;flex:1}
+  .workspace-examples{gap:4px}
+  .workspace-main [data-lab=lever] [aria-label="Ракурс экспериментальной установки"]{display:flex;flex-wrap:nowrap;gap:4px;padding:4px 6px}
+  .workspace-main [data-lab=lever] [aria-label="Ракурс экспериментальной установки"] button{min-width:0;padding-inline:5px;font-size:11px;flex:1;min-height:32px}
+  .workspace-main [data-lab=lever] #lever-drag-help,.workspace-main [data-lab=hooke] #hooke-drag-help{padding-block:5px;font-size:11px;line-height:1.3}
+  .workspace-main [data-lab=lever] .workspace-experience[data-experiment-mode=free] section:has(>.workspace-toolbar)>div:has(>canvas[aria-label^="Рычаг"]){
+    height:clamp(255px,39svh,320px);min-height:0;flex:none;
+  }
+  .workspace-main [data-lab=hooke] section:has(>.workspace-toolbar)>div[class*="min-h-["]{min-height:clamp(340px,41svh,360px)}
+  .workspace-main .workspace-experience :is(section,article)>div.tabular-nums{padding:7px 8px;row-gap:5px;}
+  .workspace-main .workspace-experience :is(section,article)>div.tabular-nums .font-mono-tech{font-size:15px;line-height:1.25}
+  .workspace-main .workspace-experience :is(section,article)>div.tabular-nums>div>div:first-child{font-size:11px}
+  .workspace-main [data-lab=lever] .workspace-experience[data-experiment-mode=free] section:has(>.workspace-toolbar)>div.tabular-nums{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .workspace .fizlab-mobile-nav{padding-bottom:env(safe-area-inset-bottom)}
+  .workspace .fizlab-mobile-nav>div{gap:0;padding:3px 4px}
+  .workspace .fizlab-mobile-nav button{font-size:10.5px;padding-inline:1px}
+  .workspace .fizlab-mobile-nav button:last-child{color:#eef5ff}
+  .workspace-guidance-row{align-items:flex-start;font-size:12px;}
+  .workspace-guidance-row .workspace-task-link{max-width:70px;white-space:normal;line-height:1.2}
+  .workspace-main [data-lab=eclipses] .workspace-examples .workspace-preset{font-size:11px}
+  .workspace-main [data-lab=spectra] .workspace-toolbar+div[aria-label="Представление спектра водорода"]{padding:4px;gap:4px}
+}
+@media (max-width:350px){
+  .workspace-main .workspace-toolbar{gap:3px;padding-inline:4px}
+  .workspace-mode-switch button{font-size:10.5px;padding-inline:3px}
+  .workspace-action-control{width:34px}
+  .workspace-toolbar-extras>summary{font-size:10.5px;padding-inline:4px}
+  .workspace-start-tip strong{font-weight:650}
+  .workspace-main [data-lab=lever] .workspace-experience[data-experiment-mode=free] section:has(>.workspace-toolbar)>div:has(>canvas[aria-label^="Рычаг"]){height:255px}
+}
+
+.workspace-measure-notice{grid-column:1/-1;color:#c6e8d9;font-size:12px;line-height:1.35;min-height:0}
+
+.workspace-measure-notice:empty{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

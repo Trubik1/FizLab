@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { ChartNoAxesCombined, ClipboardList, FlaskConical, SlidersHorizontal } from 'lucide-react';
+import { ChartNoAxesCombined, ClipboardList, FlaskConical, SlidersHorizontal, NotebookPen } from 'lucide-react';
 import { WORKSPACE_REVEAL_EVENT } from './workspaceMode';
 
-type AnchorId = 'bench' | 'parameters' | 'chart' | 'work';
+type AnchorId = 'bench' | 'parameters' | 'chart' | 'work' | 'task';
 interface Anchor { id: AnchorId; label: string; target: HTMLElement }
 type Shortcut = Pick<Anchor, 'id' | 'label'>;
 
-const icons = { bench: FlaskConical, parameters: SlidersHorizontal, chart: ChartNoAxesCombined, work: ClipboardList };
+const icons = { bench: FlaskConical, parameters: SlidersHorizontal, chart: ChartNoAxesCombined, work: ClipboardList, task: NotebookPen };
 const isVisible = (element: HTMLElement) => element.offsetWidth > 0 && element.offsetHeight > 0;
 const canReveal = (element:HTMLElement) => Boolean(element.closest('[data-workspace-advanced]'));
 const isAddressable = (element:HTMLElement) => isVisible(element) || canReveal(element);
@@ -37,10 +37,13 @@ function resolveAnchors(root: HTMLElement): Anchor[] {
   // Optical experiments that use a real reticle place it before their table.
   const measurement = findHeading(/измерение границ спектра|экран\s*[·:]\s*визир|виртуальный угломер/i) ??
     findHeading(/^таблица\s/i);
-  const work = measurement ?? findHeading(/^лабораторная работа$/i) ?? findHeading(/^расч[её]т по формулам/i);
-  if (work && !anchors.some(a => a.target === work)) {
-    anchors.push({id:'work',label:measurement ? 'Замеры' : /^лабораторная/i.test(work.textContent ?? '') ? 'Работа' : 'Расчёт',target:work});
-  }
+  if (measurement && !anchors.some(a=>a.target===measurement)) anchors.push({id:'work',label:'Замеры',target:measurement});
+  const task=root.querySelector<HTMLElement>('[data-workspace-task]') ??
+    findHeading(/^лабораторная работа(?:\s*№\s*\d+)?$/i);
+  const modeButton = visible<HTMLElement>('button[aria-label="Лабораторная работа"]')[0];
+  const theory = visible<HTMLElement>('[data-workspace-theory]')[0];
+  const actionable = task && isVisible(task) ? task : modeButton ?? theory;
+  if(actionable) anchors.push({id:'task',label:'Задание',target:actionable});
   return anchors;
 }
 
@@ -82,18 +85,34 @@ export function MobileWorkspaceNav({ labId }: { labId: string }) {
     const anchor = root && resolveAnchors(root).find(item => item.id === id);
     if (!anchor) return;
     const el = anchor.target;
-    const card=el.closest<HTMLElement>('[data-workspace-advanced]');
-    const reveal=card && !isVisible(el);
-    if(reveal) card.dispatchEvent(new CustomEvent(WORKSPACE_REVEAL_EVENT,{bubbles:true,detail:card.dataset.workspaceAdvanced}));
-    const go=()=>{
-      if(!el.isConnected||!isVisible(el))return;
-      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex','-1');
-      el.focus({preventScroll:true});
-      const header = document.querySelector<HTMLElement>('.workspace-header');
-      const headerHeight = header?.getBoundingClientRect().height ?? 0;
-      window.scrollTo({top:Math.max(0,el.getBoundingClientRect().top + window.scrollY - headerHeight - 12),behavior:'instant'});
+    const go=(target:HTMLElement)=>{
+      if(!target.isConnected||!isVisible(target))return;
+      const focus=target.matches('h1,h2,h3,h4,button,summary,canvas')?target:target.querySelector<HTMLElement>('h3,h2')??target;
+      if(!focus.matches('button,summary,a,input')&&!focus.hasAttribute('tabindex'))focus.setAttribute('tabindex','-1');
+      focus.focus({preventScroll:true});
+      const header=document.querySelector<HTMLElement>('.workspace-header');
+      const headerHeight=header?.getBoundingClientRect().height??0;
+      window.scrollTo({top:Math.max(0,focus.getBoundingClientRect().top+window.scrollY-headerHeight-12),behavior:'instant'});
     };
-    if(reveal)requestAnimationFrame(()=>requestAnimationFrame(go));else go();
+    if(id==='task'){
+      if(el.matches('button[aria-label="Лабораторная работа"]')){
+        if(el.getAttribute('aria-pressed')!=='true')el.click();
+        requestAnimationFrame(()=>requestAnimationFrame(()=>{
+          const updated=getLabRoot(labId);
+          const target=updated&&resolveAnchors(updated).find(item=>item.id==='task')?.target;
+          if(target)go(target);
+        }));
+        return;
+      }
+      if(el.matches('summary[data-workspace-theory]')){
+        const details=el.closest('details'); if(details)details.open=true;
+      }
+      go(el); return;
+    }
+    const card=el.closest<HTMLElement>('[data-workspace-advanced]');
+    const reveal=card&&!isVisible(el);
+    if(reveal)card.dispatchEvent(new CustomEvent(WORKSPACE_REVEAL_EVENT,{bubbles:true,detail:card.dataset.workspaceAdvanced}));
+    if(reveal)requestAnimationFrame(()=>requestAnimationFrame(()=>go(el)));else go(el);
   }
 
   if (shortcuts.length < 2) return null;

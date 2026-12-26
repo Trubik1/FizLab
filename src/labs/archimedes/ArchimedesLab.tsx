@@ -1,3 +1,5 @@
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { archimedes as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useCallback, useState } from 'react';
 import { BarChart3, Droplets, Plus, Trash2, X } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
@@ -49,13 +51,13 @@ const ARCHIMEDES_PRESETS: LabPreset[] = [
 ];
 
 export const ArchimedesLab: React.FC = () => {
-  const [mode, setMode] = useState<LabMode>('free');
-  const [liquid, setLiquid] = useState<LiquidSpec>(LIQUIDS[0]);
-  const [material, setMaterial] = useState<MaterialSpec>(MATERIALS[2]); // Aluminum
-  const [customDensity, setCustomDensity] = useState<number>(1200);
-  const [bodyVolumeCm3, setBodyVolumeCm3] = useState<number>(120);
-  const [isSuspended, setIsSuspended] = useState<boolean>(true);
-  const [targetSubmerged, setTargetSubmerged] = useState<number>(1);
+  const [mode, setMode] = useSavedLabState<LabMode>('archimedes','mode','free',draftSchemas.mode);
+  const [liquid, setLiquid] = useSavedLabState<LiquidSpec>('archimedes','liquid',LIQUIDS[0],draftSchemas.liquid,value=>LIQUIDS.find(item=>item.id===value.id)??LIQUIDS[0]);
+  const [material, setMaterial] = useSavedLabState<MaterialSpec>('archimedes','material',MATERIALS[2],draftSchemas.material,value=>MATERIALS.find(item=>item.id===value.id)??MATERIALS[2]); // Aluminum
+  const [customDensity, setCustomDensity] = useSavedLabState<number>('archimedes','customDensity',1200,draftSchemas.customDensity);
+  const [bodyVolumeCm3, setBodyVolumeCm3] = useSavedLabState<number>('archimedes','bodyVolumeCm3',120,draftSchemas.bodyVolumeCm3);
+  const [isSuspended, setIsSuspended] = useSavedLabState<boolean>('archimedes','isSuspended',true,draftSchemas.isSuspended);
+  const [targetSubmerged, setTargetSubmerged] = useSavedLabState<number>('archimedes','targetSubmerged',1,draftSchemas.targetSubmerged);
   const [showVectors, setShowVectors] = useState<boolean>(true);
   const [timeScale, setTimeScale] = useState<number>(1);
   const [isPaused, setIsPaused] = useState<boolean>(false);
@@ -87,7 +89,7 @@ export const ArchimedesLab: React.FC = () => {
     runId: "", stable: false,
   });
 
-  const [records, setRecords] = useState<ArchimedesRecord[]>([]);
+  const [records, setRecords] = useSavedLabState<ArchimedesRecord[]>('archimedes','records',[],draftSchemas.records);
 
   const handleTelemetry = useCallback((data: ArchimedesTelemetry) => {
     setTelemetry(data);
@@ -118,7 +120,11 @@ export const ArchimedesLab: React.FC = () => {
 
   const canRecord = telemetry.stable && telemetry.runId === archimedesRunId(params);
   const matchingRecords = records.filter(r => r.suspended && r.liquidName === liquid.name && r.densityBody === effectiveDensity && r.bodyVolumeCm3 === bodyVolumeCm3);
-  const canCheck = effectiveDensity >= liquid.densityKgM3 && matchingRecords.some(r => r.fraction < 0.005) && matchingRecords.some(r => r.fraction > 0.995);
+  const air=matchingRecords.find(r=>r.fraction<.005);
+  const half=matchingRecords.find(r=>Math.abs(r.fraction-.5)<.005);
+  const full=matchingRecords.find(r=>r.fraction>.995);
+  const canCheck = effectiveDensity >= liquid.densityKgM3 && !!air && !!half && !!full;
+  const reference = air && full ? Number(air.dynamometerN.toFixed(2))-Number(full.dynamometerN.toFixed(2)) : 0;
   const handleAddRecord = (): void => {
     if (!canRecord) return;
     labAudio.playRecord();
@@ -151,9 +157,10 @@ export const ArchimedesLab: React.FC = () => {
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
-              setMode(m);
+              if(m===mode)return;
+              setMode(m);setRecords([]);
               if (m === 'labwork') {
-                setIsSuspended(true);
+                setIsSuspended(true);setLiquid(LIQUIDS[0]);setMaterial(MATERIALS[3]);setBodyVolumeCm3(100);setTargetSubmerged(0);setIsPaused(false);setResetSignal(n=>n+1);
               }
             }}
             presets={ARCHIMEDES_PRESETS}
@@ -186,6 +193,7 @@ export const ArchimedesLab: React.FC = () => {
               liquid={liquid}
               material={material}
               showVectors={showVectors}
+              hideBuoyancyValue={mode==='labwork'}
               timeScale={timeScale}
               isPaused={isPaused}
               resetSignal={resetSignal}
@@ -204,7 +212,7 @@ export const ArchimedesLab: React.FC = () => {
             <div>
               <div className="text-[11px] font-medium text-slate-500">Сила Архимеда Fₐ</div>
               <div className="font-mono-tech text-sm font-bold text-emerald-600">
-                {f.buoyancyN.toFixed(2)} Н
+                {mode==='labwork'?'Вычислите':`${f.buoyancyN.toFixed(2)} Н`}
               </div>
             </div>
             <div>
@@ -223,7 +231,7 @@ export const ArchimedesLab: React.FC = () => {
         </section>
 
         {/* Live Graph F_A(V_погр) */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        {mode==='free' && <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex items-center gap-2">
               <BarChart3 className="h-4 w-4 text-sky-600" />
@@ -244,7 +252,7 @@ export const ArchimedesLab: React.FC = () => {
             xLabel="Vпогр, см³"
             yLabel="Fₐ, Н"
           />
-        </section>
+        </section>}
       </div>
 
       {/* Right: Controls, Formulas / LabWork, Table */}
@@ -450,13 +458,13 @@ export const ArchimedesLab: React.FC = () => {
             goal="Определить выталкивающую силу (силу Архимеда), действующую на погружённое в жидкость тело, и проверить её зависимость от объёма."
             steps={[
               'Выберите тело плотнее жидкости (например, железо в воде). Поднимите его из жидкости (0%) и запишите вес Fтяж.',
-              'Опустите тело полностью в жидкость (100%) и снимите показание динамометра P.',
-              'Вычислите выталкивающую силу Fₐ = Fтяж − P и сравните с ρж · g · Vпогр.',
+              'Запишите показания динамометра P при 50% и при 100% погружения того же тела.',
+              'Вычислите Fₐ = P₀ − P при полном погружении и сравните с результатом при половинном.',
             ]}
             targetLabel="Выталкивающая сила Fₐ при полном погружении"
             targetUnit="Н"
-            referenceValue={(liquid.densityKgM3 * 9.81 * bodyVolumeCm3) / 1e6}
-            disabledReason={canCheck ? undefined : "Запишите два установившихся показания динамометра — в воздухе и при 100% погружении того же тела."}
+            referenceValue={reference}
+            disabledReason={canCheck ? undefined : "Запишите три установившихся показания динамометра — в воздухе, при 50% и 100% погружении одного тела."}
             tolerancePercent={6}
             hintText="Умножьте плотность жидкости (кг/м³) на 9.81 и на объём тела в м³ (1 см³ = 10⁻⁶ м³)."
           />
@@ -518,7 +526,7 @@ export const ArchimedesLab: React.FC = () => {
                       <td className="py-1 pr-2 font-sans text-slate-700">{r.liquidName}</td>
                       <td className="py-1 pr-2">{r.volumeCm3.toFixed(1)}</td>
                       <td className="py-1 pr-2 font-semibold text-emerald-600">
-                        {r.buoyancyN.toFixed(2)}
+                        {mode==='labwork'?'—':r.buoyancyN.toFixed(2)}
                       </td>
                       <td className="py-1 pr-2 text-sky-700">{r.suspended ? r.dynamometerN.toFixed(2) : "—"}</td>
                       <td className="py-1 text-right">

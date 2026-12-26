@@ -9,6 +9,7 @@ import {
   type OrbitPoint,
   type RadialFallState,
   stepRadialFall,
+  observedMarkerCrossing,
 } from '../../physics/astronomy';
 
 export interface AstronomyTelemetry {
@@ -17,6 +18,8 @@ export interface AstronomyTelemetry {
   speedAuYr: number;
   accelAuYr2: number;
   impacted: boolean;
+  measuredPeriodYears?: number|null;
+  measurementKey?: string;
 }
 
 interface AstronomyCanvasProps {
@@ -27,6 +30,7 @@ interface AstronomyCanvasProps {
   timeScale: number;
   isPaused: boolean;
   resetSignal: number;
+  measureOrbit?: boolean;
   onTelemetry?: (data: AstronomyTelemetry, rSample: number) => void;
 }
 
@@ -75,6 +79,7 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
   timeScale,
   isPaused,
   resetSignal,
+  measureOrbit = false,
   onTelemetry,
 }) => {
   const [camera,setCamera] = useState<Camera>(ORBIT_CAMERA);
@@ -90,6 +95,7 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
   const timeScaleRef = useRef(timeScale);
   const isPausedRef = useRef(isPaused);
   const onTelemetryRef = useRef(onTelemetry);
+  const measureRef=useRef(measureOrbit);
 
   useEffect(() => {
     paramsRef.current = params;
@@ -99,7 +105,8 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
     timeScaleRef.current = timeScale;
     isPausedRef.current = isPaused;
     onTelemetryRef.current = onTelemetry;
-  }, [params, isRadialFall, showVectors, showSectors, timeScale, isPaused, onTelemetry]);
+    measureRef.current=measureOrbit;
+  }, [params, isRadialFall, showVectors, showSectors, timeScale, isPaused, onTelemetry, measureOrbit]);
 
   const timeYearsRef = useRef<number>(0);
   const fallStateRef = useRef<RadialFallState>({
@@ -111,10 +118,14 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
 
   const resetKey = `${resetSignal}|${isRadialFall}|${params.starMassSolar}|${params.semiMajorAu}|${params.eccentricity}`;
   const lastResetKey = useRef(resetKey);
+  const previousMarkerSample=useRef<{xAu:number;yAu:number;timeYears:number}|null>(null);
+  const measuredPeriod=useRef<number|null>(null);
   useEffect(() => {
     if (lastResetKey.current !== resetKey) {
       lastResetKey.current = resetKey;
       timeYearsRef.current = 0;
+      previousMarkerSample.current=null;
+      measuredPeriod.current=null;
       fallStateRef.current = {
         rAu: 0.25,
         vAuYr: 0,
@@ -165,7 +176,7 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
       const summary = computeOrbitSummary(cur);
 
       // Base sim speed: ~0.45 years per real second for ellipse, slower for radial fall
-      const baseYearsPerSec = radialRef.current ? 0.012 : Math.max(0.25, summary.periodYears * 0.28);
+      const baseYearsPerSec = radialRef.current ? 0.012 : measureRef.current ? .65 : Math.max(0.25, summary.periodYears * 0.28);
       if (!isPausedRef.current) {
         const dtYears = realDt * baseYearsPerSec * timeScaleRef.current;
         if (radialRef.current) {
@@ -196,6 +207,24 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
         };
       } else {
         pt = evaluateKeplerOrbit(cur, timeYearsRef.current);
+        const sample={xAu:pt.xAu,yAu:pt.yAu,timeYears:simTime};
+        const before=previousMarkerSample.current;
+        if(measureRef.current&&measuredPeriod.current===null&&before&&sample.timeYears>before.timeYears){
+          // A fast eccentric pericentre passage can fall between rendered frames.
+          // Sample the trajectory more finely for the clock, then interpolate
+          // across the observed marker; never copy the analytic period.
+          const steps=Math.max(1,Math.ceil((sample.timeYears-before.timeYears)/Math.min(.001,summary.periodYears/1000)));
+          let prev=before;
+          for(let j=1;j<=steps;j++){
+            const t=before.timeYears+(sample.timeYears-before.timeYears)*j/steps;
+            const p=j===steps?pt:evaluateKeplerOrbit(cur,t);
+            const next={xAu:p.xAu,yAu:p.yAu,timeYears:t};
+            const crossed=observedMarkerCrossing(prev,next);
+            if(crossed!==null){measuredPeriod.current=crossed;break;}
+            prev=next;
+          }
+        }
+        previousMarkerSample.current=sample;
       }
 
       if (now - lastTelemetryTime > 55 && onTelemetryRef.current) {
@@ -207,6 +236,8 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
             speedAuYr: pt.speedAuYr,
             accelAuYr2: pt.accelAuYr2,
             impacted,
+            measuredPeriodYears:measuredPeriod.current,
+            measurementKey:lastResetKey.current,
           },
           pt.rAu
         );
@@ -259,7 +290,7 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
           ctx.strokeStyle=q.depth>0?'#c3e4f3':'#7aabc5';ctx.lineWidth=q.depth>0?1.8:1.15;
           ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke();
         }
-        const apses:[Vec3,string][]=[[world(summary.periapsisAu,0),`rₚ ${summary.periapsisAu.toFixed(2)}`],[world(-summary.apoapsisAu,0),`rₐ ${summary.apoapsisAu.toFixed(2)}`]];
+        const apses:[Vec3,string][]=[[world(summary.periapsisAu,0),measureRef.current?'Метка 0':`rₚ ${summary.periapsisAu.toFixed(2)}`],[world(-summary.apoapsisAu,0),`rₐ ${summary.apoapsisAu.toFixed(2)}`]];
         for(const [point,label] of apses){
           const p=project(point);
           ctx.fillStyle='#a6d9ed';ctx.beginPath();ctx.arc(p.x,p.y,2.8,0,Math.PI*2);ctx.fill();

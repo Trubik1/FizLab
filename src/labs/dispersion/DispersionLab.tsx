@@ -1,3 +1,5 @@
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { dispersion as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import { BookOpen, Box, Crosshair, Triangle as PrismIcon, Target, Trash2 } from 'lucide-react';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
@@ -43,23 +45,23 @@ function AngleMeter({rays,lo,hi,reticle,target,enabled}:{rays:PrismRay[];lo:numb
 }
 
 export const DispersionLab:React.FC=()=>{
- const [mode,setMode]=useState<LabMode>('free');
- const [paramsByMode,setParamsByMode]=useState<Record<LabMode,PrismParams>>({free:DEFAULT,labwork:DEFAULT});
+ const [mode,setMode]=useSavedLabState<LabMode>('dispersion','mode','free',draftSchemas.mode);
+ const [paramsByMode,setParamsByMode]=useSavedLabState<Record<LabMode,PrismParams>>('dispersion','paramsByMode',{free:DEFAULT,labwork:DEFAULT},draftSchemas.paramsByMode);
  const params=paramsByMode[mode];
- const [distance,setDistance]=useState(2.6);
+ const [distance,setDistance]=useSavedLabState('dispersion','distance',2.6,draftSchemas.distance);
  const [spatial,setSpatial]=useState(true);
  const [showLabels,setShowLabels]=useState(true);
- const [targets,setTargets]=useState<Record<LabMode,Target>>({free:'red',labwork:'red'});
+ const [targets,setTargets]=useSavedLabState<Record<LabMode,Target>>('dispersion','targets',{free:'red',labwork:'red'},draftSchemas.targets);
  const target=targets[mode];
  const setTarget=(value:Target)=>setTargets(prev=>({...prev,[mode]:value}));
- const [records,setRecords]=useState<AngleRecord[]>([]);
+ const [records,setRecords]=useSavedLabState<AngleRecord[]>('dispersion','records',[],draftSchemas.records);
  const rays=useMemo(()=>DISPERSION_LINES.map(w=>tracePrism(params,w)),[params]);
  const red=rays.find(r=>r.wavelengthNm===RED_NM)!,violet=rays.find(r=>r.wavelengthNm===VIOLET_NM)!;
  const spread=angularSpread(red,violet);
  const values=rays.map(r=>r.deviationDeg).filter((x):x is number=>x!==null);
  const lo=values.length?Math.max(-90,Math.floor(Math.min(...values)-Math.max(1.5,(Math.max(...values)-Math.min(...values))*.15))):0;
  const hi=values.length?Math.ceil(Math.max(...values)+Math.max(1.5,(Math.max(...values)-Math.min(...values))*.15)):90;
- const [cursors,setCursors]=useState<Record<LabMode,number>>({free:39,labwork:39});
+ const [cursors,setCursors]=useSavedLabState<Record<LabMode,number>>('dispersion','cursors',{free:39,labwork:39},draftSchemas.cursors);
  const setCursor=(value:number)=>setCursors(prev=>({...prev,[mode]:value}));
  const reticle=Math.max(lo,Math.min(hi,cursors[mode]));
  const targetRay=target==='red'?red:violet;
@@ -145,7 +147,7 @@ export const DispersionLab:React.FC=()=>{
    ]}/>
    :<LabWorkPanel goal="Измерить угловую дисперсию призмы: разность отклонений красного (650 нм) и фиолетового (405 нм) лучей."
     steps={['Установите стекло BK7 или F2 и параметры, при которых обе цветные линии выходят на экран угломера.','Выберите красный луч. Совместите визир с его линией и запишите угол δк.','Переключите на фиолетовый, совместите визир с новой линией, запишите δф.','Вычислите |δф − δк| в градусах.']}
-    targetLabel="Разность отклонений Δδ" targetUnit="°" referenceValue={spread??0} absoluteTolerance={.23} hintText="Вычти измеренный угол красного луча из угла фиолетового. Не складывай углы падения."
+    targetLabel="Разность отклонений Δδ" targetUnit="°" referenceValue={redMeasured&&violetMeasured?Math.abs(violetMeasured.angle-redMeasured.angle):0} absoluteTolerance={.11} hintText="Вычти измеренный угол красного луча из угла фиолетового. Не складывай углы падения."
     disabledReason={spread===null?'Нужны два выходящих луча. Измени угол падения или стекло.':!redMeasured||!violetMeasured?'Сначала измерь оба угла визиром и запиши их.':undefined}/>}
    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
     <div className="mb-3 flex justify-between gap-2"><h3 className="text-sm font-bold text-slate-900">Таблица измерений</h3><button aria-label="Очистить таблицу измерений" type="button" onClick={clearCurrent} disabled={!active.length} className="rounded-lg border border-slate-200 p-1.5 text-slate-600 disabled:opacity-40"><Trash2 size={15}/></button></div>

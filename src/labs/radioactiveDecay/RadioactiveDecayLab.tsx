@@ -1,3 +1,5 @@
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { radioactiveDecay as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useEffect, useRef, useState } from 'react';
 import { Activity, Atom, Plus, Trash2, X, RotateCw } from 'lucide-react';
 import { DecayChamberView, sampleGrid } from './DecayChamber';
@@ -39,10 +41,10 @@ const DECAY_PRESETS: LabPreset[] = [
 const HIDDEN_HALF_LIFE_S = 6.0;
 
 export const RadioactiveDecayLab: React.FC = () => {
-  const [mode, setMode] = useState<LabMode>('free');
-  const [initialCount, setInitialCount] = useState<number>(1024);
-  const [halfLifeS, setHalfLifeS] = useState<number>(4.0);
-  const [seed, setSeed] = useState<number>(42);
+  const [mode, setMode] = useSavedLabState<LabMode>('radioactive-decay','mode','free',draftSchemas.mode);
+  const [initialCount, setInitialCount] = useSavedLabState<number>('radioactive-decay','initialCount',1024,draftSchemas.initialCount);
+  const [halfLifeS, setHalfLifeS] = useSavedLabState<number>('radioactive-decay','halfLifeS',4.0,draftSchemas.halfLifeS);
+  const [seed, setSeed] = useSavedLabState<number>('radioactive-decay','seed',42,draftSchemas.seed);
   const [showVectors, setShowVectors] = useState<boolean>(true);
   const [viewAngle,setViewAngle]=useState(0);
   const [viewLayer,setViewLayer]=useState(0);
@@ -55,7 +57,8 @@ export const RadioactiveDecayLab: React.FC = () => {
   const [remainingCount, setRemainingCount] = useState<number>(initialCount);
   const [samples, setSamples] = useState<DecaySample[]>([{ x: 0, y: initialCount }]);
   const [halfTime, setHalfTime] = useState<number | null>(null);
-  const [records, setRecords] = useState<DecayRecord[]>([]);
+  const [halfObservation,setHalfObservation]=useSavedLabState<number|null>('radioactive-decay','halfObservation',null,draftSchemas.halfObservation);
+  const [records, setRecords] = useSavedLabState<DecayRecord[]>('radioactive-decay','records',[],draftSchemas.records);
 
   const effectiveT = mode === 'labwork' ? HIDDEN_HALF_LIFE_S : halfLifeS;
   const [firstDecayTimes] = useState(() => generateDecayTimes(initialCount, effectiveT, seed));
@@ -73,6 +76,7 @@ export const RadioactiveDecayLab: React.FC = () => {
     lastSampleRef.current = 0;
     halfReachedRef.current = false;
     setHalfTime(null);
+    setHalfObservation(null);
     setRecords([]);
   };
 
@@ -362,21 +366,25 @@ export const RadioactiveDecayLab: React.FC = () => {
           />
         ) : (
           <LabWorkPanel
-            goal="Определить неизвестный период полураспада T½ образца, наблюдая за уменьшением числа ядер вдвое."
+            goal="Оценить период полураспада по случайной серии и сравнить с теоретическим периодом ансамбля."
             steps={[
               'Нажмите «Продолжить» и следите за первым отсчётом N(t) ≤ 512 из 1024 ядер.',
-              'Запишите время t₁/₂ и при желании проверьте ещё через один интервал (до 256).',
-              'Введите найденный период полураспада T½ ниже.',
+              'Зафиксируйте первое показание прибора N ≤ N₀/2. Затем можно проверить следующий интервал (до 256).',
+              'Введите оценку периода по зафиксированному отсчёту, а не теоретическое значение.',
             ]}
             targetLabel="Период полураспада T½"
             targetUnit="с"
-            referenceValue={HIDDEN_HALF_LIFE_S}
-            tolerancePercent={10}
+            referenceValue={halfObservation===null?0:Number(halfObservation.toFixed(1))}
+            absoluteTolerance={.15}
             hintText="Из-за случайности распада число ядер может перескочить точную половину. Важен первый отсчёт N ≤ N₀/2."
-            disabledReason={halfTime === null ? "Сначала запусти опыт и дождись, когда число ядер станет не больше половины начального." : undefined}
+            disabledReason={halfObservation===null ? "Сначала дождитесь половины и зафиксируйте её отсчёт отдельной кнопкой." : undefined}
           />
         )}
 
+        {mode==='labwork'&&<div className="rounded-2xl border border-slate-200 bg-white p-4 text-xs text-slate-700">
+          <button type="button" disabled={halfTime===null||halfObservation!==null} onClick={()=>{if(halfTime!==null)setHalfObservation(halfTime);}} className="rounded-lg bg-sky-700 px-3 py-2 font-semibold text-white disabled:opacity-50">Зафиксировать половину образца</button>
+          {halfObservation!==null&&<p className="mt-2 leading-relaxed">Зафиксированный отсчёт этой случайной серии: <strong>{halfObservation.toFixed(1)} с</strong>. Теоретический период множества одинаковых образцов: {HIDDEN_HALF_LIFE_S.toFixed(1)} с; относительное отклонение серии {(Math.abs(Number(halfObservation.toFixed(1))-effectiveT)/effectiveT*100).toFixed(1)}%. Случайные отклонения ожидаемы; корректно снятое показание не считается ошибкой расчёта.</p>}
+        </div>}
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="mb-2.5 flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">Таблица замеров</h3>

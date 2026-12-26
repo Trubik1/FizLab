@@ -75,3 +75,14 @@ export function computeOptics(params: OpticsParams): OpticsResult {
     isFocusedOnScreen,
   };
 }
+
+
+export function focusFromDistances(dCm:number,bCm:number):number {
+  return dCm*bCm/(dCm+bCm);
+}
+
+/** Use the same displayed, finite-resolution readings as the student's table. */
+export function meanMeasuredFocus(readings:readonly {dCm:number;bCm:number}[]):number|null {
+  if(new Set(readings.map(r=>r.dCm)).size<3)return null;
+  return readings.reduce((sum,r)=>sum+focusFromDistances(r.dCm,r.bCm),0)/readings.length;
+}

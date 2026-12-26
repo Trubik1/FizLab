@@ -1,3 +1,5 @@
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { incline as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Mountain, Plus, Trash2, X } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
@@ -36,19 +38,19 @@ const INCLINE_PRESETS: LabPreset[] = [
 ];
 
 export const InclineLab: React.FC = () => {
-  const [mode, setMode] = useState<LabMode>('free');
-  const [massKg, setMassKg] = useState<number>(1.0);
-  const [angleDeg, setAngleDeg] = useState<number>(30);
-  const [muStatic, setMuStatic] = useState<number>(0.35);
-  const [muKinetic, setMuKinetic] = useState<number>(0.25);
-  const [pullForceN, setPullForceN] = useState<number>(0);
+  const [mode, setMode] = useSavedLabState<LabMode>('incline','mode','free',draftSchemas.mode);
+  const [massKg, setMassKg] = useSavedLabState<number>('incline','massKg',1.0,draftSchemas.massKg);
+  const [angleDeg, setAngleDeg] = useSavedLabState<number>('incline','angleDeg',30,draftSchemas.angleDeg);
+  const [muStatic, setMuStatic] = useSavedLabState<number>('incline','muStatic',0.35,draftSchemas.muStatic);
+  const [muKinetic, setMuKinetic] = useSavedLabState<number>('incline','muKinetic',0.25,draftSchemas.muKinetic);
+  const [pullForceN, setPullForceN] = useSavedLabState<number>('incline','pullForceN',0,draftSchemas.pullForceN);
   const [spatial,setSpatial]=useState(true);
   const [cameraTurn,setCameraTurn]=useState(0);
   const [showVectors, setShowVectors] = useState<boolean>(true);
   const [timeScale, setTimeScale] = useState<number>(1);
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [resetSignal, setResetSignal] = useState<number>(0);
-  const [records, setRecords] = useState<InclineRecord[]>([]);
+  const [records, setRecords] = useSavedLabState<InclineRecord[]>('incline','records',[],draftSchemas.records);
 
   const lengthM = 2.0;
   const [motion, setMotion] = useState<InclineState>({ distanceM: 1.56, velocityMs: 0, atEnd: false });
@@ -61,6 +63,8 @@ export const InclineLab: React.FC = () => {
     pullForceN,
   }), [massKg, angleDeg, lengthM, muStatic, muKinetic, pullForceN]);
   const metrics = computeIncline(physicalParams, motion.velocityMs);
+  const savedLift=records.find(r=>r.uniformUp && r.angleDeg===angleDeg && r.massKg===massKg && r.muKinetic===muKinetic && r.muStatic===muStatic && r.pullForceN===pullForceN);
+  const measuredEfficiency=savedLift?100*savedLift.massKg*9.81*Number((lengthM*Math.sin(savedLift.angleDeg*Math.PI/180)).toFixed(2))/(Number(savedLift.pullForceN.toFixed(2))*lengthM):0;
   const uniformUp = !motion.atEnd && motion.velocityMs > 0.03 && Math.abs(metrics.accelerationMs2) < 0.02 && Math.abs(pullForceN - metrics.uniformPullN) < 0.03;
 
   const viewRef=useRef({spatial,cameraTurn});
@@ -329,7 +333,7 @@ export const InclineLab: React.FC = () => {
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
-              setMode(m);
+              if(m===mode)return;setMode(m);setRecords([]);
             }}
             presets={INCLINE_PRESETS}
             onApplyPreset={handleApplyPreset}
@@ -385,7 +389,7 @@ export const InclineLab: React.FC = () => {
             <div>
               <div className="text-[11px] font-medium text-slate-500">КПД равн. подъёма η</div>
               <div className="font-mono-tech text-sm font-bold text-slate-800">
-                {metrics.efficiencyPct.toFixed(1)}%
+                {mode==='labwork'?'Вычислите':`${metrics.efficiencyPct.toFixed(1)}%`}
               </div>
             </div>
           </div>
@@ -522,8 +526,8 @@ export const InclineLab: React.FC = () => {
             ]}
             targetLabel="КПД наклонной плоскости η"
             targetUnit="%"
-            referenceValue={metrics.efficiencyPct}
-            disabledReason={records.some(r => r.uniformUp && r.angleDeg === angleDeg && r.massKg === massKg && r.muKinetic === muKinetic && r.muStatic === muStatic && r.pullForceN === pullForceN) ? undefined : 'Сначала запишите замер равномерного подъёма при этих параметрах.'}
+            referenceValue={measuredEfficiency}
+            disabledReason={savedLift ? undefined : 'Сначала запишите замер равномерного подъёма при этих параметрах.'}
             tolerancePercent={5}
             hintText="Воспользуйтесь формулой η = sin(θ) / (sin(θ) + μk·cos(θ)) · 100%."
           />
@@ -573,7 +577,7 @@ export const InclineLab: React.FC = () => {
               <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                 <th className="py-1">m, кг</th>
                 <th className="py-1">N, Н</th>
-                <th className="py-1">Fтр, Н</th><th className="py-1">Режим</th>
+                <th className="py-1">Fтр, Н</th>{mode==='labwork' && <><th className="py-1">Fтяги, Н</th><th className="py-1">h, м</th></>}<th className="py-1">Режим</th>
                 <th className="py-1 text-right">×</th>
               </tr>
             </thead>
@@ -582,7 +586,7 @@ export const InclineLab: React.FC = () => {
                 <tr key={r.id}>
                   <td className="py-1">{r.massKg.toFixed(1)}</td>
                   <td className="py-1 text-emerald-600">{r.normalN.toFixed(2)}</td>
-                  <td className="py-1 text-red-600">{r.frictionN.toFixed(2)}</td><td className="py-1">{r.uniformUp ? "Подъём" : r.sliding ? "Скольж." : "Покой"}</td>
+                  <td className="py-1 text-red-600">{r.frictionN.toFixed(2)}</td>{mode==='labwork' && <><td>{r.pullForceN.toFixed(2)}</td><td>{(lengthM*Math.sin(r.angleDeg*Math.PI/180)).toFixed(2)}</td></>}<td className="py-1">{r.uniformUp ? "Подъём" : r.sliding ? "Скольж." : "Покой"}</td>
                   <td className="py-1 text-right">
                     <button
                        aria-label="Удалить замер" type="button"

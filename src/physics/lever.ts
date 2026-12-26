@@ -42,3 +42,19 @@ export function computeLever(params: LeverParams): LeverMetrics {
     targetTiltDeg,
   };
 }
+
+/** Guided lever experiment: keep three independent settings fixed and find balance. */
+export const LEVER_LAB_SETUP: LeverParams = { m1Kg:2, l1M:.6, m2Kg:3, l2M:.3 };
+export interface LeverObservation extends LeverParams {
+  state: 'left' | 'balance' | 'right';
+}
+export function leverLabReference(records: readonly LeverObservation[], current: LeverParams): number | null {
+  const sameSetup = (p: LeverParams) => p.m1Kg === 2 && p.l1M === .6 && p.m2Kg === 3;
+  if (!sameSetup(current) || !computeLever(current).isBalanced) return null;
+  const expected: LeverObservation['state'][] = ['left','balance','right'];
+  for (const [i, arm] of [.3,.4,.5].entries()) {
+    if (!records.some(r => sameSetup(r) && Math.abs(r.l2M - arm) < 1e-8 && r.state === expected[i])) return null;
+  }
+  const equilibrium = records.find(r => sameSetup(r) && r.state === 'balance' && Math.abs(r.l2M - .4) < 1e-8)!;
+  return computeLever(equilibrium).moment2Nm;
+}

@@ -1,10 +1,13 @@
-import React, { useRef, useState } from 'react';
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { gasLaws as draftSchemas } from '../../utils/generatedDraftSchemas';
+import React, { useState } from 'react';
 import { Activity, Flame, Plus, Trash2, X } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { computeGasState, type GasProcess, R_GAS } from '../../physics/gasLaws';
+import { gasMeasuredConstant, instrumentReading } from '../../physics/electrothermoMeasurements';
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 import { GasLawsCanvas } from './GasLawsCanvas';
@@ -31,18 +34,18 @@ const GAS_PRESETS: LabPreset[] = [
 ];
 
 export const GasLawsLab: React.FC = () => {
-  const [mode, setMode] = useState<LabMode>('free');
-  const [process, setProcess] = useState<GasProcess>('isothermal');
-  const [moles, setMoles] = useState<number>(0.04);
-  const [volumeL, setVolumeL] = useState<number>(1.0);
-  const [temperatureK, setTemperatureK] = useState<number>(300);
-  const [fixedPressureKpa, setFixedPressureKpa] = useState<number>(100);
+  const [mode, setMode] = useSavedLabState<LabMode>('gas-laws','mode','free',draftSchemas.mode);
+  const [process, setProcess] = useSavedLabState<GasProcess>('gas-laws','process','isothermal',draftSchemas.process);
+  const [moles, setMoles] = useSavedLabState<number>('gas-laws','moles',0.04,draftSchemas.moles);
+  const [volumeL, setVolumeL] = useSavedLabState<number>('gas-laws','volumeL',1.0,draftSchemas.volumeL);
+  const [temperatureK, setTemperatureK] = useSavedLabState<number>('gas-laws','temperatureK',300,draftSchemas.temperatureK);
+  const [fixedPressureKpa, setFixedPressureKpa] = useSavedLabState<number>('gas-laws','fixedPressureKpa',100,draftSchemas.fixedPressureKpa);
 
   const [showVectors, setShowVectors] = useState<boolean>(true);
   const [timeScale, setTimeScale] = useState<number>(1);
   const [isPaused, setIsPaused] = useState<boolean>(false);
-  const [records, setRecords] = useState<GasRecord[]>([]);
-  const sessions=useRef<Partial<Record<LabMode,{process:GasProcess;moles:number;volumeL:number;temperatureK:number;fixedPressureKpa:number;records:GasRecord[]}>>>({});
+  const [records, setRecords] = useSavedLabState<GasRecord[]>('gas-laws','records',[],draftSchemas.records);
+  const [sessions,setSessions]=useSavedLabState<Partial<Record<LabMode,{process:GasProcess;moles:number;volumeL:number;temperatureK:number;fixedPressureKpa:number;records:GasRecord[]}>>>('gas-laws','sessions',{},draftSchemas.sessions);
 
   const inLabWork = mode === 'labwork';
   const metrics = computeGasState({
@@ -59,6 +62,8 @@ export const GasLawsLab: React.FC = () => {
   const maxY = Math.max(20, Math.ceil(Math.max(metrics.pressureKpa, ...records.map(r => r.pKpa)) / 20) * 20);
   const targets = [0.5, 1, 1.5, 2];
   const matchedTargets = targets.filter(v => records.some(r => Math.abs(r.vL - v) < 0.001)).length;
+  const measuredReference=gasMeasuredConstant(records);
+  const validMeasurement=targets.some(v=>Math.abs(metrics.volumeL-v)<.001);
   const theoryPoints = process === 'isochoric'
     ? [{ x: volumeL, y: 0 }, { x: volumeL, y: maxY }]
     : isobaric
@@ -68,7 +73,7 @@ export const GasLawsLab: React.FC = () => {
           i * Math.max(0, maxX - moles * R_GAS * temperatureK / maxY) / 60;
         return { x, y: moles * R_GAS * temperatureK / x };
       });
-  const blockedReason = inLabWork && matchedTargets < 3
+  const blockedReason = inLabWork && measuredReference===null
     ? `Снимите не менее трёх разных пар для V = 0,5; 1; 1,5; 2 л (${matchedTargets} из 3).`
     : undefined;
 
@@ -89,16 +94,17 @@ export const GasLawsLab: React.FC = () => {
   };
 
   const handleAddRecord = (): void => {
+    if(inLabWork&&!validMeasurement)return;
     labAudio.playRecord();
     setRecords((prev) => [
       {
         id: Date.now(),
-        pKpa: metrics.pressureKpa,
-        vL: metrics.volumeL,
-        tK: metrics.temperatureK,
+        pKpa: instrumentReading(metrics.pressureKpa,1),
+        vL: instrumentReading(metrics.volumeL,2),
+        tK: instrumentReading(metrics.temperatureK,0),
         pvJ: metrics.pvProductJ,
       },
-      ...prev.filter(r => Math.abs(r.vL - metrics.volumeL) > 1e-6 || Math.abs(r.pKpa - metrics.pressureKpa) > 1e-6 || Math.abs(r.tK - metrics.temperatureK) > 1e-6).slice(0, 9),
+      ...prev.filter(r => Math.abs(r.vL - instrumentReading(metrics.volumeL,2)) > 1e-6 || Math.abs(r.pKpa - instrumentReading(metrics.pressureKpa,1)) > 1e-6 || Math.abs(r.tK - instrumentReading(metrics.temperatureK,0)) > 1e-6).slice(0, 9),
     ]);
   };
 
@@ -114,8 +120,8 @@ export const GasLawsLab: React.FC = () => {
             onChangeMode={(m) => {
               labAudio.playClick();
               if (m === mode) return;
-              sessions.current[mode]={process,moles,volumeL,temperatureK,fixedPressureKpa,records};
-              const next=sessions.current[m]??{process:'isothermal' as const,moles:.04,volumeL:1,temperatureK:300,fixedPressureKpa:100,records:[]};
+              setSessions(prev=>({...prev,[mode]:{process,moles,volumeL,temperatureK,fixedPressureKpa,records}}));
+              const next=sessions[m]??{process:'isothermal' as const,moles:.04,volumeL:1,temperatureK:300,fixedPressureKpa:100,records:[]};
               setMode(m);setProcess(next.process);setMoles(next.moles);setVolumeL(next.volumeL);setTemperatureK(next.temperatureK);setFixedPressureKpa(next.fixedPressureKpa);setRecords(next.records);
             }}
             presets={inLabWork ? [] : GAS_PRESETS}
@@ -375,9 +381,9 @@ export const GasLawsLab: React.FC = () => {
             ]}
             targetLabel="Константа изотермы p·V"
             targetUnit="Дж"
-            referenceValue={0.04 * R_GAS * 300}
+            referenceValue={measuredReference ?? 0}
             disabledReason={blockedReason}
-            tolerancePercent={5}
+            tolerancePercent={2}
             hintText="Умножьте давление в кПа на объём в литрах (1 кПа · 1 л = 1 Дж) для каждого замера. Найдите среднее значение."
           />
         )}
@@ -389,7 +395,8 @@ export const GasLawsLab: React.FC = () => {
               <button
                 type="button"
                 onClick={handleAddRecord}
-                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+                disabled={inLabWork&&!validMeasurement}
+                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-600"
               >
                 <Plus className="h-3.5 w-3.5" />
                 В таблицу

@@ -1,0 +1,5 @@
+.offline-status{position:fixed;z-index:25;right:12px;bottom:12px;max-width:min(340px,calc(100% - 24px));display:flex;align-items:center;gap:7px;padding:7px 10px;border:1px solid #475569;border-radius:10px;background:#141e2e;color:#eef6ff;font-size:11px;line-height:1.35;box-shadow:0 3px 12px #0005}
+.offline-status svg{flex-shrink:0;color:#a8bedf}.offline-status[data-offline-status=ready] svg,.offline-status[data-offline-status=partial] svg{color:#86efac}
+.offline-status button{flex-shrink:0;padding:4px 7px;background:#334155;border:1px solid #64748b;border-radius:6px;color:#fff;font-size:11px}
+/* A short offer remains on the catalogue. Do not cover instrument readouts or the mobile dock. */
+#root:has([data-active=true]) .offline-status{position:relative;right:auto;bottom:auto;margin:8px 12px 78px auto;width:fit-content}

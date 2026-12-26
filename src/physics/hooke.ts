@@ -143,3 +143,27 @@ export function stepHooke(
     justBroken,
   };
 }
+
+/** All mass controls refer to the same set of real slotted weights. */
+export const HOOKE_MASS_MIN_G = 50;
+export const HOOKE_MASS_MAX_G = 1200;
+export const HOOKE_MASS_STEP_G = 25;
+export function snapHookeMass(g:number):number {
+  return Math.min(HOOKE_MASS_MAX_G,Math.max(HOOKE_MASS_MIN_G,Math.round(g/HOOKE_MASS_STEP_G)*HOOKE_MASS_STEP_G));
+}
+/** Infer stiffness from the same rounded force/length readings as the student's table. */
+export function measuredHookeStiffness(records:readonly {massGrams:number;forceN:number;extensionCm:number}[]):number|null {
+  const unique = new Map(records.map(r=>[r.massGrams,r]));
+  const estimates = [...unique.values()].filter(r=>r.extensionCm>=.1 && r.forceN>0)
+    .map(r=>Number(r.forceN.toFixed(2))*100/Number(r.extensionCm.toFixed(2)));
+  return estimates.length>=3 ? estimates.reduce((a,b)=>a+b,0)/estimates.length : null;
+}
+
+/** Mechanical energy bound makes the equilibrium gate monotonic for damped linear
+ * motion, rather than flashing on during isolated points of an oscillation. */
+export function hookeSnapshotStable(forceN:number, extensionCm:number, velocityMs:number, stiffnessNm:number, massKg:number):boolean {
+  const displacement=extensionCm/100-forceN/stiffnessNm;
+  const omega=Math.sqrt(stiffnessNm/massKg);
+  const amplitudeBound=Math.hypot(displacement,velocityMs/omega);
+  return amplitudeBound*stiffnessNm <= Math.max(.005,forceN*.015) && amplitudeBound*omega <= .015;
+}

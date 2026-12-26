@@ -1,3 +1,5 @@
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { humidity as draftSchemas } from '../../utils/generatedDraftSchemas';
 import { HumidityRig3D,thermoBackground } from '../thermoVisual';
 import React, { useEffect, useRef, useState } from 'react';
 import { Droplets } from 'lucide-react';
@@ -5,6 +7,7 @@ import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { computeHumidity } from '../../physics/humidity';
+import { dewCrossing, type DewBracket } from '../../physics/electrothermoMeasurements';
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 
@@ -41,29 +44,31 @@ function createVaporDots(): VaporDot[] {
 }
 
 export const HumidityLab: React.FC = () => {
-  const [mode, setMode] = useState<LabMode>('free');
-  const [initialTempC, setInitialTempC] = useState<number>(25);
-  const [initialRhPct, setInitialRhPct] = useState<number>(60);
-  const [plateTempC, setPlateTempC] = useState<number>(10);
+  const [mode, setMode] = useSavedLabState<LabMode>('humidity','mode','free',draftSchemas.mode);
+  const [initialTempC, setInitialTempC] = useSavedLabState<number>('humidity','initialTempC',25,draftSchemas.initialTempC);
+  const [initialRhPct, setInitialRhPct] = useSavedLabState<number>('humidity','initialRhPct',60,draftSchemas.initialRhPct);
+  const [plateTempC, setPlateTempC] = useSavedLabState<number>('humidity','plateTempC',25,draftSchemas.plateTempC);
   const [showLabels, setShowLabels] = useState<boolean>(true);
-  const [dryProbe, setDryProbe] = useState<number | null>(null);
-  const [observedDew, setObservedDew] = useState<number | null>(null);
-  const sessions=useRef<Partial<Record<LabMode,{initialTempC:number;initialRhPct:number;plateTempC:number;dryProbe:number|null;observedDew:number|null}>>>({});
+  const [bracket, setBracket] = useSavedLabState<DewBracket | null>('humidity','bracket',null,draftSchemas.bracket);
+  const [observedDew, setObservedDew] = useSavedLabState<DewBracket | null>('humidity','observedDew',null,draftSchemas.observedDew);
+  const [sessions,setSessions]=useSavedLabState<Partial<Record<LabMode,{initialTempC:number;initialRhPct:number;plateTempC:number;bracket:DewBracket|null;observedDew:DewBracket|null}>>>('humidity','sessions',{},draftSchemas.sessions);
   const inLabWork = mode === 'labwork';
 
   const res = computeHumidity({ initialTempC, initialRhPct, plateTempC });
-  const foundOnset = dryProbe !== null && res.hasCondensation && dryProbe - plateTempC > 0 && dryProbe - plateTempC <= 0.5;
+  const foundOnset = bracket!==null && bracket.wetC===plateTempC && res.hasCondensation;
   function startLabWork(): void {
     setInitialTempC(25);
     setInitialRhPct(60);
     setPlateTempC(25);
-    setDryProbe(25);
+    setBracket(null);
     setObservedDew(null);
   }
   function changePlate(t: number): void {
     setPlateTempC(t);
-    if (inLabWork && !computeHumidity({ initialTempC, initialRhPct, plateTempC: t }).hasCondensation) {
-      setDryProbe(t);
+    if (inLabWork) {
+      const wasWet=res.hasCondensation;
+      const isWet=computeHumidity({ initialTempC, initialRhPct, plateTempC: t }).hasCondensation;
+      setBracket(dewCrossing(plateTempC,t,wasWet,isWet));
     }
   }
 
@@ -154,16 +159,16 @@ export const HumidityLab: React.FC = () => {
             onChangeMode={(m) => {
               labAudio.playClick();
               if (m === mode) return;
-              sessions.current[mode]={initialTempC,initialRhPct,plateTempC,dryProbe,observedDew};
-              const next=sessions.current[m];setMode(m);
-              if(next){setInitialTempC(next.initialTempC);setInitialRhPct(next.initialRhPct);setPlateTempC(next.plateTempC);setDryProbe(next.dryProbe);setObservedDew(next.observedDew);}
+              setSessions(prev=>({...prev,[mode]:{initialTempC,initialRhPct,plateTempC,bracket,observedDew}}));
+              const next=sessions[m];setMode(m);
+              if(next){setInitialTempC(next.initialTempC);setInitialRhPct(next.initialRhPct);setPlateTempC(next.plateTempC);setBracket(next.bracket);setObservedDew(next.observedDew);}
               else if(m==='labwork')startLabWork();
             }}
             presets={inLabWork ? [] : HUMIDITY_PRESETS}
             onApplyPreset={handleApplyPreset}
             showVectors={showLabels}
             onToggleVectors={() => setShowLabels((v) => !v)}
-            onReset={() => inLabWork ? startLabWork() : handleApplyPreset('room-condense')}
+            onReset={startLabWork}
           />
 
           <div className="border-b border-slate-100 bg-slate-50 px-4 py-2 text-xs">
@@ -181,7 +186,7 @@ export const HumidityLab: React.FC = () => {
             <div>
               <div className="text-[11px] font-medium text-slate-500">Точка росы Tросы</div>
               <div className="font-mono-tech text-sm font-bold text-sky-700">
-                {inLabWork ? (observedDew !== null ? `${observedDew.toFixed(1)} °C (замер)` : 'Не измерена') : `${res.dewPointC.toFixed(1)} °C`}
+                {inLabWork ? (observedDew !== null ? `${observedDew.wetC.toFixed(1)} °C (замер)` : 'Не измерена') : `${res.dewPointC.toFixed(1)} °C`}
               </div>
             </div>
             <div>
@@ -267,17 +272,21 @@ export const HumidityLab: React.FC = () => {
                 onChange={(e) => changePlate(Number(e.target.value))}
                 className="w-full accent-emerald-600"
               />
+              {inLabWork&&<div className="mt-1 grid grid-cols-2 gap-2">
+                <button type="button" disabled={plateTempC<=0} onClick={()=>changePlate(Math.max(0,plateTempC-.5))} className="min-h-10 rounded-lg border border-slate-300 text-slate-700 disabled:opacity-50">−0,5 °C</button>
+                <button type="button" disabled={plateTempC>=initialTempC} onClick={()=>changePlate(Math.min(initialTempC,plateTempC+.5))} className="min-h-10 rounded-lg border border-slate-300 text-slate-700 disabled:opacity-50">+0,5 °C</button>
+              </div>}
             </div>
           </div>
           {inLabWork && (
             <div className="mt-3 space-y-2 border-t border-slate-100 pt-3 text-xs">
               <p className="text-slate-700">{observedDew !== null
-                ? `Зафиксирован замер: ${observedDew.toFixed(1)} °C.`
-                : 'Найдите соседние положения сухого и влажного зеркала (разность 0,5°C), затем запишите температуру.'}</p>
+                ? `Зафиксирована пара: сухое зеркало ${observedDew.dryC.toFixed(1)} °C, первые капли ${observedDew.wetC.toFixed(1)} °C. Реальная граница между этими показаниями.`
+                : 'Найдите соседние положения: сначала сухое зеркало, затем охладите ровно на 0,5°C до первых капель и запишите оба показания.'}</p>
               <button type="button" disabled={!foundOnset}
-                onClick={() => { setObservedDew(plateTempC); labAudio.playRecord(); }}
+                onClick={() => { if(bracket){setObservedDew(bracket); labAudio.playRecord();} }}
                 className="w-full rounded-lg bg-sky-700 px-3 py-2 font-semibold text-white disabled:bg-slate-200 disabled:text-slate-500">
-                Зафиксировать температуру
+                Зафиксировать пару температур
               </button>
             </div>
           )}
@@ -313,14 +322,14 @@ export const HumidityLab: React.FC = () => {
           <LabWorkPanel
             goal="Определить точку росы Tросы по появлению первых капель конденсата на охлаждаемой пластине."
             steps={[
-              'Задайте T₀ = 25°C и RH = 60%.',
+              'Начните с сухого зеркала. T₀ = 25°C и RH = 60% уже установлены.',
               'Понижайте температуру пластины шагами 0,5°C. Найдите два соседних положения: сухое зеркало и начало конденсации.',
-              'Зафиксируйте температуру начала конденсации и введите результат.',
+              'Запишите обе температуры. Введите измеренную температуру влажного зеркала; это оценка точки росы с шагом прибора 0,5°C.',
             ]}
             targetLabel="Точка росы Tросы"
             targetUnit="°C"
-            referenceValue={res.dewPointC}
-            absoluteTolerance={0.5}
+            referenceValue={observedDew?.wetC ?? 0}
+            absoluteTolerance={0.25}
             disabledReason={observedDew === null ? 'Сначала зафиксируйте температуру начала конденсации.' : undefined}
             hintText="Заметьте температуру, при которой статус меняется на «Достигнуто насыщение»."
           />

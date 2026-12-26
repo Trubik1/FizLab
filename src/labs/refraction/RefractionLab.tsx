@@ -1,3 +1,5 @@
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { refraction as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useState } from 'react';
 import { Activity, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
@@ -34,13 +36,13 @@ const REFRACTION_PRESETS: LabPreset[] = [
 const HIDDEN_GLASS_N = 1.52;
 
 export const RefractionLab: React.FC = () => {
-  const [mode, setMode] = useState<LabMode>('free');
-  const [n1, setN1] = useState<number>(1.0);
-  const [n2, setN2] = useState<number>(1.5);
-  const [incidentDeg, setIncidentDeg] = useState<number>(45);
+  const [mode, setMode] = useSavedLabState<LabMode>('refraction','mode','free',draftSchemas.mode);
+  const [n1, setN1] = useSavedLabState<number>('refraction','n1',1.0,draftSchemas.n1);
+  const [n2, setN2] = useSavedLabState<number>('refraction','n2',1.5,draftSchemas.n2);
+  const [incidentDeg, setIncidentDeg] = useSavedLabState<number>('refraction','incidentDeg',45,draftSchemas.incidentDeg);
   const [showAngles, setShowAngles] = useState<boolean>(true);
   const [spatial,setSpatial]=useState(true);
-  const [recordsByMode, setRecordsByMode] = useState<Record<LabMode, RefractionRecord[]>>({ free: [], labwork: [] });
+  const [recordsByMode, setRecordsByMode] = useSavedLabState<Record<LabMode, RefractionRecord[]>>('refraction','recordsByMode',{ free: [], labwork: [] },draftSchemas.recordsByMode);
   const allRecords = recordsByMode[mode];
 
   const effectiveN1 = mode === 'labwork' ? 1.0 : n1;
@@ -93,7 +95,7 @@ export const RefractionLab: React.FC = () => {
     labAudio.playRecord();
     setRecords((prev) => [
       { id: Date.now(), alphaDeg: roundedAlpha, betaDeg: roundedBeta, nRatio: ratio, n1: effectiveN1, n2: effectiveN2 },
-      ...prev.slice(0, 9),
+      ...prev.filter(r=>r.alphaDeg!==roundedAlpha).slice(0, 9),
     ]);
   };
 
@@ -133,7 +135,7 @@ export const RefractionLab: React.FC = () => {
               <button type="button" aria-pressed={spatial} onClick={()=>setSpatial(true)} className={`rounded-md px-3 py-1.5 text-xs font-semibold ${spatial?'bg-sky-700 text-white':'text-slate-600'}`}>3D-стенд</button>
               <button type="button" aria-pressed={!spatial} onClick={()=>setSpatial(false)} className={`rounded-md px-3 py-1.5 text-xs font-semibold ${!spatial?'bg-sky-700 text-white':'text-slate-600'}`}>Схема</button>
             </div>
-            <span className="text-xs text-slate-600">Перетащите лазер; измерения углов точнее видны на схеме сверху.</span>
+            <span className="text-xs text-slate-600">Перетащите лазер. Цвета лучей условно различают направления, а не длины волн; точнее углы видны на схеме сверху.</span>
           </div>
           <div className="min-h-[380px] flex-1 lg:min-h-[430px]">
             <RefractionCanvas
@@ -306,8 +308,8 @@ export const RefractionLab: React.FC = () => {
             ]}
             targetLabel="Показатель преломления стекла n₂"
             targetUnit=""
-            referenceValue={HIDDEN_GLASS_N}
-            tolerancePercent={5}
+            referenceValue={records.length?records.reduce((sum,r)=>sum+r.nRatio,0)/records.length:0}
+            tolerancePercent={2}
             disabledReason={distinctAngles < 3 ? `Для проверки нужны три разных угла (${distinctAngles}/3).` : undefined}
             hintText="Найдите sin(α) / sin(β) для трёх замеров и вычислите среднее (калькулятор в режиме градусов)."
           />

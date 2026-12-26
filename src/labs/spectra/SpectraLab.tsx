@@ -1,3 +1,5 @@
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { spectra as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useEffect, useRef, useState } from 'react';
 import { Sparkles, RotateCw, BookOpen, FlaskConical } from 'lucide-react';
 import { GuidedSpectrum } from './GuidedSpectrum';
@@ -28,16 +30,24 @@ const SPECTRA_PRESETS: LabPreset[] = [
 ];
 
 export const SpectraLab: React.FC = () => {
-  const [mode, setMode] = useState<LabMode>('free');
-  const [nFrom, setNFrom] = useState<number>(3);
-  const [nTo, setNTo] = useState<number>(2);
+  const [mode, setMode] = useSavedLabState<LabMode>('spectra','mode','free',draftSchemas.mode);
+  const [nFrom, setNFrom] = useSavedLabState<number>('spectra','nFrom',3,draftSchemas.nFrom);
+  const [nTo, setNTo] = useSavedLabState<number>('spectra','nTo',2,draftSchemas.nTo);
   const [showLabels, setShowLabels] = useState<boolean>(true);
   const [viewAngle, setViewAngle] = useState(0);
-  const [view,setView]=useState<'guide'|'instrument'>('guide');
+  const [view,setView]=useSavedLabState<'guide'|'instrument'>('spectra','view','guide',draftSchemas.view);
   const [guideVersion,setGuideVersion]=useState(0);
+  const [reticle,setReticle]=useSavedLabState('spectra','reticle',500,draftSchemas.reticle);
+  const [observed,setObserved]=useSavedLabState<{from:number;to:number;nm:number}|null>('spectra','observed',null,draftSchemas.observed);
+  const working=mode==='labwork';
   const guided=mode==='free'&&view==='guide';
 
   const transition = computeHydrogenTransition(nFrom, nTo);
+  const reading=observed?.from===nFrom&&observed.to===nTo?observed.nm:null;
+  const aligned=Math.abs(reticle-transition.wavelengthNm)<=5;
+  const xFor=(nm:number)=>10+(nm-380)/370*340;
+  const selectLine=(x:number)=>setReticle(Math.round(Math.min(750,Math.max(380,x))/5)*5);
+
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -68,14 +78,14 @@ export const SpectraLab: React.FC = () => {
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      drawHydrogenScene(ctx,width,height,nFrom,nTo,transition,viewAngle,showLabels);
+      drawHydrogenScene(ctx,width,height,nFrom,nTo,transition,viewAngle,showLabels,working);
     };
 
     draw();
     const obs = new ResizeObserver(draw);
     obs.observe(container);
     return () => obs.disconnect();
-  }, [nFrom, nTo, showLabels, transition, viewAngle, guided]);
+  }, [nFrom, nTo, showLabels, transition, viewAngle, guided,working]);
 
   const handleApplyPreset = (presetId: string): void => {
     labAudio.playClick();
@@ -102,14 +112,14 @@ export const SpectraLab: React.FC = () => {
             onChangeMode={(m) => {
               labAudio.playClick();
               setMode(m);
-              if(m==='labwork'){ handleApplyPreset('h-alpha');setView('instrument'); }
+              if(m==='labwork'){ handleApplyPreset('h-alpha');setView('instrument');setObserved(null);setReticle(500); }
             }}
-            presets={guided?[]:SPECTRA_PRESETS}
+            presets={guided||working?[]:SPECTRA_PRESETS}
             onApplyPreset={handleApplyPreset}
             vectorLabel="Подписи"
             showVectors={showLabels}
             onToggleVectors={guided?undefined:()=>setShowLabels(v=>!v)}
-            onReset={()=>{handleApplyPreset('h-alpha'); if(guided)setGuideVersion(v=>v+1);}}
+            onReset={()=>{handleApplyPreset('h-alpha');setObserved(null);setReticle(500);if(guided)setGuideVersion(v=>v+1);}}
           />
 
           {mode==='free'&&(
@@ -130,7 +140,7 @@ export const SpectraLab: React.FC = () => {
             <button type="button" aria-label="Повернуть 3D спектроскоп" onClick={()=>setViewAngle(a=>a===0?-.58:0)} className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700"><RotateCw className="h-3 w-3"/> Ракурс</button>
           </div>
           <div ref={containerRef} className="min-h-[580px] flex-1 lg:min-h-[490px]">
-            <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label={`Пространственная модель спектроскопа, переход n=${nFrom} в n=${nTo}, ${transition.process==='emission'?'излучение':'поглощение'}, длина волны ${transition.wavelengthNm.toFixed(1)} нм, ${transition.rangeLabel}. Схема уровней условная.`} />
+            <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label={working?'Спектроскоп. Выбранная линия без численного значения длины волны. Измерьте её визиром.':`Пространственная модель спектроскопа, переход n=${nFrom} в n=${nTo}, ${transition.process==='emission'?'излучение':'поглощение'}, длина волны ${transition.wavelengthNm.toFixed(1)} нм, ${transition.rangeLabel}. Схема уровней условная.`} />
           </div>
           <details className="border-t border-slate-200 bg-white px-4 py-2 text-xs text-slate-700">
             <summary className="cursor-pointer font-semibold">Точные энергии уровней (эВ)</summary>
@@ -150,13 +160,13 @@ export const SpectraLab: React.FC = () => {
             <div>
               <div className="text-[11px] font-medium text-slate-500">Энергия фотона ΔE</div>
               <div className="font-mono-tech text-sm font-bold text-emerald-600">
-                {transition.energyEv.toFixed(2)} эВ
+                {working?'Вычислите':transition.energyEv.toFixed(2)+' эВ'}
               </div>
             </div>
             <div>
               <div className="text-[11px] font-medium text-slate-500">Длина волны λ</div>
               <div className="font-mono-tech text-sm font-bold text-red-600">
-                {transition.wavelengthNm.toFixed(1)} нм
+                {working?'Измерьте':transition.wavelengthNm.toFixed(1)+' нм'}
               </div>
             </div>
             <div>
@@ -164,6 +174,21 @@ export const SpectraLab: React.FC = () => {
               <div className="text-xs font-bold text-slate-800">{transition.rangeLabel}</div>
             </div>
           </div>
+          {working&&<div className="space-y-2 border-t border-slate-200 bg-white p-3 text-xs">
+            <h3 className="font-bold text-slate-900">Измеритель линии · шкала в нм</h3>
+            <p>Совместите белый визир с цветной линией. Это отдельная увеличенная шкала спектроскопа.</p>
+            <svg role="img" aria-label="Шкала спектра от 380 до 750 нанометров с цветной линией и белым визиром" viewBox="0 0 360 70" className="w-full cursor-crosshair rounded-lg" onPointerDown={e=>{const b=e.currentTarget.getBoundingClientRect();selectLine(380+((e.clientX-b.left)/b.width*360-10)/340*370);}}>
+              <rect width="360" height="70" rx="8" fill="#102535"/>
+              <rect x="10" y="12" width="340" height="32" fill="#050b13"/>
+              <line x1={xFor(transition.wavelengthNm)} x2={xFor(transition.wavelengthNm)} y1="13" y2="43" stroke={transition.colorHex} strokeWidth="3"/>
+              {Array.from({length:8},(_,i)=>400+i*50).map(n=><g key={n}><line x1={xFor(n)} x2={xFor(n)} y1="44" y2="49" stroke="#bfd3df"/><text x={xFor(n)} y="61" fill="#dbeaf3" fontSize="9" textAnchor="middle">{n}</text></g>)}
+              <line x1={xFor(reticle)} x2={xFor(reticle)} y1="9" y2="46" stroke="#f8fafc" strokeWidth="1.5" strokeDasharray="3 2"/>
+            </svg>
+            <label className="flex items-center justify-between gap-2 font-semibold">Визир <span>{reticle} нм</span></label>
+            <input aria-label="Визир спектроскопа, нм" type="range" min={380} max={750} step={5} value={reticle} onChange={e=>setReticle(e.target.valueAsNumber)} className="w-full accent-sky-700"/>
+            <button type="button" disabled={!aligned} onClick={()=>{setObserved({from:nFrom,to:nTo,nm:reticle});labAudio.playRecord();}} className="rounded-lg bg-sky-700 px-3 py-2 font-semibold text-white disabled:opacity-50">Записать линию</button>
+            <span className="ml-2 text-slate-600">{reading===null?'Наведите визир на линию.':`Измерено: ≈ ${reading} нм.`}</span>
+          </div>}
             </>
           )}
         </section>
@@ -186,10 +211,10 @@ export const SpectraLab: React.FC = () => {
                     type="button"
                     aria-label={`Начальный уровень ${n}`}
                     aria-pressed={n === nFrom}
-                    disabled={n === nTo || (mode === 'labwork' && n <= nTo)}
+                    disabled={n === nTo || (working && n <= nTo)}
                     onClick={() => {
                       labAudio.playClick();
-                      setNFrom(n);
+                      setNFrom(n);setObserved(null);
                     }}
                     className={`rounded border py-1 font-semibold ${
                       nFrom === n
@@ -214,15 +239,15 @@ export const SpectraLab: React.FC = () => {
                     type="button"
                     aria-label={`Конечный уровень ${n}`}
                     aria-pressed={n === nTo}
-                    disabled={n === nFrom || (mode === 'labwork' && n >= nFrom)}
+                    disabled={n === nFrom || (working && n!==2)}
                     onClick={() => {
                       labAudio.playClick();
-                      setNTo(n);
+                      setNTo(n);setObserved(null);
                     }}
                     className={`rounded border py-1 font-semibold ${
                       nTo === n
                         ? 'border-emerald-600 bg-emerald-600 text-white'
-                        : (n === nFrom || (mode === 'labwork' && n >= nFrom))
+                        : (n === nFrom || (working && n!==2))
                           ? 'border-slate-100 bg-slate-50 text-slate-300'
                           : 'border-slate-200 bg-white text-slate-700'
                     }`}
@@ -256,17 +281,18 @@ export const SpectraLab: React.FC = () => {
           />
         ) : (
           <LabWorkPanel
-            goal="Вычислить длину волны фотона λ, излучаемого атомом водорода при переходе между уровнями."
+            goal="Измерить видимую линию водорода и рассчитать её длину волны по разности энергий уровней."
             steps={[
-              'Выберите переход с верхнего уровня на нижний, например n = 3 → n = 2 (линия Hα).',
+              'Выберите переход на второй уровень (серия Бальмера). Совместите визир с линией спектра и запишите показание.',
               `Вычислите ΔE = E(${nFrom}) − E(${nTo}) в электрон-вольтах.`,
-              'Найдите λ = 1239.8 / ΔE (в нм) и проверьте ответ.',
+              'Рассчитайте λ = 1239.8 / ΔE (в нм). Сравните с вашим измерением и проверьте ответ.',
             ]}
             targetLabel="Длина волны фотона λ"
             targetUnit="нм"
             referenceValue={transition.wavelengthNm}
-            tolerancePercent={5}
-            hintText="Используйте формулу λ (нм) = 1239.84 / ΔE (эВ)."
+            tolerancePercent={2}
+            disabledReason={reading===null?'Сначала наведите визир на наблюдаемую линию и запишите измерение.':undefined}
+            hintText="Используйте энергии начального и конечного уровней (в эВ), а не отсчёт прибора. λ (нм) = 1239,84 / ΔE."
           />
         )}
       </aside>}

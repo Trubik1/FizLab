@@ -1,13 +1,28 @@
 import { useLayoutEffect, useRef, useState, type PropsWithChildren } from 'react';
 import { ChevronDown, ChartNoAxesCombined, ClipboardList, Calculator } from 'lucide-react';
 import type { LabMode } from '../../labs/types';
-import { WorkspaceModeContext, WORKSPACE_REVEAL_EVENT } from './workspaceMode';
+import { WorkspaceModeContext, WorkspaceTaskContext, WORKSPACE_REVEAL_EVENT } from './workspaceMode';
 
 export type AdvancedKind = 'chart' | 'measurements' | 'formulas';
 type Group = { kind: AdvancedKind; ids: string[] };
 type OpenGroups = Record<AdvancedKind, boolean>;
 
 
+type TaskSnapshot = {goal:string; next:string; measurement:{label:string;enabled:boolean}|null};
+const blankTask:TaskSnapshot={goal:'',next:'',measurement:null};
+const taskTarget=(root:HTMLElement) => root.querySelector<HTMLElement>('[data-workspace-task]') ??
+  [...root.querySelectorAll<HTMLElement>('h3')].find(h=>/^Лабораторная работа(?:\s*№\s*\d+)?$/i.test((h.textContent??'').trim()))?.closest<HTMLElement>('.rounded-2xl, section, article');
+const measurementTarget=(root:HTMLElement) => [...root.querySelectorAll<HTMLButtonElement>('button:not([data-workspace-record-proxy])')].find(b=>
+  /^(В таблицу|Записать замер|Записать пару|Записать угол)$/i.test((b.textContent??'').trim())&&
+  b.offsetWidth>0&&b.offsetHeight>0&&!b.closest('section:has(>.workspace-toolbar),.workspace-toolbar'));
+const focusSection=(element:HTMLElement|null|undefined)=>{
+  if(!element)return;
+  const heading=element.matches('h3')?element:element.querySelector<HTMLElement>('h3')??element;
+  if(!heading.hasAttribute('tabindex'))heading.tabIndex=-1;
+  heading.focus({preventScroll:true});
+  const header=document.querySelector<HTMLElement>('.workspace-header');
+  window.scrollTo({top:Math.max(0,heading.getBoundingClientRect().top+window.scrollY-(header?.clientHeight??64)-10),behavior:'instant'});
+};
 const kinds: AdvancedKind[] = ['chart','measurements','formulas'];
 const labels: Record<AdvancedKind,string> = {chart:'График',measurements:'Замеры',formulas:'Формулы и пояснения'};
 const icons = {chart:ChartNoAxesCombined,measurements:ClipboardList,formulas:Calculator};
@@ -82,6 +97,51 @@ export function WorkspaceExperience({children,labId}:PropsWithChildren<{labId:st
     };
   },[labId]);
 
+  const [task,setTask]=useState<TaskSnapshot>(blankTask);
+  const [measurementMessage,setMeasurementMessage]=useState('');
+  useLayoutEffect(()=>{
+    const host=root.current;
+    if(!host||mode!=='labwork'){setTask(blankTask);setMeasurementMessage('');return;}
+    let frame=0;
+    const scan=()=>{
+      frame=0;
+      const panel=taskTarget(host);
+      const paragraph=panel?.querySelector('p')?.textContent?.trim()??'';
+      const goal=panel?.dataset.workspaceGoal??paragraph.replace(/^Цель(?: работы)?\s*:\s*/i,'');
+      const next=panel?.dataset.workspaceNext??panel?.querySelector('ol li')?.textContent?.trim()??'';
+      const button=measurementTarget(host);
+      const measurement=button?{label:(button.textContent??'').trim()==='В таблицу'?'Записать замер':(button.textContent??'').trim(), enabled:!button.disabled}:null;
+      const snapshot={goal,next,measurement};
+      setTask(prev=>JSON.stringify(prev)===JSON.stringify(snapshot)?prev:snapshot);
+    };
+    const observer=new MutationObserver(records=>{
+      if(!frame&&records.some(record=>record.type==='attributes' || [...record.addedNodes,...record.removedNodes].some(n=>n.nodeType===Node.ELEMENT_NODE)))frame=requestAnimationFrame(scan);
+    });
+    observer.observe(host,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','data-workspace-next','data-workspace-goal']});
+    scan();
+    return()=>{observer.disconnect();if(frame)cancelAnimationFrame(frame);};
+  },[labId,mode]);
+  const taskInfo={
+    ...task,
+    measurementMessage,
+    goToTask:()=>root.current&&focusSection(taskTarget(root.current)),
+    goToMeasurement:()=>{
+      const b=root.current&&measurementTarget(root.current);
+      focusSection(b?.closest<HTMLElement>('.rounded-2xl, section, article')??b);
+    },
+    recordMeasurement:()=>{
+      const b=root.current&&measurementTarget(root.current);
+      if(!b||b.disabled)return;
+      const panel=b.closest<HTMLElement>('.rounded-2xl, section, article');
+      const table=panel?.querySelector('table');
+      const before=table?.textContent;
+      b.click();
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        const after=panel?.querySelector('table')?.textContent;
+        setMeasurementMessage(after&&after!==before?'Замер добавлен в таблицу.':'Проверьте запись в таблице.');
+      }));
+    },
+  };
   function toggle(kind:AdvancedKind) {
     const willOpen=!open[kind];
     setOpen(previous=>({...previous,[kind]:!previous[kind]}));
@@ -98,6 +158,7 @@ export function WorkspaceExperience({children,labId}:PropsWithChildren<{labId:st
 
   return (
     <WorkspaceModeContext.Provider value={setMode}>
+      <WorkspaceTaskContext.Provider value={taskInfo}>
       <div ref={root} className="workspace-experience" data-experiment-mode={mode} data-show-chart={open.chart} data-show-measurements={open.measurements} data-show-formulas={open.formulas}>
         {children}
       </div>
@@ -113,6 +174,7 @@ export function WorkspaceExperience({children,labId}:PropsWithChildren<{labId:st
         </div>
         <p className="workspace-advanced-note">В режиме «Лабораторная работа» все необходимые разделы открыты.</p>
       </section>}
+    </WorkspaceTaskContext.Provider>
     </WorkspaceModeContext.Provider>
   );
 }

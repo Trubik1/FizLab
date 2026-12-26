@@ -149,3 +149,15 @@ export function stepRadialFall(
 
   return { rAu: r, vAuYr: v, timeYears: t, impacted: false };
 }
+
+
+/** Clock reading at the observed positive-x orbital marker on the upward
+ * crossing. Uses sampled positions, never the analytically calculated period. */
+export function observedMarkerCrossing(
+  before: {xAu:number;yAu:number;timeYears:number},
+  after: {xAu:number;yAu:number;timeYears:number}
+): number|null {
+  if(!(before.yAu<0&&after.yAu>=0&&before.xAu>0&&after.xAu>0&&after.timeYears>before.timeYears)) return null;
+  const fraction=-before.yAu/(after.yAu-before.yAu);
+  return before.timeYears+fraction*(after.timeYears-before.timeYears);
+}

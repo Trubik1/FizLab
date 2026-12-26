@@ -17,6 +17,8 @@ interface WaveformChartProps {
 interface ScatterLineChartProps {
   mode: 'scatter-line';
   points: ChartPoint[];
+  /** Most measurement tables append at the front; sorted charts pass their newest observation explicitly. */
+  latestPoint?: ChartPoint;
   slope?: number;
   intercept?: number;
   showTheory?: boolean;
@@ -56,7 +58,7 @@ function chartDescription(props: LiveChartProps): string {
   }
   if (props.mode === 'scatter-line') {
     const points = finitePoints(props.points);
-    const last = points.at(-1);
+    const last = props.latestPoint ?? points[0];
     return `График ${props.yLabel} от ${props.xLabel}. ${points.length} замеров. ${last ? `Последняя точка: ${chartFormat(last.x)}; ${chartFormat(last.y)}.` : 'Добавьте замер для построения точек.'}`;
   }
   return `Диаграмма: ${(props.labels ?? ['Потенциальная', 'Кинетическая', 'Полная']).map((label,i) => `${label}: ${chartFormat([props.potentialJ, props.kineticJ, props.totalJ][i])} ${props.unit || 'Дж'}`).join('; ')}.`;

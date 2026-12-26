@@ -1,4 +1,6 @@
-import React,{useEffect,useState} from 'react';
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { polarization as draftSchemas } from '../../utils/generatedDraftSchemas';
+import React,{ useEffect, useState } from 'react';
 import { RotateCcw, Plus, Trash2, X } from 'lucide-react';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
@@ -17,13 +19,13 @@ const PRESETS:LabPreset[]=[
 type Reading=PolarizationReading&{id:number};
 
 export const PolarizationLab:React.FC=()=>{
-  const [mode,setMode]=useState<LabMode>('free');
-  const [angle,setAngle]=useState(0);
-  const [source,setSource]=useState(100);
+  const [mode,setMode]=useSavedLabState<LabMode>('polarization','mode','free',draftSchemas.mode);
+  const [angle,setAngle]=useSavedLabState('polarization','angle',0,draftSchemas.angle);
+  const [source,setSource]=useSavedLabState('polarization','source',100,draftSchemas.source);
   const [rotating,setRotating]=useState(false);
   const [showAxes,setShowAxes]=useState(true);
   const [flipped,setFlipped]=useState(false);
-  const [recordsByMode,setRecordsByMode]=useState<Record<LabMode,Reading[]>>({free:[],labwork:[]});
+  const [recordsByMode,setRecordsByMode]=useSavedLabState<Record<LabMode,Reading[]>>('polarization','recordsByMode',{free:[],labwork:[]},draftSchemas.recordsByMode);
   const working=mode==='labwork',i0=working?100:source;
   const result=computePolarization(i0,angle),reading=measurePolarization(i0,angle);
   const records=recordsByMode[mode];
@@ -33,7 +35,7 @@ export const PolarizationLab:React.FC=()=>{
     if(!rotating)return;
     const timer=window.setInterval(()=>setAngle(v=>(v+1)%181),50);
     return()=>window.clearInterval(timer);
-  },[rotating]);
+  },[rotating,setAngle]);
   const setPreset=(id:string)=>{labAudio.playClick();setManualAngle(id==='aligned'?0:id==='mid'?60:90);};
   const addRecord=()=>{
     if(rotating)return;labAudio.playRecord();

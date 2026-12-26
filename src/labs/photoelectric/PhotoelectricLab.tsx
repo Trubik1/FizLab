@@ -1,10 +1,12 @@
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { photoelectric as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useState } from 'react';
 import { Activity, Plus, Sun, Trash2, X } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
-import { computePhotoelectric } from '../../physics/photoelectric';
+import { computePhotoelectric, observedStoppingVoltage } from '../../physics/photoelectric';
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 import { PhotoelectricCanvas } from './PhotoelectricCanvas';
@@ -32,16 +34,16 @@ const PHOTO_PRESETS: LabPreset[] = [
 const HIDDEN_WORK_EV = 2.4;
 
 export const PhotoelectricLab: React.FC = () => {
-  const [mode, setMode] = useState<LabMode>('free');
-  const [wavelengthNm, setWavelengthNm] = useState<number>(400);
-  const [workFunctionEv, setWorkFunctionEv] = useState<number>(2.3);
-  const [intensityPct, setIntensityPct] = useState<number>(70);
-  const [voltageV, setVoltageV] = useState<number>(1.5);
+  const [mode, setMode] = useSavedLabState<LabMode>('photoelectric','mode','free',draftSchemas.mode);
+  const [wavelengthNm, setWavelengthNm] = useSavedLabState<number>('photoelectric','wavelengthNm',400,draftSchemas.wavelengthNm);
+  const [workFunctionEv, setWorkFunctionEv] = useSavedLabState<number>('photoelectric','workFunctionEv',2.3,draftSchemas.workFunctionEv);
+  const [intensityPct, setIntensityPct] = useSavedLabState<number>('photoelectric','intensityPct',70,draftSchemas.intensityPct);
+  const [voltageV, setVoltageV] = useSavedLabState<number>('photoelectric','voltageV',1.5,draftSchemas.voltageV);
 
   const [showVectors, setShowVectors] = useState<boolean>(true);
   const [timeScale, setTimeScale] = useState<number>(1);
   const [isPaused, setIsPaused] = useState<boolean>(false);
-  const [records, setRecords] = useState<PhotoRecord[]>([]);
+  const [records, setRecords] = useSavedLabState<PhotoRecord[]>('photoelectric','records',[],draftSchemas.records);
 
   const effectiveWork = mode === 'labwork' ? HIDDEN_WORK_EV : workFunctionEv;
   const params = {
@@ -53,10 +55,9 @@ export const PhotoelectricLab: React.FC = () => {
   const res = computePhotoelectric(params);
   // A current-voltage characteristic is measured at fixed light and cathode settings.
   const measurementContext = `${wavelengthNm}|${effectiveWork}|${intensityPct}`;
-  const [recordContext, setRecordContext] = useState('');
+  const [recordContext, setRecordContext] = useSavedLabState('photoelectric','recordContext','',draftSchemas.recordContext);
   const activeRecords = recordContext === measurementContext ? records : [];
-  const retardingBracket = activeRecords.some((r) => r.voltageV < 0 && r.currentMa <= 0.005 &&
-    activeRecords.some((other) => other.currentMa > 0.005 && other.voltageV > r.voltageV && other.voltageV - r.voltageV <= 0.101));
+  const measuredStop=observedStoppingVoltage(activeRecords);
 
 
   const handleApplyPreset = (presetId: string): void => {
@@ -122,10 +123,10 @@ export const PhotoelectricLab: React.FC = () => {
             }}
             onReset={() => {
               labAudio.playClick();
-              setWavelengthNm(400);
+              setWavelengthNm(mode==='labwork'?360:400);
               setWorkFunctionEv(2.3);
-              setIntensityPct(70);
-              setVoltageV(1.5);
+              setIntensityPct(mode==='labwork'?80:70);
+              setVoltageV(mode==='labwork'?0:1.5);
               setRecords([]);
             }}
           />
@@ -172,11 +173,11 @@ export const PhotoelectricLab: React.FC = () => {
           <div className="mb-2 flex items-center gap-2">
             <Activity className="h-4 w-4 text-sky-600" />
             <h3 className="text-xs font-bold tracking-wide text-slate-900">
-              Вольт-амперная характеристика I(U)
+              Вольт-амперная характеристика I(U) · модельная
             </h3>
           </div>
           <LiveChartCanvas
-            mode="scatter-line"
+            mode="scatter-line" latestPoint={activeRecords[0] ? {x:activeRecords[0].voltageV,y:activeRecords[0].currentMa} : undefined}
             points={activeRecords.map((r) => ({ x: r.voltageV, y: r.currentMa })).sort((a,b) => a.x - b.x)}
             minX={-6}
             maxX={6}
@@ -199,7 +200,7 @@ export const PhotoelectricLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Длина волны λ (нм)</span>
-                <input aria-label="Длина волны, нм"
+                <input aria-label="Длина волны, нм" disabled={mode==='labwork'}
                   type="number"
                   min={200}
                   max={750}
@@ -212,7 +213,7 @@ export const PhotoelectricLab: React.FC = () => {
                   className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
                 />
               </div>
-              <input aria-label="Длина волны, нм"
+              <input aria-label="Длина волны, нм" disabled={mode==='labwork'}
                 type="range"
                 min={200}
                 max={750}
@@ -248,7 +249,7 @@ export const PhotoelectricLab: React.FC = () => {
                 <span className="font-semibold text-slate-700">Интенсивность света (%)</span>
                 <span className="font-mono-tech font-bold text-slate-800">{intensityPct}%</span>
               </div>
-              <input aria-label="Интенсивность света, %"
+              <input aria-label="Интенсивность света, %" disabled={mode==='labwork'}
                 type="range"
                 min={0}
                 max={100}
@@ -309,10 +310,10 @@ export const PhotoelectricLab: React.FC = () => {
             ]}
             targetLabel="Работа выхода катода A"
             targetUnit="эВ"
-            referenceValue={HIDDEN_WORK_EV}
-            tolerancePercent={6}
-            disabledReason={!retardingBracket ? "Сначала запишите два соседних замера по обе стороны границы запирания (шаг 0,1 В)." : undefined}
-            hintText="При токе I=0 энергия Kmax = |Uст| (в эВ), поэтому A = Eγ − |Uст|."
+            referenceValue={measuredStop===null?0:res.photonEnergyEv-measuredStop}
+            absoluteTolerance={.07}
+            disabledReason={measuredStop===null ? "Сначала запишите два соседних замера по обе стороны границы запирания (шаг 0,1 В)." : undefined}
+            hintText="Найдите середину двух соседних напряжений в таблице: это |Uст|. Тогда A = Eγ − |Uст| в эВ."
           />
         )}
 

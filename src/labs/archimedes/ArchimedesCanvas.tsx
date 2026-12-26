@@ -7,6 +7,7 @@ import {
   archimedesRunId,
   achievableSuspendedFraction,
   computeLiquidSurfaceYNorm,
+  archimedesVectorLengths,
   computeImmersion,
   VOLUME_TO_NORM,
   type LiquidSpec,
@@ -30,6 +31,7 @@ interface ArchimedesCanvasProps {
   liquid: LiquidSpec;
   material: MaterialSpec;
   showVectors: boolean;
+  hideBuoyancyValue?: boolean;
   timeScale: number;
   isPaused: boolean;
   resetSignal: number;
@@ -47,8 +49,9 @@ function drawForceArrow(
   pillX: number,
   pillY: number
 ): void {
-  if (Math.abs(y2 - y1) < 6) return;
-  const headLen = 9;
+  const length = Math.abs(y2 - y1);
+  if (length <= 0) return;
+  const headLen = Math.min(9, length);
   const angle = Math.atan2(y2 - y1, 0);
 
   ctx.save();
@@ -103,6 +106,7 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
   liquid,
   material,
   showVectors,
+  hideBuoyancyValue=false,
   timeScale,
   isPaused,
   resetSignal,
@@ -120,6 +124,7 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
   const liquidRef = useRef(liquid);
   const materialRef = useRef(material);
   const showVectorsRef = useRef(showVectors);
+  const hideBuoyancyRef = useRef(hideBuoyancyValue);
   const timeScaleRef = useRef(timeScale);
   const isPausedRef = useRef(isPaused);
   const onTelemetryRef = useRef(onTelemetry);
@@ -130,10 +135,11 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
     liquidRef.current = liquid;
     materialRef.current = material;
     showVectorsRef.current = showVectors;
+    hideBuoyancyRef.current=hideBuoyancyValue;
     timeScaleRef.current = timeScale;
     isPausedRef.current = isPaused;
     onTelemetryRef.current = onTelemetry;
-  }, [params, liquid, material, showVectors, timeScale, isPaused, onTelemetry]);
+  }, [params, liquid, material, showVectors, hideBuoyancyValue, timeScale, isPaused, onTelemetry]);
 
   const simRef = useRef<ArchimedesState>({
     yNorm: 0.25,
@@ -450,10 +456,15 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
 
       // 5. Force Vectors — arrows start at top/bottom edge of body, labels sit cleanly OUTSIDE the vessel!
       if (showVectorsRef.current) {
-        const scale = 14;
-        const fgLen = Math.min(72, Math.max(18, stepRes.forces.gravityN * scale));
-        const fgStart = vesselBottom - bodyY - bodyH < 12 ? bodyCenterY : bodyY + bodyH;
-        const fgEnd = Math.min(vesselBottom - 6, fgStart + fgLen);
+        // Both forces share a vertical line; arrows begin at the body edges
+        // so the mass/volume plaque remains legible. The common scale
+        // uses the smaller available extent rather than clipping either arrow.
+        const fgStart = bodyY + bodyH;
+        const faStart = bodyY;
+        const length = Math.min(72, Math.max(12, Math.min(height - 8 - fgStart, faStart - 8)));
+        const { gravityPx: fgLen, buoyancyPx: faLen } = archimedesVectorLengths(
+          stepRes.forces.gravityN, stepRes.forces.buoyancyN, length);
+        const fgEnd = fgStart + fgLen;
 
         drawForceArrow(
           ctx,
@@ -466,23 +477,21 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
           compact ? 84 : Math.min(vesselBottom - 26, Math.max(surfaceY + 22, bodyCenterY + 12))
         );
 
-        const faLen = Math.min(72, stepRes.forces.buoyancyN * scale);
-        if (faLen > 5) {
-          const faStart = bodyY;
-          const faEnd = Math.max(vesselTop + 14, faStart - faLen);
-          const faLabel = `Fₐ = ${stepRes.forces.buoyancyN.toFixed(2)} Н`;
+        if (faLen > 0) {
+          const faEnd = faStart - faLen;
+          const faLabel = hideBuoyancyRef.current ? "Fₐ" : `Fₐ = ${stepRes.forces.buoyancyN.toFixed(2)} Н`;
           ctx.font = '700 11.5px system-ui, -apple-system, sans-serif';
           const faPillW = ctx.measureText(faLabel).width + 16;
 
           drawForceArrow(
             ctx,
-            centerX - 10,
+            centerX,
             faStart,
             faEnd,
             '#059669',
             faLabel,
             compact ? 8 : Math.max(10, vesselLeft - 80 - faPillW),
-            compact ? 84 : Math.max(vesselTop + 20, bodyCenterY - 24)
+            compact ? 56 : Math.max(vesselTop + 20, bodyCenterY - 24)
           );
         }
       }

@@ -161,16 +161,16 @@ function energyMonitor(ctx:CanvasRenderingContext2D,r:ViewRect,nFrom:number,nTo:
   ctx.fillText(showLabels?'Условный масштаб уровней':'Уровни n = 1…6',r.x+r.w/2,r.y+r.h-14,r.w-22);
 }
 
-function spectrumMonitor(ctx:CanvasRenderingContext2D,r:ViewRect,transition:SpectrumTransition){
+function spectrumMonitor(ctx:CanvasRenderingContext2D,r:ViewRect,transition:SpectrumTransition,hideReading:boolean){
   roundPanel(ctx,r.x,r.y,r.w,r.h,'#2b4351','#4c6470',8);
   ctx.fillStyle='#eaf5f6';ctx.textAlign='left';ctx.font='700 10px system-ui';
   const visible=transition.wavelengthNm>=380&&transition.wavelengthNm<=750;
   const absorption=transition.process==='absorption';
   const theta=gratingAngle(transition.wavelengthNm);
-  const main=`${absorption?'ПОГЛОЩЕНИЕ':'ИЗЛУЧЕНИЕ'}  ·  λ = ${transition.wavelengthNm.toFixed(1)} нм`;
+  const main=hideReading?'ИЗЛУЧЕНИЕ · СНИМИТЕ ОТСЧЁТ':`${absorption?'ПОГЛОЩЕНИЕ':'ИЗЛУЧЕНИЕ'}  ·  λ = ${transition.wavelengthNm.toFixed(1)} нм`;
   ctx.fillText(main,r.x+12,r.y+16,r.w-24);
   ctx.fillStyle='#bed5df';ctx.font='500 10px system-ui';
-  const subtitle=visible?`${transition.seriesName} · угол первого порядка ${((theta??0)*180/Math.PI).toFixed(1)}°`:
+  const subtitle=hideReading?'Положение линии на шкале':visible?`${transition.seriesName} · угол первого порядка ${((theta??0)*180/Math.PI).toFixed(1)}°`:
     `${transition.rangeLabel} · ${theta===null?'1-й порядок невозможен':'ход луча показан условно'}`;
   ctx.fillText(subtitle,r.x+12,r.y+30,r.w-24);
   const x=r.x+17,w=r.w-34,y=r.y+37;
@@ -194,7 +194,7 @@ function spectrumMonitor(ctx:CanvasRenderingContext2D,r:ViewRect,transition:Spec
   }
 }
 
-export function drawHydrogenScene(ctx:CanvasRenderingContext2D,w:number,h:number,nFrom:number,nTo:number,transition:SpectrumTransition,yaw:number,showLabels:boolean) {
+export function drawHydrogenScene(ctx:CanvasRenderingContext2D,w:number,h:number,nFrom:number,nTo:number,transition:SpectrumTransition,yaw:number,showLabels:boolean,hideReading=false) {
   sceneBackground(ctx,w,h);
   if(w<620){
     const sceneH=Math.max(220,Math.round(h*.46));
@@ -206,5 +206,5 @@ export function drawHydrogenScene(ctx:CanvasRenderingContext2D,w:number,h:number
     drawInstrument(ctx,{x:7,y:4,w:sceneW-14,h:h-117},transition,yaw,showLabels);
     energyMonitor(ctx,{x:sceneW,y:14,w:w-sceneW-12,h:h-127},nFrom,nTo,transition,showLabels);
   }
-  spectrumMonitor(ctx,{x:8,y:h-105,w:w-16,h:97},transition);
+  spectrumMonitor(ctx,{x:8,y:h-105,w:w-16,h:97},transition,hideReading);
 }

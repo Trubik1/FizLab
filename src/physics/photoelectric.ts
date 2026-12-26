@@ -65,3 +65,13 @@ export function computePhotoelectric(params: PhotoelectricParams): Photoelectric
     currentMa,
   };
 }
+
+
+/** Midpoint of an observed retarding-voltage bracket at the instrument resolution. */
+export function observedStoppingVoltage(rows:readonly {voltageV:number;currentMa:number}[]):number|null {
+  for(const a of rows)for(const b of rows){
+    if(a.voltageV<0&&a.currentMa<.005&&b.currentMa>=.005&&b.voltageV>a.voltageV&&b.voltageV-a.voltageV<=.101)
+      return Math.abs((a.voltageV+b.voltageV)/2);
+  }
+  return null;
+}

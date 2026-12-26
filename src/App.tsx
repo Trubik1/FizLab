@@ -145,9 +145,9 @@ export function App() {
                 <header className="workspace-title">
                   <div><p className="workspace-context">{lab.category}<span aria-hidden="true">/</span>{lab.grade}</p><h1 tabIndex={-1} data-workspace-heading>{lab.title}</h1><p className="workspace-start-tip"><strong>Попробуйте:</strong> {labStartTips[id] ?? "Измените параметр и проследите за показаниями прибора."}</p></div>
                 </header>
-                <WorkDraftProvider><WorkspaceExperience labId={id}><Component /></WorkspaceExperience></WorkDraftProvider>
+                <WorkDraftProvider labId={id}><WorkspaceExperience labId={id}><Component /></WorkspaceExperience></WorkDraftProvider>
                 {theory && <details className="workspace-theory">
-                  <summary>Теория и задание</summary><div className="workspace-theory-content"><div><h2>Как это работает</h2><p>{theory.concept}</p></div><div><h2>Проверьте на стенде</h2><p>{theory.tryIt}</p></div></div><SelfCheck labId={id}/>
+                  <summary data-workspace-theory>Теория и задание</summary><div className="workspace-theory-content"><div><h2>Как это работает</h2><p>{theory.concept}</p></div><div><h2>Проверьте на стенде</h2><p>{theory.tryIt}</p></div></div><SelfCheck labId={id}/>
                 </details>}
               </div>
             </Activity>

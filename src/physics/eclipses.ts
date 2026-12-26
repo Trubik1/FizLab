@@ -62,3 +62,9 @@ export function computeEclipse(params: EclipseParams): EclipseResult {
     centerSeparationDeg,
   };
 }
+
+
+export function measuredContact(inside:number|null,outside:number|null):number|null {
+  if(inside===null||outside===null||outside<=inside||outside-inside>.01200001)return null;
+  return (inside+outside)/2;
+}

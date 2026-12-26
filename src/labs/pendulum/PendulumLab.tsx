@@ -1,6 +1,9 @@
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { pendulum as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useCallback, useRef, useState } from 'react';
 import { emptyMeasurement, measuredPeriod, registerCrossing, startMeasurement, stopMeasurement, tickMeasurement, TARGET_CYCLES, pendulumRecordsCsv, type PendulumRecord } from '../../physics/pendulumMeasurement';
 import { Activity, Download, Play, Plus, RotateCcw, Square, Timer, Trash2, X } from 'lucide-react';
+import { completeLabPeriod } from '../../physics/pendulumMeasurement';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
@@ -29,10 +32,10 @@ const PENDULUM_PRESETS: LabPreset[] = [
 ];
 
 export const PendulumLab: React.FC = () => {
-  const [mode, setMode] = useState<LabMode>('free');
-  const [lengthM, setLengthM] = useState<number>(0.8);
-  const [massGrams, setMassGrams] = useState<number>(200);
-  const [initialAngleDeg, setInitialAngleDeg] = useState<number>(15);
+  const [mode, setMode] = useSavedLabState<LabMode>('pendulum','mode','free',draftSchemas.mode);
+  const [lengthM, setLengthM] = useSavedLabState<number>('pendulum','lengthM',0.8,draftSchemas.lengthM);
+  const [massGrams, setMassGrams] = useSavedLabState<number>('pendulum','massGrams',200,draftSchemas.massGrams);
+  const [initialAngleDeg, setInitialAngleDeg] = useSavedLabState<number>('pendulum','initialAngleDeg',15,draftSchemas.initialAngleDeg);
   const [showVectors, setShowVectors] = useState<boolean>(true);
   const [timeScale, setTimeScale] = useState<number>(1);
   const [isPaused, setIsPaused] = useState<boolean>(false);
@@ -43,7 +46,7 @@ export const PendulumLab: React.FC = () => {
   const stopwatchRunning = measurement.phase === 'waiting' || measurement.phase === 'running';
   const stopwatchS = measurement.elapsedS;
   const cycleCount = measurement.cycles;
-  const measuredT = measuredPeriod(measurement);
+  const measuredT = mode==='labwork'?completeLabPeriod(measurement):measuredPeriod(measurement);
 
   const params: PendulumParams = {
     lengthM,
@@ -66,7 +69,7 @@ export const PendulumLab: React.FC = () => {
 
   const [samples, setSamples] = useState<{ angle: number; time: number }[]>([]);
   const lastSampleTime = useRef(-1);
-  const [records, setRecords] = useState<PendulumRecord[]>([]);
+  const [records, setRecords] = useSavedLabState<PendulumRecord[]>('pendulum','records',[],draftSchemas.records);
 
   const resetMeasurement = useCallback(() => {
     setMeasurement(emptyMeasurement());
@@ -144,7 +147,8 @@ export const PendulumLab: React.FC = () => {
             mode={mode}
             onChangeMode={(newMode) => {
               labAudio.playClick();
-              setMode(newMode);
+              if(newMode===mode)return;
+              setMode(newMode);resetMeasurement();
             }}
             presets={PENDULUM_PRESETS}
             onApplyPreset={handleApplyPreset}
@@ -323,16 +327,17 @@ export const PendulumLab: React.FC = () => {
           </div>
           {measuredT !== null && (
             <p className="mt-2 rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-800">
-              Измерено T = {measuredT.toFixed(3)} с; T₀ = {m.periodTheoreticalS.toFixed(3)} с.
+              {mode==='labwork' ? `Замер завершён: ${cycleCount} колебаний за ${measurement.completeElapsedS.toFixed(3)} с. Найдите период t/N.` : <>Измерено T = {measuredT.toFixed(3)} с; T₀ = {m.periodTheoreticalS.toFixed(3)} с.
               Отклонение от приближения малых углов: {((measuredT / m.periodTheoreticalS - 1) * 100).toFixed(2)}%.
-              При больших углах период возрастает — это свойство маятника, а не ошибка секундомера.
+              При больших углах период возрастает — это свойство маятника, а не ошибка секундомера.</>}
             </p>
           )}
           <p className="mt-2 text-xs leading-relaxed text-slate-700" role="status">
             {measurement.phase === 'waiting' ? 'Ожидаем прохождения положения равновесия для начала замера. Если груз неподвижен, отклоните его и запустите секундомер снова.'
               : measurement.phase === 'running' ? `Замер: ${cycleCount} из ${TARGET_CYCLES} полных колебаний.`
-              : measuredT !== null ? `Замер завершён: T = ${measuredT.toFixed(2)} с. Внесите его в таблицу.`
-              : 'Запустите секундомер: он автоматически измерит 10 полных колебаний. Можно остановить раньше.'}
+              : measuredT !== null ? (mode==='labwork'?'Запишите время десяти полных колебаний в таблицу.':`Замер завершён: T = ${measuredT.toFixed(2)} с. Внесите его в таблицу.`)
+              : mode==='labwork' && measurement.phase==='stopped' ? 'Замер остановлен раньше 10 колебаний. Начните новый замер.'
+              : mode==='labwork' ? 'Запустите секундомер и дождитесь всех десяти колебаний.' : 'Запустите секундомер: он автоматически измерит 10 полных колебаний. Можно остановить раньше.'}
           </p>
         </div>
 
@@ -522,7 +527,7 @@ export const PendulumLab: React.FC = () => {
                       <td className="py-1 pr-2">{r.cycles}</td>
                       <td className="py-1 pr-2">{r.elapsedS.toFixed(2)}</td>
                       <td className="py-1 pr-2 font-semibold text-emerald-600">
-                        {r.measuredPeriodS.toFixed(2)}
+                        {mode==='labwork'?'—':r.measuredPeriodS.toFixed(2)}
                       </td>
                       <td className="py-1 text-right">
                         <button

@@ -1,7 +1,7 @@
 import React, { useContext, useLayoutEffect } from 'react';
 import { Clock, Eye, EyeOff, Pause, Play, RotateCcw, ChevronDown } from 'lucide-react';
 import type { LabMode, LabPreset } from '../../labs/types';
-import { WorkspaceModeContext } from './workspaceMode';
+import { WorkspaceModeContext, WorkspaceTaskContext } from './workspaceMode';
 
 interface LabWorkspaceToolbarProps {
   gradeLabel: string;
@@ -39,78 +39,44 @@ export const LabWorkspaceToolbar: React.FC<LabWorkspaceToolbarProps> = ({
   onReset,
 }) => {
   const reportMode=useContext(WorkspaceModeContext);
+  const task=useContext(WorkspaceTaskContext);
   useLayoutEffect(()=>{reportMode?.(mode);},[mode,reportMode]);
   const cleanTitle = title.replace(/^\d+\.\s*/, '');
   const subtitleAt = cleanTitle.lastIndexOf(' (');
   const compactTitle = subtitleAt>0 ? cleanTitle.slice(0,subtitleAt) : cleanTitle;
+  const inlinePresets = /затмени/i.test(cleanTitle);
+  const hasSettings = Boolean(onToggleVectors || (timeScale !== undefined && onChangeTimeScale));
+  const hasExtras = hasSettings || (!inlinePresets && presets.length > 0);
+  const examples = presets.length > 0 && <div role="group" aria-label="Примеры" className="workspace-examples">
+    {presets.map(p => <button key={p.id} type="button" title={p.description} onClick={() => onApplyPreset(p.id)}
+      className="workspace-preset rounded-lg border border-slate-300 bg-slate-50 text-xs font-semibold text-slate-800 hover:border-sky-600 hover:bg-sky-50 hover:text-sky-900">
+      {p.label}
+    </button>)}
+  </div>;
   return (
-    <div className="workspace-toolbar border-b border-slate-200 bg-white px-3 py-3 sm:px-5 sm:py-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="w-full min-w-0 flex-1 sm:w-auto">
-          <h2 tabIndex={-1} data-lab-heading className="mb-2 text-base font-extrabold text-slate-950">{compactTitle}<span className="max-sm:sr-only">{compactTitle.length < cleanTitle.length ? cleanTitle.slice(compactTitle.length) : ''}</span></h2>
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
-            <span className="workspace-toolbar-grade rounded-md bg-sky-50 px-2.5 py-0.5 text-[11px] font-bold text-sky-800">
-              {gradeLabel}
-            </span>
-            <div role="group" aria-label="Режим работы" className="grid w-full min-w-0 grid-cols-2 rounded-lg border border-slate-300 bg-slate-100 p-0.5 sm:inline-flex sm:w-auto">
-              <button
-                type="button"
-                onClick={() => onChangeMode('free')}
-                aria-pressed={mode === 'free'}
-                className={`min-h-9 min-w-0 rounded-md px-1.5 py-1 text-xs sm:px-2.5 sm:py-1.5 font-bold transition ${
-                  mode === 'free'
-                    ? 'bg-white text-slate-950 shadow-xs'
-                    : 'text-slate-700 hover:text-slate-950'
-                }`}
-              >
-                Свободный опыт
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeMode('labwork')}
-                aria-pressed={mode === 'labwork'}
-                className={`min-h-9 min-w-0 rounded-md px-1.5 py-1 text-xs sm:px-2.5 sm:py-1.5 font-bold transition ${
-                  mode === 'labwork'
-                    ? 'bg-white text-slate-950 shadow-xs'
-                    : 'text-slate-700 hover:text-slate-950'
-                }`}
-              >
-                Лабораторная работа
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex w-full items-center gap-1.5 sm:w-auto sm:flex-wrap sm:gap-2">
-          {onTogglePause && (
-            <button
-              type="button"
-              onClick={onTogglePause}
-              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50"
-            >
-              {isPaused ? (
-                <Play className="h-3.5 w-3.5 text-emerald-700" />
-              ) : (
-                <Pause className="h-3.5 w-3.5 text-amber-700" />
-              )}
-              {isPaused ? 'Продолжить' : 'Пауза'}
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onReset}
-            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Сбросить
-          </button>
-        </div>
+    <div className="workspace-toolbar border-b border-slate-200 bg-white">
+      <h2 tabIndex={-1} data-lab-heading>{compactTitle}<span>{compactTitle.length < cleanTitle.length ? cleanTitle.slice(compactTitle.length) : ''}</span></h2>
+      <span className="workspace-toolbar-grade">{gradeLabel}</span>
+      <div role="group" aria-label="Режим работы" className="workspace-mode-switch">
+        <button type="button" onClick={()=>onChangeMode('free')} aria-pressed={mode==='free'} aria-label="Свободный опыт">
+          <span className="workspace-long-label">Свободный опыт</span><span className="workspace-short-label" aria-hidden="true">Опыт</span>
+        </button>
+        <button type="button" onClick={()=>onChangeMode('labwork')} aria-pressed={mode==='labwork'} aria-label="Лабораторная работа">
+          <span className="workspace-long-label">Лабораторная работа</span><span className="workspace-short-label" aria-hidden="true">Лаб. работа</span>
+        </button>
       </div>
-
-      {(onToggleVectors || (timeScale !== undefined && onChangeTimeScale)) && (
-        <details className="workspace-display-settings" open={mode==='labwork' ? true : undefined}>
-          <summary aria-label="Настройки показа"><span className="workspace-display-full">Настройки показа</span><span className="workspace-display-short" aria-hidden="true">Показ</span><ChevronDown size={15} aria-hidden="true"/></summary>
+      <div className="workspace-action-switch">
+        {onTogglePause&&<button type="button" aria-label={isPaused?'Продолжить':'Пауза'} title={isPaused?'Продолжить':'Пауза'} onClick={onTogglePause} className="workspace-action-control">
+          {isPaused?<Play size={16} aria-hidden="true"/>:<Pause size={16} aria-hidden="true"/>}<span>{isPaused?'Продолжить':'Пауза'}</span>
+        </button>}
+        <button type="button" aria-label="Сбросить" title="Сбросить" onClick={onReset} className="workspace-action-control">
+          <RotateCcw size={16} aria-hidden="true"/><span>Сбросить</span>
+        </button>
+      </div>
+      {hasExtras&&<details className="workspace-toolbar-extras">
+        <summary aria-label="Настройки и примеры" title="Настройки и примеры">Ещё<ChevronDown size={14} aria-hidden="true"/></summary>
+        <div className="workspace-extras-content">
+          {hasSettings&&<div className="workspace-extra-settings">
           <div className="flex flex-wrap items-center gap-2 pt-2">
           {timeScale !== undefined && onChangeTimeScale && (
             <div role="group" aria-label="Скорость времени" className="flex min-w-0 items-center justify-center gap-0.5 rounded-lg border border-slate-300 bg-slate-50 px-1 py-0.5 sm:gap-1">
@@ -148,26 +114,20 @@ export const LabWorkspaceToolbar: React.FC<LabWorkspaceToolbarProps> = ({
           </button>}
 
           </div>
-        </details>
-      )}
-
-      {/* Presets */}
-      {presets.length > 0 && (
-        <div role="group" aria-label="Примеры" className="mt-2 flex max-w-full items-center gap-2 overflow-x-auto border-t border-slate-200 pb-1 pt-2.5 sm:flex-wrap">
-          <span className="shrink-0 text-xs font-bold text-slate-700">Примеры:</span>
-          {presets.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              title={p.description}
-              onClick={() => onApplyPreset(p.id)}
-              className="inline-flex min-h-9 shrink-0 max-w-full items-center rounded-lg border border-slate-300 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-800 transition hover:border-sky-600 hover:bg-sky-50 hover:text-sky-900"
-            >
-              {p.label}
-            </button>
-          ))}
+          </div>}
+          {!inlinePresets&&examples}
         </div>
-      )}
+      </details>}
+      {inlinePresets&&examples}
+      {mode==='labwork'&&task?.goal&&<div className="workspace-guidance-row">
+        <div><p><strong>Цель:</strong> {task.goal}</p>{task.next&&<p><strong>Следующий шаг:</strong> {task.next}</p>}</div>
+        <button type="button" className="workspace-task-link" onClick={task.goToTask}>Все шаги</button>
+      </div>}
+      {mode==='labwork'&&task?.measurement&&<div className="workspace-measure-row">
+        <button type="button" data-workspace-record-proxy aria-label="Записать замер со стенда" disabled={!task.measurement.enabled} onClick={task.recordMeasurement}>{task.measurement.label}</button>
+        <button type="button" className="workspace-task-link" onClick={task.goToMeasurement}>К таблице</button>
+      </div>}
+      {mode==='labwork'&&task?.measurement&&<p className="workspace-measure-notice" role="status">{task.measurementMessage}</p>}
     </div>
   );
 };

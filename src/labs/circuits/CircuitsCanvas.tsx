@@ -111,8 +111,8 @@ export const CircuitsCanvas: React.FC<CircuitsCanvasProps> = (props) => {
       text(ctx,'−',left-10,mid+30,{color:'#536675',size:12});
       terminal(ctx,left,tapTop,4.5,'#bd6258');terminal(ctx,left,tapBottom,4.5,'#718a98');
 
-      digitalMeter(ctx,voltX,mid,57+27*wide,48,'V',m.terminalVoltageV.toFixed(2),'В','v','#8fb9ab');
-      digitalMeter(ctx,ammX,top,74+28*wide,48,'A',m.currentA.toFixed(2),'А','h','#92b8ce');
+      digitalMeter(ctx,voltX,mid,57+27*wide,48,'V',m.terminalVoltageV.toFixed(3),'В','v','#8fb9ab');
+      digitalMeter(ctx,ammX,top,74+28*wide,48,'A',m.currentA.toFixed(3),'А','h','#92b8ce');
 
       // Wire-wound rheostat: ceramic cylinder, copper turns, moving contact.
       const rw=38+16*wide, rh=86+22*wide, rx=right-rw/2, ry=mid-rh/2;

@@ -1,3 +1,5 @@
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { collisions as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useCallback, useState } from 'react';
 import { Activity, ArrowLeftRight, Plus, Trash2, X } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
@@ -11,6 +13,10 @@ import { CollisionsCanvas, type CollisionTelemetry } from './CollisionsCanvas';
 
 interface CollisionRecord {
   id: number;
+  series:string;
+  runId:string;
+  v1:number;
+  v2:number;
   e: number;
   pBefore: number;
   pAfter: number;
@@ -31,12 +37,12 @@ const COLLISION_PRESETS: LabPreset[] = [
 ];
 
 export const CollisionsLab: React.FC = () => {
-  const [mode, setMode] = useState<LabMode>('free');
-  const [m1Kg, setM1Kg] = useState<number>(1.0);
-  const [m2Kg, setM2Kg] = useState<number>(1.0);
-  const [u1Ms, setU1Ms] = useState<number>(2.0);
-  const [u2Ms, setU2Ms] = useState<number>(0.0);
-  const [restitution, setRestitution] = useState<number>(1.0);
+  const [mode, setMode] = useSavedLabState<LabMode>('collisions','mode','free',draftSchemas.mode);
+  const [m1Kg, setM1Kg] = useSavedLabState<number>('collisions','m1Kg',1.0,draftSchemas.m1Kg);
+  const [m2Kg, setM2Kg] = useSavedLabState<number>('collisions','m2Kg',1.0,draftSchemas.m2Kg);
+  const [u1Ms, setU1Ms] = useSavedLabState<number>('collisions','u1Ms',2.0,draftSchemas.u1Ms);
+  const [u2Ms, setU2Ms] = useSavedLabState<number>('collisions','u2Ms',0.0,draftSchemas.u2Ms);
+  const [restitution, setRestitution] = useSavedLabState<number>('collisions','restitution',1.0,draftSchemas.restitution);
 
   const [spatial,setSpatial]=useState(true);
   const [cameraTurn,setCameraTurn]=useState(0);
@@ -44,10 +50,11 @@ export const CollisionsLab: React.FC = () => {
   const [timeScale, setTimeScale] = useState<number>(0.5);
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [resetSignal, setResetSignal] = useState<number>(0);
-  const [records, setRecords] = useState<CollisionRecord[]>([]);
+  const [records, setRecords] = useSavedLabState<CollisionRecord[]>('collisions','records',[],draftSchemas.records);
 
   const params = { m1Kg, m2Kg, u1Ms, u2Ms, restitution };
   const outcome = computeCollisionOutcome(params);
+  const series = [m1Kg,m2Kg,u1Ms,u2Ms].join("|");
 
   const [tel, setTel] = useState<CollisionTelemetry>({
     x1M: -1.4,
@@ -60,6 +67,10 @@ export const CollisionsLab: React.FC = () => {
 
   const measured = tel.collided && tel.runId === collisionRunId(params, resetSignal);
   const recordReason = measured ? undefined : outcome.willCollide ? "Дождитесь столкновения, затем запишите замер." : "Тележки не столкнутся: задайте u₁ > u₂.";
+  const sample = records.find(r=>r.runId===tel.runId && r.series===series);
+  const compared = [0,1].every(e=>records.some(r=>r.series===series && r.e===e));
+  const workReference=sample?m1Kg*Number(sample.v1.toFixed(2))+m2Kg*Number(sample.v2.toFixed(2)):0;
+  const workReason=recordReason ?? (!sample ? 'Добавьте состоявшийся удар в таблицу.' : !compared ? 'Сравните e = 0 и e = 1 при одинаковых массах и начальных скоростях.' : undefined);
   const handleTel = useCallback((d: CollisionTelemetry) => setTel(d), []);
 
   const handleApplyPreset = (presetId: string): void => {
@@ -73,7 +84,7 @@ export const CollisionsLab: React.FC = () => {
       setRestitution(1.0);
     } else if (presetId === 'inelastic') {
       setU1Ms(2.0);
-      setU2Ms(-1.0);
+      setU2Ms(mode==='labwork'?0:-1.0);
       setRestitution(0.0);
     }
     setResetSignal((n) => n + 1);
@@ -95,7 +106,7 @@ export const CollisionsLab: React.FC = () => {
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
-              setMode(m);
+              if(m===mode)return;setMode(m);setRecords([]);setIsPaused(false);setResetSignal(n=>n+1);
             }}
             presets={COLLISION_PRESETS}
             onApplyPreset={handleApplyPreset}
@@ -148,7 +159,7 @@ export const CollisionsLab: React.FC = () => {
             <div>
               <div className="text-[11px] font-medium text-slate-500">Импульс Pпосле {measured ? "(замер)" : "(расчёт)"}</div>
               <div className="font-mono-tech text-sm font-bold text-emerald-600">
-                {outcome.pAfter.toFixed(2)} кг·м/с
+                {mode==='labwork'?'Вычислите':`${(measured?measuredMomentum:outcome.pAfter).toFixed(2)} кг·м/с`}
               </div>
             </div>
             <div>
@@ -160,7 +171,7 @@ export const CollisionsLab: React.FC = () => {
             <div>
               <div className="text-[11px] font-medium text-slate-500">Потери Q {measured ? "(замер)" : "(расчёт)"}</div>
               <div className="font-mono-tech text-sm font-bold text-red-600">
-                {outcome.heatLossJ.toFixed(2)} Дж
+                {(measured?measuredLoss:outcome.heatLossJ).toFixed(2)} Дж
               </div>
             </div>
           </div>
@@ -290,17 +301,17 @@ export const CollisionsLab: React.FC = () => {
           <LabWorkPanel
             goal="Проверить закон сохранения импульса при упругом и неупругом соударении двух тележек."
             steps={[
-              'Задайте массы m₁, m₂ и начальные скорости u₁ > u₂.',
-              'Запустите опыт, дождитесь удара и запишите импульсы до и после.',
-              'Вычислите итоговый суммарный импульс системы Pпосле и проверьте ответ.',
+              'Задайте массы и начальные скорости u₁ > u₂. Установите e = 1.',
+              'Дождитесь удара и запишите скорости в таблицу. Затем повторите при e = 0, сохранив массы и начальные скорости.',
+              'По последнему удару вычислите Pпосле = m₁v₁ + m₂v₂. Сравните с Pдо.',
             ]}
             targetLabel="Суммарный импульс после удара Pпосле"
             targetUnit="кг·м/с"
-            referenceValue={measured ? measuredMomentum : outcome.pAfter}
-            disabledReason={recordReason}
+            referenceValue={workReference}
+            disabledReason={workReason}
             zeroAbsoluteTolerance={0.01}
             tolerancePercent={5}
-            hintText="Суммарный импульс замкнутой системы сохраняется: Pпосле = m₁u₁ + m₂u₂."
+            hintText="Умножьте каждую записанную скорость после удара на соответствующую массу, затем сложите с учётом знака."
           />
         )}
 
@@ -318,12 +329,13 @@ export const CollisionsLab: React.FC = () => {
                   setRecords((prev) => [
                     {
                       id: Date.now(),
+                      series,runId:tel.runId,v1:tel.v1Ms,v2:tel.v2Ms,
                       e: restitution,
                       pBefore: outcome.pBefore,
                       pAfter: measuredMomentum,
                       heatLossJ: measuredLoss,
                     },
-                    ...prev.slice(0, 9),
+                    ...prev.filter(r=>r.series!==series || r.e!==restitution).slice(0, 9),
                   ]);
                 }}
                 className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
@@ -352,17 +364,17 @@ export const CollisionsLab: React.FC = () => {
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">e</th>
                   <th className="py-1 pr-2">Pдо</th>
-                  <th className="py-1 pr-2">Pпосле</th>
+                  {mode==='labwork'?<><th className="py-1 pr-2">v₁, м/с</th><th className="py-1 pr-2">v₂, м/с</th></>:<th className="py-1 pr-2">Pпосле</th>}
                   <th className="py-1 pr-2">Q, Дж</th>
                   <th className="py-1 text-right">×</th>
                 </tr>
               </thead>
               <tbody className="font-mono-tech divide-y divide-slate-100">
-                {records.map((r) => (
+                {(mode==='labwork'?records.filter(r=>r.series===series):records).map((r) => (
                   <tr key={r.id}>
                     <td className="py-1 pr-2">{r.e.toFixed(2)}</td>
                     <td className="py-1 pr-2 text-sky-700">{r.pBefore.toFixed(2)}</td>
-                    <td className="py-1 pr-2 text-emerald-600">{r.pAfter.toFixed(2)}</td>
+                    {mode==='labwork'?<><td>{r.v1.toFixed(2)}</td><td>{r.v2.toFixed(2)}</td></>:<td className="py-1 pr-2 text-emerald-600">{r.pAfter.toFixed(2)}</td>}
                     <td className="py-1 pr-2 text-red-600">{r.heatLossJ.toFixed(2)}</td>
                     <td className="py-1 text-right">
                       <button

@@ -46,9 +46,28 @@ function waterPalettes(){
   cachedPalettes={plain,nodes};
   return cachedPalettes;
 }
-/** Cache the actual scalar field until wave parameters change. Render at
- * the target canvas pixel density, not a CSS-scaled 240x140 bitmap.
- */
+/** Full-detail desktop raster, and less expensive initial mobile raster. The
+ * adaptive tier is independent of the exact analytic measurement model. */
+export function surfaceResolution(params: WaveParams, layout: Layout, dpr: number, preview: boolean, tier=0){
+  const long=layout.portrait?layout.h:layout.w;
+  const cap=params.mode==='slit'?(preview?280:680):(preview?420:1000);
+  const preferred=layout.portrait?Math.min(cap,460):cap;
+  const width=Math.max(132,Math.min(preferred,Math.round(long*dpr)));
+  const scale=[1,.72,.52,.36,.25][Math.max(0,Math.min(4,tier))];
+  const adjusted=Math.max(132,Math.round(width*scale));
+  // Do not sample finer measurements from the bitmap. Keep enough samples
+  // to distinguish the shortest simulated wavelength in the preview.
+  return Math.max(adjusted,Math.ceil(TANK_WIDTH/params.wavelength*4));
+}
+/** Hysteresis: sustained slow frames reduce raster size; only sustained
+ * headroom restores size, rather than continuously rebuilding the field. */
+export function nextSurfaceTier(tier:number,frames:number,elapsedMs:number,renderMs:number){
+  const cadence=elapsedMs/frames,work=renderMs/frames;
+  if(frames>=8&&(cadence>36||work>24))return Math.min(4,tier+1);
+  if(frames>=90&&cadence<20&&work<9)return Math.max(0,tier-1);
+  return tier;
+}
+/** Cache the actual scalar field until wave parameters or adaptive resolution change. */
 export class Surface {
   private image:ImageData;
   private pixels:Uint32Array;
@@ -56,10 +75,8 @@ export class Surface {
   private bitmap:HTMLCanvasElement;
   private context:CanvasRenderingContext2D;
   private palettes=waterPalettes();
-  constructor(params:WaveParams,layout:Layout,dpr:number,preview:boolean){
-    const long=layout.portrait?layout.h:layout.w;
-    const cap=params.mode==='slit'?(preview?280:680):(preview?420:1000);
-    const width=Math.max(160,Math.min(cap,Math.round(long*dpr))),height=Math.round(width*TANK_HEIGHT/TANK_WIDTH);
+  constructor(params:WaveParams,layout:Layout,dpr:number,preview:boolean,tier=0){
+    const width=surfaceResolution(params,layout,dpr,preview,tier),height=Math.round(width*TANK_HEIGHT/TANK_WIDTH);
     this.grid=buildField(params,width,height);
     this.bitmap=document.createElement('canvas');this.bitmap.width=width;this.bitmap.height=height;
     this.context=this.bitmap.getContext('2d',{alpha:false})!;
@@ -151,6 +168,6 @@ export function drawSource(ctx:CanvasRenderingContext2D,l:Layout,p:Point,index:n
   ctx.fillStyle=accent;ctx.font='700 11px system-ui,sans-serif';ctx.textAlign='left';ctx.fillText(label,lx,ly+1);
   ctx.restore();
 }
-export function tankOutline(ctx:CanvasRenderingContext2D,l:Layout){
-  ctx.save();ctx.strokeStyle='rgba(188,220,224,.65)';ctx.lineWidth=1.1;ctx.strokeRect(l.x+.4,l.y+.4,l.w-.8,l.h-.8);ctx.restore();tickLabels(ctx,l);
+export function tankOutline(ctx:CanvasRenderingContext2D,l:Layout,labels=true){
+  ctx.save();ctx.strokeStyle='rgba(188,220,224,.65)';ctx.lineWidth=1.1;ctx.strokeRect(l.x+.4,l.y+.4,l.w-.8,l.h-.8);ctx.restore();if(labels)tickLabels(ctx,l);
 }

@@ -1,3 +1,5 @@
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { circuits as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useState } from 'react';
 import { Activity, AlertTriangle, Plus, Trash2, X, Zap } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
@@ -5,6 +7,7 @@ import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { type CircuitParams, computeCircuit } from '../../physics/circuits';
+import { circuitMeasuredSeries, instrumentReading } from '../../physics/electrothermoMeasurements';
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 import { CircuitsCanvas } from './CircuitsCanvas';
@@ -35,8 +38,6 @@ const CIRCUITS_PRESETS: LabPreset[] = [
 
 const HIDDEN_EMF_V = 9.0;
 const HIDDEN_R_OHM = 1.5;
-let recordCounter = 0;
-
 interface NumberRangeProps { label: string; unit: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void; }
 const NumberRange: React.FC<NumberRangeProps> = ({label, unit, value, min, max, step, onChange}) => {
   const [draft, setDraft] = useState<string | null>(null);
@@ -64,16 +65,16 @@ const NumberRange: React.FC<NumberRangeProps> = ({label, unit, value, min, max, 
 };
 
 export const CircuitsLab: React.FC = () => {
-  const [mode, setMode] = useState<LabMode>('free');
+  const [mode, setMode] = useSavedLabState<LabMode>('circuits','mode','free',draftSchemas.mode);
   const [spatial,setSpatial]=useState(true);
-  const [emfV, setEmfV] = useState<number>(6.0);
-  const [internalR, setInternalR] = useState<number>(1.0);
-  const [loadR, setLoadR] = useState<number>(5.0);
-  const [isClosed, setIsClosed] = useState<boolean>(true);
+  const [emfV, setEmfV] = useSavedLabState<number>('circuits','emfV',6.0,draftSchemas.emfV);
+  const [internalR, setInternalR] = useSavedLabState<number>('circuits','internalR',1.0,draftSchemas.internalR);
+  const [loadR, setLoadR] = useSavedLabState<number>('circuits','loadR',5.0,draftSchemas.loadR);
+  const [isClosed, setIsClosed] = useSavedLabState<boolean>('circuits','isClosed',true,draftSchemas.isClosed);
   const [showVectors, setShowVectors] = useState<boolean>(true);
-  const [allRecords, setRecords] = useState<CircuitRecord[]>([]);
-  const [labLoadR, setLabLoadR] = useState(4.5);
-  const [labClosed, setLabClosed] = useState(true);
+  const [allRecords, setRecords] = useSavedLabState<CircuitRecord[]>('circuits','allRecords',[],draftSchemas.allRecords);
+  const [labLoadR, setLabLoadR] = useSavedLabState('circuits','labLoadR',4.5,draftSchemas.labLoadR);
+  const [labClosed, setLabClosed] = useSavedLabState('circuits','labClosed',true,draftSchemas.labClosed);
   const setCurrentR = mode === 'labwork' ? setLabLoadR : setLoadR;
   const setCurrentClosed = mode === 'labwork' ? setLabClosed : setIsClosed;
   const activeR = mode === 'labwork' ? labLoadR : loadR;
@@ -90,10 +91,8 @@ export const CircuitsLab: React.FC = () => {
   const seriesKey = mode + ':' + params.emfV + ':' + params.internalResistanceOhm;
   const records = allRecords.filter(r=>r.sourceKey===seriesKey);
   const clearSeries = () => setRecords(prev=>prev.filter(r=>r.sourceKey!==seriesKey));
-  const distinctClosed = new Set(records.filter(r=>r.isClosed && r.rOhm>0).map(r=>r.rOhm)).size;
-  const openMeasured = records.some(r=>!r.isClosed);
-  const workReady = openMeasured && distinctClosed>=3;
-  const disabledReason = workReady ? undefined : 'Запишите ЭДС при разомкнутом ключе и три замера при разных ненулевых R (сейчас '+distinctClosed+'/3).';
+  const series=circuitMeasuredSeries(records);
+  const disabledReason = series.reference!==null ? undefined : 'Запишите ЭДС при разомкнутом ключе и три замера с токами, различающимися хотя бы на 0,10 А (сейчас '+Math.min(series.distinct,3)+'/3). Попробуйте R = 3, 10 и 25 Ом.';
 
   const handleApplyPreset = (presetId: string): void => {
     if (mode==='labwork') return;
@@ -113,12 +112,12 @@ export const CircuitsLab: React.FC = () => {
     labAudio.playRecord();
     setRecords((prev) => [
       {
-        id: ++recordCounter,
+        id: Math.max(Date.now(),...prev.map(r=>r.id+1)),
         sourceKey: seriesKey,
         isClosed: activeClosed,
         rOhm: activeR,
-        currentA: metrics.currentA,
-        voltageV: metrics.terminalVoltageV,
+        currentA: instrumentReading(metrics.currentA,3),
+        voltageV: instrumentReading(metrics.terminalVoltageV,3),
         powerW: metrics.loadPowerW,
       },
       ...prev.filter(r=>r.sourceKey!==seriesKey),
@@ -193,13 +192,13 @@ export const CircuitsLab: React.FC = () => {
             <div>
               <div className="text-[11px] font-medium text-slate-500">Ток в цепи I</div>
               <div className="font-mono-tech text-sm font-bold text-sky-700">
-                {metrics.currentA.toFixed(2)} А
+                {metrics.currentA.toFixed(3)} А
               </div>
             </div>
             <div>
               <div className="text-[11px] font-medium text-slate-500">Напряжение на клеммах U</div>
               <div className="font-mono-tech text-sm font-bold text-emerald-600">
-                {metrics.terminalVoltageV.toFixed(2)} В
+                {metrics.terminalVoltageV.toFixed(3)} В
               </div>
             </div>
             <div>
@@ -268,6 +267,7 @@ export const CircuitsLab: React.FC = () => {
               <NumberRange label="ЭДС источника ℰ" unit="В" value={emfV} min={1} max={12} step={.5} onChange={setEmfV}/>
               <NumberRange label="Внутреннее сопротивление r" unit="Ом" value={internalR} min={.1} max={5} step={.1} onChange={setInternalR}/>
             </>}
+            {mode==='labwork' && <p className="text-xs text-slate-600">Амперметр и вольтметр: шаг показаний 0,001. Избегайте почти одинаковых токов.</p>}
             <NumberRange label="Нагрузка реостата R" unit="Ом" value={activeR} min={0} max={100} step={.5} onChange={setCurrentR}/>
           </div>
         </div>
@@ -279,14 +279,14 @@ export const CircuitsLab: React.FC = () => {
                 label: '1. Закон Ома для полной цепи',
                 symbolic: 'I = ℰ / (R + r)',
                 substituted: activeClosed ? `${params.emfV} / (${activeR} + ${params.internalResistanceOhm})` : 'цепь разомкнута',
-                result: `${metrics.currentA.toFixed(2)} А`,
+                result: `${metrics.currentA.toFixed(3)} А`,
                 accentClass: 'text-sky-700',
               },
               {
                 label: '2. Напряжение на клеммах',
                 symbolic: 'U = ℰ − I · r',
-                substituted: `${params.emfV} − ${metrics.currentA.toFixed(2)} · ${params.internalResistanceOhm}`,
-                result: `${metrics.terminalVoltageV.toFixed(2)} В`,
+                substituted: `${params.emfV} − ${metrics.currentA.toFixed(3)} · ${params.internalResistanceOhm}`,
+                result: `${metrics.terminalVoltageV.toFixed(3)} В`,
                 accentClass: 'text-emerald-600',
               },
               {
@@ -303,14 +303,14 @@ export const CircuitsLab: React.FC = () => {
             goal="Определить ЭДС (ℰ) и внутреннее сопротивление (r) источника тока по показаниям амперметра и вольтметра."
             steps={[
               'Разомкните ключ и снимите ЭДС источника ℰ по вольтметру.',
-              'Замкните ключ и запишите не менее трёх пар (I, U) при разных R > 0.',
+              'Замкните ключ и запишите не менее трёх пар (I, U), различающихся по току минимум на 0,10 А (например R = 3, 10, 25 Ом). Измеряйте при R > 0.',
               'Для каждой пары найдите r = (ℰ − U) / I. Вычислите среднее значение r и проверьте ответ.',
             ]}
             disabledReason={disabledReason}
             targetLabel="Среднее внутреннее сопротивление r"
             targetUnit="Ом"
-            referenceValue={HIDDEN_R_OHM}
-            tolerancePercent={6}
+            referenceValue={series.reference ?? 0}
+            tolerancePercent={3}
             hintText="Снимите U₀ при разомкнутом ключе (= ℰ), затем при замкнутом ключе вычислите r = (ℰ − U)/I."
           />
         )}
@@ -368,9 +368,9 @@ export const CircuitsLab: React.FC = () => {
                       <td className="py-1 pr-2">{r.isClosed ? 'Замкн.' : 'Разомкн.'}</td>
                       <td className="py-1 pr-2">{r.rOhm.toFixed(1)}</td>
                       <td className="py-1 pr-2 font-semibold text-sky-700">
-                        {r.currentA.toFixed(2)}
+                        {r.currentA.toFixed(3)}
                       </td>
-                      <td className="py-1 pr-2 text-emerald-600">{r.voltageV.toFixed(2)}</td>
+                      <td className="py-1 pr-2 text-emerald-600">{r.voltageV.toFixed(3)}</td>
                       <td className="py-1 pr-2">{r.powerW.toFixed(2)}</td>
                       <td className="py-1 text-right">
                         <button

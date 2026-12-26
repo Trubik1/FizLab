@@ -1,5 +1,8 @@
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { hooke as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useCallback, useState } from 'react';
 import { Activity, AlertTriangle, Hand, Plus, Trash2, Wrench, X, Zap } from 'lucide-react';
+import { snapHookeMass, measuredHookeStiffness, hookeSnapshotStable, HOOKE_MASS_MIN_G, HOOKE_MASS_MAX_G, HOOKE_MASS_STEP_G } from '../../physics/hooke';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
@@ -31,18 +34,21 @@ const HOOKE_PRESETS: LabPreset[] = [
 ];
 
 export const HookeLab: React.FC = () => {
-  const [mode, setMode] = useState<LabMode>('free');
-  const [massGrams, setMassGrams] = useState<number>(250);
-  const [stiffnessNm, setStiffnessNm] = useState<number>(35);
-  const [amplitudeCm, setAmplitudeCm] = useState<number>(5);
-  const [extremeEnabled, setExtremeEnabled] = useState<boolean>(true);
-  const [elasticLimitN, setElasticLimitN] = useState<number>(8);
+  const [mode, setMode] = useSavedLabState<LabMode>('hooke','mode','free',draftSchemas.mode);
+  const [massGrams, setMassGrams] = useSavedLabState<number>('hooke','massGrams',250,draftSchemas.massGrams);
+  const [massInput,setMassInput] = useState<string|null>(null);
+  const [stiffnessNm, setStiffnessNm] = useSavedLabState<number>('hooke','stiffnessNm',35,draftSchemas.stiffnessNm);
+  const [amplitudeCm, setAmplitudeCm] = useSavedLabState<number>('hooke','amplitudeCm',5,draftSchemas.amplitudeCm);
+  const [extremeEnabled, setExtremeEnabled] = useSavedLabState<boolean>('hooke','extremeEnabled',true,draftSchemas.extremeEnabled);
+  const [elasticLimitN, setElasticLimitN] = useSavedLabState<number>('hooke','elasticLimitN',8,draftSchemas.elasticLimitN);
 
   const [showVectors, setShowVectors] = useState<boolean>(true);
   const [timeScale, setTimeScale] = useState<number>(0.5);
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [pluckSignal, setPluckSignal] = useState<number>(0);
   const [resetSignal, setResetSignal] = useState<number>(0);
+  const [freeSetup,setFreeSetup]=useSavedLabState('hooke','freeSetup',{massGrams,stiffnessNm,amplitudeCm,extremeEnabled,elasticLimitN},draftSchemas.freeSetup);
+  const inWork = mode==='labwork';
   const [chartView, setChartView] = useState<'hooke' | 'wave'>('hooke');
 
   const params: HookeParams = {
@@ -71,7 +77,7 @@ export const HookeLab: React.FC = () => {
   });
 
   const [samples, setSamples] = useState<{ value: number; time: number }[]>([]);
-  const [records, setRecords] = useState<HookeRecord[]>([]);
+  const [records, setRecords] = useSavedLabState<HookeRecord[]>('hooke','records',[],draftSchemas.records);
 
   const handleTelemetry = useCallback((data: HookeTelemetry, sampleCm: number) => {
     setTelemetry(data);
@@ -104,8 +110,7 @@ export const HookeLab: React.FC = () => {
   const validSnapshot = !telemetry.isBroken && !telemetry.isDeformed && !telemetry.dragging
     && telemetry.stiffnessNm === stiffnessNm
     && Math.abs(telemetry.forces.gravityN - massGrams * 9.81 / 1000) < 1e-8
-    && Math.abs(telemetry.velocityMs) < 0.015
-    && Math.abs(telemetry.forces.elasticN - telemetry.forces.gravityN) <= Math.max(0.005, telemetry.forces.gravityN * 0.015);
+    && hookeSnapshotStable(telemetry.forces.gravityN,telemetry.extensionCm,telemetry.velocityMs,stiffnessNm,massGrams/1000);
   const recordReason = telemetry.isBroken || telemetry.isDeformed ? 'Для замера замените повреждённую пружину.'
     : validSnapshot ? undefined : 'Дождитесь равновесия целой пружины.';
   const handleAddRecord = (): void => {
@@ -119,12 +124,13 @@ export const HookeLab: React.FC = () => {
         forceN: telemetry.forces.gravityN,
         extensionCm: telemetry.extensionCm,
       },
-      ...prev.slice(0, 9),
+      ...prev.filter(r=>r.massGrams!==massGrams || r.stiffnessNm!==stiffnessNm).slice(0, 9),
     ]);
   };
 
   const f = telemetry.forces;
   const currentRecords = records.filter(r => r.stiffnessNm === stiffnessNm);
+  const labReference = measuredHookeStiffness(currentRecords);
   const scatterPoints = currentRecords.map((r) => ({ x: r.extensionCm, y: r.forceN }));
 
   return (
@@ -138,14 +144,19 @@ export const HookeLab: React.FC = () => {
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
-              setMode(m);
+              if(m===mode)return;
+              setMode(m);setMassInput(null);setRecords([]);setSamples([]);setIsPaused(false);
               if (m === 'labwork') {
-                setExtremeEnabled(false);
-                setMassGrams(200);
-                setResetSignal((n) => n + 1);
+                setFreeSetup({massGrams,stiffnessNm,amplitudeCm,extremeEnabled,elasticLimitN});
+                // The virtual spring has unknown, fixed stiffness.
+                setStiffnessNm(42);setExtremeEnabled(false);setMassGrams(200);setChartView('hooke');
+              } else {
+                const v=freeSetup;setMassGrams(v.massGrams);setStiffnessNm(v.stiffnessNm);
+                setAmplitudeCm(v.amplitudeCm);setExtremeEnabled(v.extremeEnabled);setElasticLimitN(v.elasticLimitN);
               }
+              setResetSignal((n)=>n+1);
             }}
-            presets={HOOKE_PRESETS}
+            presets={inWork?[]:HOOKE_PRESETS}
             onApplyPreset={handleApplyPreset}
             showVectors={showVectors}
             onToggleVectors={() => {
@@ -165,6 +176,7 @@ export const HookeLab: React.FC = () => {
             onReset={() => {
               labAudio.playClick();
               setIsPaused(false);
+              if(inWork){setRecords([]);setMassGrams(200);setMassInput(null);}
               setResetSignal((n) => n + 1);
             }}
           />
@@ -194,7 +206,7 @@ export const HookeLab: React.FC = () => {
 
           <div id="hooke-drag-help" className="flex items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700">
             <Hand aria-hidden="true" className="h-4 w-4 shrink-0 text-sky-600" />
-            <span>{telemetry.dragging ? 'Отпустите груз — он начнёт колебаться.' : 'Потяните груз мышью или пальцем и отпустите.'} {isPaused ? 'Опыт приостановлен: запустите его для колебаний.' : 'Масса при оттягивании не меняется.'}</span>
+            <span>{telemetry.dragging ? 'Отпустите груз — он начнёт колебаться.' : 'Потяните груз и отпустите.'} {isPaused ? 'Опыт приостановлен: запустите его для колебаний.' : 'Масса при этом прежняя.'}</span>
           </div>
           <div className="min-h-[380px] flex-1 lg:min-h-[430px]">
             <HookeCanvas
@@ -231,7 +243,7 @@ export const HookeLab: React.FC = () => {
             <div>
               <div className="text-[11px] font-medium text-slate-500">Идеальный период T₀</div>
               <div className="font-mono-tech text-sm font-bold text-slate-800">
-                {telemetry.isBroken ? "—" : `${f.periodS.toFixed(2)} с`}
+                {inWork || telemetry.isBroken ? "—" : `${f.periodS.toFixed(2)} с`}
               </div>
             </div>
           </div>
@@ -275,6 +287,7 @@ export const HookeLab: React.FC = () => {
               mode="scatter-line"
               points={scatterPoints}
               slope={stiffnessNm / 100}
+              showTheory={!inWork}
               maxX={Math.max(25, ...scatterPoints.map(p => Math.ceil(p.x * 1.1)), Math.ceil(f.equilibriumExtensionM * 105))}
               maxY={Math.max(10, ...scatterPoints.map(p => Math.ceil(p.y * 1.1)), Math.ceil(f.gravityN * 1.1))}
               xLabel="Δx, см"
@@ -321,7 +334,7 @@ export const HookeLab: React.FC = () => {
                 type="button"
                 onClick={() => {
                   labAudio.playClick();
-                  setMassGrams((m) => Math.min(3000, m + gAdd));
+                  setMassInput(null);setMassGrams((m) => snapHookeMass(m + gAdd));
                 }}
                 className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-sky-300 hover:bg-sky-50"
               >
@@ -336,29 +349,27 @@ export const HookeLab: React.FC = () => {
                 <span className="font-semibold text-slate-700">Масса груза m (г)</span>
                 <input aria-label="Масса груза, г"
                   type="number"
-                  min={10}
-                  max={5000}
-                  step={10}
-                  value={massGrams}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v > 0) setMassGrams(Math.min(v, 5000));
+                  min={HOOKE_MASS_MIN_G} max={HOOKE_MASS_MAX_G} step={HOOKE_MASS_STEP_G}
+                  value={massInput ?? massGrams}
+                  onChange={(e)=>{
+                    const v=Number(e.target.value);setMassInput(e.target.value);
+                    if(e.target.value.trim() && Number.isFinite(v) && snapHookeMass(v)===v)setMassGrams(v);
                   }}
+                  onBlur={()=>{if(massInput?.trim() && Number.isFinite(Number(massInput)))setMassGrams(snapHookeMass(Number(massInput)));setMassInput(null);}}
+                  onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}
                   className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
                 />
               </div>
               <input aria-label="Масса груза, г"
                 type="range"
-                min={50}
-                max={1200}
-                step={25}
-                value={Math.min(massGrams, 1200)}
-                onChange={(e) => setMassGrams(Number(e.target.value))}
+                min={HOOKE_MASS_MIN_G} max={HOOKE_MASS_MAX_G} step={HOOKE_MASS_STEP_G}
+                value={massGrams}
+                onChange={(e)=>{setMassInput(null);setMassGrams(Number(e.target.value));}}
                 className="h-2 w-full cursor-pointer accent-sky-600"
               />
             </div>
 
-            <div>
+            {inWork ? <p className="rounded-lg bg-slate-50 p-2 text-slate-700">Жёсткость пружины неизвестна. Определите её по трём разным грузам.</p> : <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Жёсткость k (Н/м)</span>
                 <input aria-label="Жёсткость пружины, Н/м"
@@ -383,7 +394,7 @@ export const HookeLab: React.FC = () => {
                 onChange={(e) => setStiffnessNm(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-sky-600"
               />
-            </div>
+            </div>}
 
             <div>
               <div className="mb-1 flex justify-between">
@@ -463,12 +474,12 @@ export const HookeLab: React.FC = () => {
             steps={[
               'Подвесьте груз известной массы m и дождитесь равновесия.',
               'Снимите удлинение Δx по линейке (в метрах: 1 см = 0.01 м) и запишите в таблицу.',
-              'Повторите для 2–3 разных масс и вычислите k = Fтяж / Δx.',
+              'Повторите для трёх разных масс. Для каждой найдите k = Fтяж / Δx, затем вычислите среднее.',
             ]}
             targetLabel="Коэффициент жёсткости пружины k"
             targetUnit="Н/м"
-            referenceValue={stiffnessNm}
-            disabledReason={new Set(currentRecords.map(r => r.massGrams)).size >= 2 ? undefined : 'Снимите минимум два равновесных замера разных масс при одной жёсткости.'}
+            referenceValue={labReference ?? 0}
+            disabledReason={labReference !== null ? undefined : 'Снимите минимум три равновесных замера с разными массами.'}
             tolerancePercent={5}
             hintText="Переведите Δx из сантиметров в метры (разделите на 100), затем разделите Fтяж на Δx."
           />
@@ -534,7 +545,7 @@ export const HookeLab: React.FC = () => {
                         <td className="py-1 pr-2 font-semibold text-sky-700">
                           {r.extensionCm.toFixed(2)}
                         </td>
-                        <td className="py-1 pr-2">{kExp.toFixed(1)}</td>
+                        <td className="py-1 pr-2">{inWork ? "—" : kExp.toFixed(1)}</td>
                         <td className="py-1 text-right">
                           <button
                              aria-label="Удалить замер" type="button"

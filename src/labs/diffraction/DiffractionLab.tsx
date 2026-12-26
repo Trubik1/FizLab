@@ -1,3 +1,5 @@
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { diffraction as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, ClipboardCheck, Eye, Plus, Ruler, Trash2, X } from 'lucide-react';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
@@ -44,18 +46,18 @@ const ReticleSlider:React.FC<ReticleSliderProps>=({side,value,onChange})=>{
 };
 
 export const DiffractionLab:React.FC=()=>{
-  const [mode,setMode]=useState<LabMode>('free'),working=mode==='labwork';
+  const [mode,setMode]=useSavedLabState<LabMode>('diffraction','mode','free',draftSchemas.mode),working=mode==='labwork';
   const [view,setView]=useState<View>('eye');
-  const [freeL,setFreeL]=useState(50),[labL,setLabL]=useState(50);
-  const [freeN,setFreeN]=useState(100),[freeM,setFreeM]=useState(1);
+  const [freeL,setFreeL]=useSavedLabState('diffraction','freeL',50,draftSchemas.freeL),[labL,setLabL]=useSavedLabState('diffraction','labL',50,draftSchemas.labL);
+  const [freeN,setFreeN]=useSavedLabState('diffraction','freeN',100,draftSchemas.freeN),[freeM,setFreeM]=useSavedLabState('diffraction','freeM',1,draftSchemas.freeM);
   const L=working?labL:freeL,N=working?100:freeN,m=working?1:freeM;
   const [showMarkers,setShowMarkers]=useState(true),[showLight,setShowLight]=useState(false);
-  const [edge,setEdge]=useState<SchoolSpectralEdge>('violet');
-  const [markers,setMarkers]=useState<MarkerState>(initialMarkers);
-  const [moved,setMoved]=useState<MoveFlags>(initialFlags);
-  const [recordsByMode,setRecordsByMode]=useState<Record<LabMode,SchoolSpectralMeasurement[]>>({free:[],labwork:[]});
+  const [edge,setEdge]=useSavedLabState<SchoolSpectralEdge>('diffraction','edge','violet',draftSchemas.edge);
+  const [markers,setMarkers]=useSavedLabState<MarkerState>('diffraction','markers',initialMarkers,draftSchemas.markers);
+  const [moved,setMoved]=useSavedLabState<MoveFlags>('diffraction','moved',initialFlags,draftSchemas.moved);
+  const [recordsByMode,setRecordsByMode]=useSavedLabState<Record<LabMode,SchoolSpectralMeasurement[]>>('diffraction','recordsByMode',{free:[],labwork:[]},draftSchemas.recordsByMode);
   const records=recordsByMode[mode].filter(r=>r.linesPerMm===N);
-  const [violetAnswer,setVioletAnswer]=useState(''),[redAnswer,setRedAnswer]=useState('');
+  const [violetAnswer,setVioletAnswer]=useSavedLabState('diffraction','violetAnswer','',draftSchemas.violetAnswer),[redAnswer,setRedAnswer]=useSavedLabState('diffraction','redAnswer','',draftSchemas.redAnswer);
   const [checked,setChecked]=useState<WorkResult|null>(null);
   const completeDistances=completedSchoolDistances(records);
   const ready=completeDistances.length>=2;

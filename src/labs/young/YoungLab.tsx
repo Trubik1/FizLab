@@ -1,10 +1,12 @@
+import { useSavedLabState } from '../../utils/useSavedLabState';
+import { young as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React,{useEffect,useRef,useState} from 'react';
 import { Activity,Focus,Plus,RotateCcw,Trash2,X } from 'lucide-react';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { labAudio } from '../../utils/sound';
-import { computeYoung,youngBrightPeak,youngIntensity,YOUNG_SLIT_WIDTH_UM,type YoungParams } from '../../physics/young';
+import { computeYoung,youngBrightPeak,youngIntensity,estimateYoungWavelengthNm,YOUNG_SLIT_WIDTH_UM,type YoungParams } from '../../physics/young';
 import type { LabMode,LabPreset } from '../types';
 import { drawYoungRig,stripeColor,SCREEN_HALF_MM } from './YoungScene';
 
@@ -91,13 +93,13 @@ function drawProfile(ctx:CanvasRenderingContext2D,width:number,height:number,p:Y
   ctx.fillStyle='#334155';ctx.textAlign='right';ctx.fillText('x, мм',width-8,height-5);
 }
 export const YoungLab:React.FC=()=>{
-  const [mode,setMode]=useState<LabMode>('free');
-  const [free,setFree]=useState<YoungParams>(DEFAULT);
+  const [mode,setMode]=useSavedLabState<LabMode>('young','mode','free',draftSchemas.mode);
+  const [free,setFree]=useSavedLabState<YoungParams>('young','free',DEFAULT,draftSchemas.free);
   const [showRays,setShowRays]=useState(true);
-  const [range,setRange]=useState(15);
-  const [xMm,setXmm]=useState(0);
-  const [order,setOrder]=useState(0);
-  const [recordsByMode,setRecordsByMode]=useState<Record<LabMode,RecordRow[]>>({free:[],labwork:[]});
+  const [range,setRange]=useSavedLabState('young','range',15,draftSchemas.range);
+  const [xMm,setXmm]=useSavedLabState('young','xMm',0,draftSchemas.xMm);
+  const [order,setOrder]=useSavedLabState('young','order',0,draftSchemas.order);
+  const [recordsByMode,setRecordsByMode]=useSavedLabState<Record<LabMode,RecordRow[]>>('young','recordsByMode',{free:[],labwork:[]},draftSchemas.recordsByMode);
   const records=recordsByMode[mode];
   function setRecords(update:RecordRow[]|((rows:RecordRow[])=>RecordRow[])) {
     setRecordsByMode(prev=>({...prev,[mode]:typeof update==='function'?update(prev[mode]):update}));
@@ -106,6 +108,7 @@ export const YoungLab:React.FC=()=>{
   const inWork=mode==='labwork',params=inWork?WORK:free;
   const model=computeYoung(params),I=youngIntensity(params,xMm);
   const xSpan=records.length?Math.max(...records.map(r=>r.order))-Math.min(...records.map(r=>r.order)):0;
+  const measuredLambda=records.length>=2?estimateYoungWavelengthNm(records[0],records[records.length-1],params.separationMm,params.distanceM):null;
   const reason=records.length<3||xSpan<4?'Запишите минимум три разных светлых полосы, между крайними должно быть не менее четырёх интервалов.':undefined;
 
   function clear(){setRecords([]);setMessage(null);setXmm(0);setOrder(0);}
@@ -209,7 +212,7 @@ export const YoungLab:React.FC=()=>{
         {label:'3. Первая нулевая огибающей',symbolic:'a·sinθ = λ',substituted:`θ = arcsin(λ/a), a = ${YOUNG_SLIT_WIDTH_UM} мкм; x = L·tanθ`,result:`${fmt(model.envelopeFirstMinimumMm)} мм`},
       ]}/>:<LabWorkPanel goal="Измерить пространственный период интерференционных полос и определить длину волны неизвестного света."
         steps={['Найдите центральную светлую полосу (m = 0). От неё считайте полосы вправо и влево.','Передвигайте визир по экрану и запишите минимум 3 светлые полосы, например m = −2, 0 и +2. Между крайними полосами — не менее 4 интервалов.','Вычислите средний период Δx = (x₂−x₁)/(m₂−m₁), затем λ ≈ Δx·d/L. Если Δx и d в мм, L в м: λ (нм) = 1000·Δx·d/L.']}
-        targetLabel="Длина волны λ" targetUnit="нм" referenceValue={WORK.wavelengthNm} tolerancePercent={6}
+        targetLabel="Длина волны λ" targetUnit="нм" referenceValue={measuredLambda??0} tolerancePercent={2}
         disabledReason={reason} hintText="Используйте крайние строки измерений, учитывайте количество промежутков и переведите единицы."/>}
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-2 flex items-center justify-between gap-2"><h3 className="text-sm font-bold">Таблица замеров</h3>
