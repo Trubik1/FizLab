@@ -21,7 +21,8 @@ interface PendulumCanvasProps {
   showVectors: boolean;
   resetSignal: number;
   onTelemetry?: (data: PendulumTelemetry, angleDegSample: number) => void;
-  onCycleComplete?: () => void;
+  onCycleComplete?: (crossingS: number) => void;
+  onDisturbance?: () => void;
 }
 
 function drawVector(
@@ -86,6 +87,7 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
   resetSignal,
   onTelemetry,
   onCycleComplete,
+  onDisturbance,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -176,11 +178,15 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
       if (!dragRef.current.active && !isPausedRef.current) {
         const scaledDt = realDt * timeScaleRef.current;
         if (scaledDt > 0.0002) {
-          const res = stepPendulum(simRef.current, curParams, scaledDt);
+          const before = simRef.current;
+          const res = stepPendulum(before, curParams, scaledDt);
           simRef.current = res.nextState;
           if (res.completedFullCycle && onCycleRef.current) {
             labAudio.playTick();
-            onCycleRef.current();
+            // Interpolate the zero crossing within the integration step.
+            const fraction = -before.angleRad / (res.nextState.angleRad - before.angleRad);
+            const crossingS = before.timeS + fraction * (res.nextState.timeS - before.timeS);
+            onCycleRef.current(crossingS);
           }
         }
       }
@@ -380,6 +386,7 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
     const y = e.clientY - rect.top;
     if (Math.hypot(x - dragRef.current.bobX, y - dragRef.current.bobY) < 48) {
       dragRef.current.active = true;
+      onDisturbance?.();
       dragRef.current.pointerId = e.pointerId;
       canvas.setPointerCapture(e.pointerId);
       labAudio.playClick();

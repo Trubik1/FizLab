@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
+import { evaluateAnswer, type AnswerEvaluation } from '../../physics/answerValidation';
 import { CheckCircle2, ClipboardCheck, HelpCircle, AlertCircle } from 'lucide-react';
 import { labAudio } from '../../utils/sound';
 
@@ -11,6 +12,8 @@ interface LabWorkPanelProps {
   referenceValue: number;
   /** Allowed relative error percentage (e.g. 5 means ±5%) */
   tolerancePercent?: number;
+  absoluteTolerance?: number;
+  zeroAbsoluteTolerance?: number;
   hintText: string;
 }
 
@@ -21,16 +24,17 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
   targetUnit,
   referenceValue,
   tolerancePercent = 6,
+  absoluteTolerance,
+  zeroAbsoluteTolerance,
   hintText,
 }) => {
   const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
   const [studentInput, setStudentInput] = useState<string>('');
-  const [checkResult, setCheckResult] = useState<{
-    status: 'ok' | 'close' | 'error';
-    absErr: number;
-    relErr: number;
-    message: string;
-  } | null>(null);
+  const [checkedAnswer, setCheckedAnswer] = useState<{ input: string; reference: number; result: AnswerEvaluation } | null>(null);
+  const inputId = useId();
+  const checkResult = checkedAnswer?.input === studentInput && checkedAnswer.reference === referenceValue
+    ? checkedAnswer.result : null;
+  const doneCount = steps.filter((_, idx) => checkedSteps[idx]).length;
 
   const toggleStep = (idx: number): void => {
     labAudio.playClick();
@@ -39,46 +43,23 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
 
   const handleCheck = (e: React.FormEvent): void => {
     e.preventDefault();
-    const parsed = Number(studentInput.replace(',', '.'));
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      setCheckResult({
-        status: 'error',
-        absErr: 0,
-        relErr: 0,
-        message: 'Введите положительное числовое значение.',
-      });
-      return;
-    }
-
-    const absErr = Math.abs(parsed - referenceValue);
-    const relErr = referenceValue > 0 ? (absErr / referenceValue) * 100 : 0;
-
-    if (relErr <= tolerancePercent) {
-      labAudio.playSuccess();
-      setCheckResult({
-        status: 'ok',
-        absErr,
-        relErr,
-        message: `Отлично! Результат в пределах допустимой погрешности (±${tolerancePercent}%).`,
-      });
-    } else if (relErr <= tolerancePercent * 2.2) {
-      labAudio.playClick();
-      setCheckResult({
-        status: 'close',
-        absErr,
-        relErr,
-        message: 'Близко к истине, но погрешность великовата. Проверьте округление и единицы СИ.',
-      });
-    } else {
-      labAudio.playClick();
-      setCheckResult({
-        status: 'error',
-        absErr,
-        relErr,
-        message: `Значение отличается от эталона (${referenceValue.toFixed(2)} ${targetUnit}). ${hintText}`,
-      });
-    }
+    const result = evaluateAnswer(studentInput, referenceValue, {
+      relativePercent: tolerancePercent,
+      absolute: absoluteTolerance,
+      zeroAbsolute: zeroAbsoluteTolerance,
+    });
+    setCheckedAnswer({ input: studentInput, reference: referenceValue, result });
+    if (result.status === 'ok') labAudio.playSuccess();
+    else labAudio.playClick();
   };
+
+  const message = checkResult?.status === 'invalid'
+    ? 'Введите конечное числовое значение. Можно использовать знак минус и десятичную запятую.'
+    : checkResult?.status === 'ok'
+      ? `Отлично! Результат в пределах допустимой погрешности (${checkResult.allowedAbsolute !== null ? `±${checkResult.allowedAbsolute} ${targetUnit}` : `±${tolerancePercent}%`}).`
+      : checkResult?.status === 'close'
+        ? 'Близко к истине, но погрешность великовата. Проверьте округление и единицы.'
+        : hintText;
 
   return (
     <div className="rounded-2xl border border-sky-200 bg-white p-4 shadow-sm">
@@ -93,9 +74,10 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
 
       {/* Step-by-step checklist */}
       <div className="mb-4 space-y-1.5">
-        <div className="text-[11px] font-bold tracking-wide text-slate-700 uppercase">
-          Порядок выполнения
+        <div className="flex items-center justify-between text-[11px] font-bold tracking-wide text-slate-700">
+          <span>Порядок выполнения</span><span>{doneCount} из {steps.length}</span>
         </div>
+        <progress aria-label="Выполнение работы" value={doneCount} max={steps.length} className="h-1.5 w-full accent-emerald-600" />
         {steps.map((step, idx) => {
           const done = Boolean(checkedSteps[idx]);
           return (
@@ -103,6 +85,7 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
               key={step}
               type="button"
               onClick={() => toggleStep(idx)}
+              aria-pressed={done}
               className={`flex w-full items-start gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition ${
                 done
                   ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
@@ -126,17 +109,18 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
 
       {/* Answer & Error Verification */}
       <form onSubmit={handleCheck} className="border-t border-slate-100 pt-3">
-        <label className="mb-1.5 block text-xs font-semibold text-slate-800">
-          Итоговый ответ: {targetLabel} ({targetUnit})
+        <label htmlFor={inputId} className="mb-1.5 block text-xs font-semibold text-slate-800">
+          Итоговый ответ: {targetLabel} {targetUnit ? `(${targetUnit})` : ''}
         </label>
         <div className="flex gap-2">
           <input
+            id={inputId}
             type="text"
             inputMode="decimal"
-            placeholder={`Например: ${referenceValue.toFixed(1)}`}
+            placeholder="Введите результат"
             value={studentInput}
-            onChange={(e) => setStudentInput(e.target.value)}
-            className="font-mono-tech flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-900 focus:border-sky-500 focus:outline-none"
+            onChange={(e) => { setStudentInput(e.target.value); setCheckedAnswer(null); }}
+            className="font-mono-tech min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-900 focus:border-sky-500 focus:outline-none"
           />
           <button
             type="submit"
@@ -148,6 +132,7 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
 
         {checkResult && (
           <div
+            role="status"
             className={`mt-3 rounded-xl border p-3 text-xs ${
               checkResult.status === 'ok'
                 ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
@@ -165,13 +150,13 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
               )}
               <div>
-                <p className="font-semibold">{checkResult.message}</p>
-                {checkResult.relErr > 0 || checkResult.status === 'ok' ? (
+                <p className="font-semibold">{message}</p>
+                {checkResult.status !== 'invalid' ? (
                   <div className="font-mono-tech mt-1.5 flex flex-wrap gap-3 text-[11px] tabular-nums opacity-90">
                     <span>
-                      Δабс = {checkResult.absErr.toFixed(2)} {targetUnit}
+                      Δабс = {checkResult.absoluteError.toPrecision(3)} {targetUnit}
                     </span>
-                    <span>ε = {checkResult.relErr.toFixed(1)}%</span>
+                    <span>ε = {checkResult.relativeError === null ? 'не применяется' : `${checkResult.relativeError.toFixed(1)}%`}</span>
                   </div>
                 ) : null}
               </div>

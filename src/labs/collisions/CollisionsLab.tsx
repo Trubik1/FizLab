@@ -163,7 +163,8 @@ export const CollisionsLab: React.FC = () => {
             mode="energy-bars"
             potentialJ={tel.collided ? outcome.heatLossJ : 0}
             kineticJ={currentKineticJ}
-            totalJ={Math.max(0.1, outcome.kBeforeJ)}
+            totalJ={outcome.kBeforeJ}
+            labels={['Q (теплота)', 'K (кинет.)', 'Eдо (энергия)']}
           />
         </section>
       </div>
@@ -281,7 +282,8 @@ export const CollisionsLab: React.FC = () => {
             ]}
             targetLabel="Суммарный импульс после удара Pпосле"
             targetUnit="кг·м/с"
-            referenceValue={Math.abs(outcome.pAfter) < 0.01 ? 0.01 : outcome.pAfter}
+            referenceValue={outcome.pAfter}
+            zeroAbsoluteTolerance={0.01}
             tolerancePercent={5}
             hintText="Суммарный импульс замкнутой системы сохраняется: Pпосле = m₁u₁ + m₂u₂."
           />

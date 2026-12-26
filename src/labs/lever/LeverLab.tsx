@@ -290,7 +290,7 @@ export const LeverLab: React.FC = () => {
             mode="energy-bars"
             potentialJ={metrics.moment1Nm}
             kineticJ={metrics.moment2Nm}
-            totalJ={Math.max(1, metrics.moment1Nm, metrics.moment2Nm)}
+            totalJ={Math.max(metrics.moment1Nm, metrics.moment2Nm)}
             labels={['M₁ (лево)', 'M₂ (право)', 'Макс. момент']}
             unit="Н·м"
           />

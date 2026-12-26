@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, Play, Plus, RotateCcw, Square, Timer, Trash2, X } from 'lucide-react';
+import React, { useCallback, useRef, useState } from 'react';
+import { emptyMeasurement, measuredPeriod, registerCrossing, startMeasurement, stopMeasurement, tickMeasurement, TARGET_CYCLES, pendulumRecordsCsv, type PendulumRecord } from '../../physics/pendulumMeasurement';
+import { Activity, Download, Play, Plus, RotateCcw, Square, Timer, Trash2, X } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
@@ -8,15 +9,6 @@ import type { PendulumParams } from '../../physics/pendulum';
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 import { PendulumCanvas, type PendulumTelemetry } from './PendulumCanvas';
-
-interface PendulumRecord {
-  id: number;
-  lengthM: number;
-  massGrams: number;
-  cycles: number;
-  elapsedS: number;
-  measuredPeriodS: number;
-}
 
 const PENDULUM_PRESETS: LabPreset[] = [
   {
@@ -47,10 +39,11 @@ export const PendulumLab: React.FC = () => {
   const [resetSignal, setResetSignal] = useState<number>(0);
   const [chartView, setChartView] = useState<'angle' | 'energy'>('angle');
 
-  // Built-in interactive stopwatch & automatic oscillation counter
-  const [stopwatchRunning, setStopwatchRunning] = useState<boolean>(false);
-  const [stopwatchS, setStopwatchS] = useState<number>(0);
-  const [cycleCount, setCycleCount] = useState<number>(0);
+  const [measurement, setMeasurement] = useState(emptyMeasurement);
+  const stopwatchRunning = measurement.phase === 'waiting' || measurement.phase === 'running';
+  const stopwatchS = measurement.elapsedS;
+  const cycleCount = measurement.cycles;
+  const measuredT = measuredPeriod(measurement);
 
   const params: PendulumParams = {
     lengthM,
@@ -72,44 +65,40 @@ export const PendulumLab: React.FC = () => {
   });
 
   const [samples, setSamples] = useState<number[]>([]);
+  const lastSampleTime = useRef(-1);
   const [records, setRecords] = useState<PendulumRecord[]>([]);
 
-  // Stopwatch ticker synced with simulation speed
-  useEffect(() => {
-    if (!stopwatchRunning || isPaused) return;
-    let last = performance.now();
-    const id = window.setInterval(() => {
-      const now = performance.now();
-      const dt = ((now - last) / 1000) * timeScale;
-      last = now;
-      setStopwatchS((t) => t + dt);
-    }, 50);
-    return () => window.clearInterval(id);
-  }, [stopwatchRunning, isPaused, timeScale]);
+  const resetMeasurement = useCallback(() => {
+    setMeasurement(emptyMeasurement());
+  }, []);
 
   const handleTelemetry = useCallback((data: PendulumTelemetry, angleSample: number) => {
     setTelemetry(data);
-    setSamples((prev) => [...prev.slice(-119), angleSample]);
-  }, []);
+    const previousTime = lastSampleTime.current;
+    if (data.simTimeS !== previousTime) {
+      lastSampleTime.current = data.simTimeS;
+      // Pausing must freeze the curve, not append an artificial horizontal line.
+      setSamples((prev) => data.simTimeS < previousTime ? [angleSample] : [...prev.slice(-119), angleSample]);
+    }
+    setMeasurement((current) => tickMeasurement(current, data.simTimeS));
+  }, [setTelemetry, setSamples, setMeasurement]);
 
-  const handleCycleComplete = useCallback(() => {
-    setCycleCount((n) => n + 1);
+  const handleCycleComplete = useCallback((crossingS: number) => {
+    setMeasurement((current) => registerCrossing(current, crossingS));
   }, []);
 
   const handleApplyPreset = (presetId: string): void => {
     labAudio.playClick();
     setIsPaused(false);
+    resetMeasurement();
+    setSamples([]);
     if (presetId === 'short') {
       setLengthM(0.5);
       setInitialAngleDeg(15);
-      setCycleCount(0);
-      setStopwatchS(0);
       setResetSignal((n) => n + 1);
     } else if (presetId === 'long') {
       setLengthM(1.4);
       setInitialAngleDeg(15);
-      setCycleCount(0);
-      setStopwatchS(0);
       setResetSignal((n) => n + 1);
     } else if (presetId === 'mass-test') {
       setMassGrams((m) => (m >= 600 ? 150 : m * 2));
@@ -117,22 +106,29 @@ export const PendulumLab: React.FC = () => {
   };
 
   const handleAddRecord = (): void => {
+    if (measuredT === null) return;
     labAudio.playRecord();
-    const measuredT =
-      cycleCount > 0 && stopwatchS > 0.1
-        ? stopwatchS / cycleCount
-        : telemetry.metrics.periodTheoreticalS;
     setRecords((prev) => [
       {
         id: Date.now(),
         lengthM,
         massGrams,
-        cycles: cycleCount > 0 ? cycleCount : 1,
-        elapsedS: stopwatchS > 0.1 ? stopwatchS : measuredT,
+        cycles: cycleCount,
+        elapsedS: measurement.completeElapsedS,
         measuredPeriodS: measuredT,
       },
       ...prev.slice(0, 9),
     ]);
+  };
+
+  const exportRecords = (): void => {
+    const blob = new Blob([pendulumRecordsCsv(records)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'FizLab-период-маятника.csv';
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const m = telemetry.metrics;
@@ -170,9 +166,8 @@ export const PendulumLab: React.FC = () => {
             onReset={() => {
               labAudio.playClick();
               setIsPaused(false);
-              setCycleCount(0);
-              setStopwatchS(0);
-              setStopwatchRunning(false);
+              resetMeasurement();
+              setSamples([]);
               setResetSignal((n) => n + 1);
             }}
           />
@@ -187,6 +182,7 @@ export const PendulumLab: React.FC = () => {
               resetSignal={resetSignal}
               onTelemetry={handleTelemetry}
               onCycleComplete={handleCycleComplete}
+              onDisturbance={resetMeasurement}
             />
           </div>
 
@@ -221,7 +217,7 @@ export const PendulumLab: React.FC = () => {
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Activity className="h-4 w-4 text-sky-600" />
-              <h3 className="text-xs font-bold tracking-wide text-slate-800 uppercase">
+              <h3 className="text-xs font-bold tracking-wide text-slate-800">
                 {chartView === 'angle'
                   ? 'График угла отклонения α(t), °'
                   : 'Превращение энергии Eп ↔ Eк'}
@@ -263,7 +259,7 @@ export const PendulumLab: React.FC = () => {
               mode="energy-bars"
               potentialJ={m.potentialEnergyJ}
               kineticJ={m.kineticEnergyJ}
-              totalJ={Math.max(0.005, m.totalEnergyJ)}
+              totalJ={m.totalEnergyJ}
             />
           )}
         </section>
@@ -292,7 +288,7 @@ export const PendulumLab: React.FC = () => {
                 type="button"
                 onClick={() => {
                   labAudio.playClick();
-                  setStopwatchRunning((r) => !r);
+                  setMeasurement((current) => stopwatchRunning ? stopMeasurement(current) : startMeasurement());
                 }}
                 className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition ${
                   stopwatchRunning
@@ -314,17 +310,22 @@ export const PendulumLab: React.FC = () => {
                 type="button"
                 onClick={() => {
                   labAudio.playClick();
-                  setStopwatchRunning(false);
-                  setStopwatchS(0);
-                  setCycleCount(0);
+                  resetMeasurement();
                 }}
                 title="Обнулить секундомер"
+                aria-label="Обнулить секундомер"
                 className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
+          <p className="mt-2 text-xs leading-relaxed text-slate-700" role="status">
+            {measurement.phase === 'waiting' ? 'Ожидаем прохождения положения равновесия для начала замера. Если груз неподвижен, отклоните его и запустите секундомер снова.'
+              : measurement.phase === 'running' ? `Замер: ${cycleCount} из ${TARGET_CYCLES} полных колебаний.`
+              : measuredT !== null ? `Замер завершён: T = ${measuredT.toFixed(2)} с. Внесите его в таблицу.`
+              : 'Запустите секундомер: он автоматически измерит 10 полных колебаний. Можно остановить раньше.'}
+          </p>
         </div>
 
         {/* Parameters */}
@@ -343,7 +344,7 @@ export const PendulumLab: React.FC = () => {
                   value={lengthM}
                   onChange={(e) => {
                     const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 0.1) setLengthM(Math.min(v, 3));
+                    if (Number.isFinite(v) && v >= 0.1) { setLengthM(Math.min(v, 3)); resetMeasurement(); setSamples([]); }
                   }}
                   className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
                 />
@@ -354,7 +355,7 @@ export const PendulumLab: React.FC = () => {
                 max={2.0}
                 step={0.05}
                 value={Math.min(lengthM, 2.0)}
-                onChange={(e) => setLengthM(Number(e.target.value))}
+                onChange={(e) => { setLengthM(Number(e.target.value)); resetMeasurement(); setSamples([]); }}
                 className="h-2 w-full cursor-pointer accent-sky-600"
               />
             </div>
@@ -370,7 +371,7 @@ export const PendulumLab: React.FC = () => {
                   value={massGrams}
                   onChange={(e) => {
                     const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 10) setMassGrams(Math.min(v, 3000));
+                    if (Number.isFinite(v) && v >= 10) { setMassGrams(Math.min(v, 3000)); resetMeasurement(); }
                   }}
                   className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700"
                 />
@@ -381,7 +382,7 @@ export const PendulumLab: React.FC = () => {
                 max={1000}
                 step={25}
                 value={Math.min(massGrams, 1000)}
-                onChange={(e) => setMassGrams(Number(e.target.value))}
+                onChange={(e) => { setMassGrams(Number(e.target.value)); resetMeasurement(); }}
                 className="h-2 w-full cursor-pointer accent-emerald-600"
               />
             </div>
@@ -399,6 +400,8 @@ export const PendulumLab: React.FC = () => {
                 value={initialAngleDeg}
                 onChange={(e) => {
                   setInitialAngleDeg(Number(e.target.value));
+                  resetMeasurement();
+                  setSamples([]);
                   setResetSignal((n) => n + 1);
                 }}
                 className="h-2 w-full cursor-pointer accent-sky-600"
@@ -431,7 +434,7 @@ export const PendulumLab: React.FC = () => {
             goal="Измерить период колебаний нитяного маятника с помощью секундомера и проверить формулу T = 2π√(l/g)."
             steps={[
               'Задайте длину нити l (например, 0.80 м) и отклоните маятник на небольшой угол (10–15°).',
-              'Нажмите «Старт» на секундомере и отсчитайте N = 10 полных колебаний.',
+              'Нажмите «Старт» и дождитесь автоматического замера N = 10 полных колебаний.',
               'Вычислите период T = t / N и введите результат ниже для проверки погрешности.',
             ]}
             targetLabel="Период колебаний маятника T"
@@ -450,11 +453,23 @@ export const PendulumLab: React.FC = () => {
               <button
                 type="button"
                 onClick={handleAddRecord}
-                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+                disabled={measuredT === null}
+                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" />
                 В таблицу
               </button>
+              {records.length > 0 && (
+                <button
+                  type="button"
+                  onClick={exportRecords}
+                  title="Скачать таблицу CSV"
+                  aria-label="Скачать таблицу CSV"
+                  className="rounded-lg border border-slate-200 p-1.5 text-sky-700 hover:bg-sky-50"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                </button>
+              )}
               {records.length > 0 && (
                 <button
                   type="button"
@@ -478,6 +493,7 @@ export const PendulumLab: React.FC = () => {
                   <th className="py-1 pr-2">l, м</th>
                   <th className="py-1 pr-2">m, г</th>
                   <th className="py-1 pr-2">N</th>
+                  <th className="py-1 pr-2">t, с</th>
                   <th className="py-1 pr-2">T, с</th>
                   <th className="py-1 text-right">×</th>
                 </tr>
@@ -485,8 +501,8 @@ export const PendulumLab: React.FC = () => {
               <tbody className="font-mono-tech divide-y divide-slate-100">
                 {records.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-4 text-center font-sans text-slate-400">
-                      Нажмите «В таблицу», чтобы зафиксировать замер
+                    <td colSpan={6} className="py-4 text-center font-sans text-slate-400">
+                      Сначала выполните замер секундомером, затем добавьте результат
                     </td>
                   </tr>
                 ) : (
@@ -495,6 +511,7 @@ export const PendulumLab: React.FC = () => {
                       <td className="py-1 pr-2">{r.lengthM.toFixed(2)}</td>
                       <td className="py-1 pr-2">{r.massGrams}</td>
                       <td className="py-1 pr-2">{r.cycles}</td>
+                      <td className="py-1 pr-2">{r.elapsedS.toFixed(2)}</td>
                       <td className="py-1 pr-2 font-semibold text-emerald-600">
                         {r.measuredPeriodS.toFixed(2)}
                       </td>

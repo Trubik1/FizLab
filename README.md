@@ -1,32 +1,45 @@
-# React + TypeScript + Vite
+# ФизЛаб — виртуальные лабораторные работы
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Интерактивное учебное приложение для изучения физики и астрономии в 9–11 классах. В нём можно менять параметры опыта, наблюдать движение и силы, снимать показания, строить графики и проверять собственные вычисления.
 
-Currently, two official plugins are available:
+## Эксперименты
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+| Раздел | Лабораторные работы |
+| --- | --- |
+| Механика | Закон Архимеда, закон Гука, нитяной маятник, сохранение импульса, наклонная плоскость, равновесие рычага |
+| Электричество и магнетизм | Закон Ома для полной цепи, плоский конденсатор, генератор тока |
+| Термодинамика и МКТ | Изопроцессы газа, влажность и точка росы, тепловая машина |
+| Оптика и волны | Тонкие линзы, преломление и полное внутреннее отражение, дифракционная решётка |
+| Кванты, ядро и астрономия | Внешний фотоэффект, спектр водорода, радиоактивный распад, законы Кеплера, фазы Луны и затмения |
 
-## React Compiler
+Все 20 стендов доступны из каталога. Режим **Свободный опыт** предназначен для экспериментов с параметрами, а **Лабораторная работа** содержит цель, пошаговую методику и проверку результата.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Для опыта с маятником секундомер синхронизирован со временем симуляции. Замер начинается при прохождении положения равновесия в одном направлении и заканчивается после десяти полных колебаний либо раньше по кнопке «Стоп». Таблица включает измеренное время, число колебаний и период; её можно скачать в CSV для Excel. Теоретическое значение периода не подменяет результат измерения.
 
-## Expanding the Oxlint configuration
+## Запуск
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+Понадобится Node.js 24 и npm.
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```sh
+npm ci
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Vite укажет адрес локального приложения. Для production-сборки:
+
+```sh
+npm run build
+npm run preview
+```
+
+После установки зависимостей расчёты и визуализация выполняются локально, без сервера приложений, аккаунтов и внешних API. Для работы без интернета запустите локальный сервер или разместите папку `dist` на локальном веб-сервере.
+
+## Проверки
+
+```sh
+npm test       # регрессионные тесты математических расчётов и замеров
+npm run lint   # проверка исходного кода Oxlint
+npm run build  # проверка TypeScript и production-сборка
+```
+
+Расчётные модели находятся в `src/physics/`, отдельные лаборатории — в `src/labs/`, общий реестр — в `src/labs/registry.ts`. Графики и инструменты реализованы на HTML Canvas, интерфейс — React, TypeScript и Tailwind CSS. Подробнее: [руководство по проекту](PROJECT_GUIDE.md).

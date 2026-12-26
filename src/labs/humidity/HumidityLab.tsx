@@ -372,7 +372,7 @@ export const HumidityLab: React.FC = () => {
             targetLabel="Точка росы Tросы"
             targetUnit="°C"
             referenceValue={res.dewPointC}
-            tolerancePercent={6}
+            absoluteTolerance={0.5}
             hintText="Заметьте температуру, при которой статус меняется на «Конденсат!»."
           />
         )}

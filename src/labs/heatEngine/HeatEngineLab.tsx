@@ -341,7 +341,7 @@ export const HeatEngineLab: React.FC = () => {
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="mb-2 flex items-center gap-2">
             <Activity className="h-4 w-4 text-sky-600" />
-            <h3 className="text-xs font-bold tracking-wide text-slate-800 uppercase">
+            <h3 className="text-xs font-bold tracking-wide text-slate-800">
               Энергетический баланс: A и |Qотв| из Qподв
             </h3>
           </div>
@@ -349,7 +349,7 @@ export const HeatEngineLab: React.FC = () => {
             mode="energy-bars"
             potentialJ={metrics.workCycleJ}
             kineticJ={metrics.qOutJ}
-            totalJ={Math.max(1, metrics.qInJ)}
+            totalJ={metrics.qInJ}
             labels={['A (работа)', '|Qотв| (отдано)', 'Qподв (получено)']}
             unit="Дж"
           />

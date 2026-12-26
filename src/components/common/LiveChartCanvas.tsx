@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 interface WaveformChartProps {
   mode: 'waveform';
@@ -39,21 +39,33 @@ export type LiveChartProps = WaveformChartProps | ScatterLineChartProps | Energy
 export const LiveChartCanvas: React.FC<LiveChartProps> = (props) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [width, setWidth] = useState(220);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const resize = () => setWidth(Math.max(1, Math.floor(container.clientWidth)));
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
+    if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const rect = container.getBoundingClientRect();
-    const width = Math.max(220, Math.floor(rect.width));
     const height = 128;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    canvas.width = Math.floor(width * dpr);
-    canvas.height = Math.floor(height * dpr);
+    const pixelWidth = Math.floor(width * dpr);
+    const pixelHeight = Math.floor(height * dpr);
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
+    }
     canvas.style.width = `${width}px`;
     canvas.style.height = `${height}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -65,7 +77,7 @@ export const LiveChartCanvas: React.FC<LiveChartProps> = (props) => {
     const padRight = 14;
     const padTop = 14;
     const padBottom = 22;
-    const plotW = width - padLeft - padRight;
+    const plotW = Math.max(1, width - padLeft - padRight);
     const plotH = height - padTop - padBottom;
 
     // Grid
@@ -191,7 +203,7 @@ export const LiveChartCanvas: React.FC<LiveChartProps> = (props) => {
       const barH = 20;
       const gap = 14;
       const barStartX = padLeft + 84;
-      const barMaxW = Math.max(40, width - barStartX - 72);
+      const barMaxW = Math.max(1, width - barStartX - 72);
       bars.forEach((b, idx) => {
         const y = padTop + idx * (barH + gap);
         const w = Math.min(1, Math.max(0, b.val / scaleMax)) * barMaxW;
@@ -220,11 +232,11 @@ export const LiveChartCanvas: React.FC<LiveChartProps> = (props) => {
         ctx.fillText(`${b.val.toFixed(2)} ${unit}`, width - 6, y + barH / 2);
       });
     }
-  }, [props]);
+  }, [props, width]);
 
   return (
-    <div ref={containerRef} className="w-full overflow-hidden rounded-lg border border-slate-100">
-      <canvas ref={canvasRef} className="block w-full" />
+    <div ref={containerRef} className="min-w-0 w-full overflow-hidden rounded-lg border border-slate-100">
+      <canvas ref={canvasRef} className="block w-full" role="img" aria-label={props.mode === 'waveform' ? `График (${props.unitLabel})` : props.mode === 'scatter-line' ? `График ${props.yLabel} от ${props.xLabel}` : 'Диаграмма величин'} />
     </div>
   );
 };
