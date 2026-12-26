@@ -1,5 +1,5 @@
 import { Activity, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, FlaskConical, Volume2, VolumeX, BookOpen, Bookmark, Menu, X, Search, ChevronRight } from 'lucide-react';
+import { ArrowLeft, Volume2, VolumeX, Menu, X, Search, ChevronRight } from 'lucide-react';
 import { SelfCheck } from './components/SelfCheck';
 import { labTheory } from './labs/theory';
 import { matchesCatalogSearch } from './components/catalogSearch';
@@ -7,6 +7,8 @@ import './Workspace.css';
 import { HomeCatalog } from './components/HomeCatalog';
 import { WorkDraftProvider } from './components/common/LabWorkPanel';
 import { MobileWorkspaceNav } from './components/common/MobileWorkspaceNav';
+import { WorkspaceExperience } from './components/common/WorkspaceExperience';
+import { labStartTips } from './components/common/labStartTips';
 import { LAB_REGISTRY } from './labs/registry';
 import { labAudio } from './utils/sound';
 
@@ -32,14 +34,6 @@ export function App() {
     setSoundEnabled(enabled);
     try { window.localStorage.setItem('fizlab-sound', enabled ? 'on' : 'off'); } catch { /* optional preference */ }
   };
-  const [favorites, setFavorites] = useState<string[]>(() => {
-    try {const saved:unknown = JSON.parse(localStorage.getItem('physlab.favorites') ?? '[]'); return Array.isArray(saved) ? saved.filter(id => typeof id === 'string' && LAB_REGISTRY.some(l=>l.id===id)) : [];} catch { return []; }
-  });
-  const toggleFavorite = (id: string) => setFavorites(prev => {
-    const next = prev.includes(id) ? prev.filter(value=>value!==id) : [...prev,id];
-    try { localStorage.setItem('physlab.favorites',JSON.stringify(next)); } catch {/* optional */}
-    return next;
-  });
   const menu = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState('');
   const activeLabId = route.active;
@@ -111,16 +105,12 @@ export function App() {
   }, [activeLab]);
   const categories = [...new Set(LAB_REGISTRY.map(l=>l.category))];
   const visibleLabs = LAB_REGISTRY.filter(l=>l.component && matchesCatalogSearch(query,[l.title,l.subtitle,l.category,l.grade]));
-  const showTheory = () => {
-    const panel = mainRef.current?.querySelector<HTMLDetailsElement>('[data-active="true"] details.workspace-theory');
-    if(panel) {panel.open = true;panel.querySelector('summary')?.focus({preventScroll:true});panel.scrollIntoView({block:'start'});}
-  };
 
   return (
     <div className={activeLab ? "workspace overflow-x-clip" : "min-h-svh w-full overflow-x-clip"}>
       {activeLab && <header className="workspace-header">
         <button type="button" className="workspace-brand" aria-label="ФизЛаб — к каталогу опытов" onClick={openCatalog}>
-          <span className="workspace-logo"><FlaskConical size={22} aria-hidden="true"/></span><strong>ФизЛаб</strong>
+          <strong>ФизЛаб</strong>
         </button>
         <button type="button" className="workspace-catalog-link" aria-label="К списку опытов" onClick={openCatalog}><ArrowLeft size={17} aria-hidden="true"/> <span>Каталог</span></button>
         <button type="button" className="workspace-sound" aria-label={soundEnabled ? 'Выключить звук' : 'Включить звук'} onClick={toggleSound}>{soundEnabled ? <Volume2 size={20}/> : <VolumeX size={20}/>}</button>
@@ -143,7 +133,7 @@ export function App() {
       </dialog>}
       <main ref={mainRef} className={activeLab ? "workspace-main" : ""}>
         <Activity mode={activeLabId===null?'visible':'hidden'}>
-          <div data-catalog><HomeCatalog onSelectLab={openLab} favorites={favorites} toggleFavorite={toggleFavorite} soundEnabled={soundEnabled} toggleSound={toggleSound}/></div>
+          <div data-catalog><HomeCatalog onSelectLab={openLab}/></div>
         </Activity>
         {route.visited.map(id=>{
           const lab=LAB_REGISTRY.find(l=>l.id===id);
@@ -153,13 +143,9 @@ export function App() {
             <Activity key={id} mode={activeLabId===id?'visible':'hidden'}>
               <div data-lab={id} data-active={activeLabId===id}>
                 <header className="workspace-title">
-                  <div><p className="workspace-context">{lab.category}<span aria-hidden="true">/</span>{lab.grade}</p><h1 tabIndex={-1} data-workspace-heading>{lab.title}</h1></div>
-                  <div className="workspace-actions">
-                    {theory && <button className="workspace-theory-link" onClick={showTheory}><BookOpen size={16}/>Теория и задание</button>}
-                    <button aria-label={favorites.includes(id)?'Убрать из избранного':'В избранное'} aria-pressed={favorites.includes(id)} onClick={()=>toggleFavorite(id)}><Bookmark size={18} fill={favorites.includes(id)?'currentColor':'none'}/></button>
-                  </div>
+                  <div><p className="workspace-context">{lab.category}<span aria-hidden="true">/</span>{lab.grade}</p><h1 tabIndex={-1} data-workspace-heading>{lab.title}</h1><p className="workspace-start-tip"><strong>Попробуйте:</strong> {labStartTips[id] ?? "Измените параметр и проследите за показаниями прибора."}</p></div>
                 </header>
-                <WorkDraftProvider><Component /></WorkDraftProvider>
+                <WorkDraftProvider><WorkspaceExperience labId={id}><Component /></WorkspaceExperience></WorkDraftProvider>
                 {theory && <details className="workspace-theory">
                   <summary>Теория и задание</summary><div className="workspace-theory-content"><div><h2>Как это работает</h2><p>{theory.concept}</p></div><div><h2>Проверьте на стенде</h2><p>{theory.tryIt}</p></div></div><SelfCheck labId={id}/>
                 </details>}

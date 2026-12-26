@@ -7,6 +7,7 @@ import {
   archimedesRunId,
   achievableSuspendedFraction,
   computeLiquidSurfaceYNorm,
+  computeImmersion,
   VOLUME_TO_NORM,
   type LiquidSpec,
   type MaterialSpec,
@@ -33,6 +34,7 @@ interface ArchimedesCanvasProps {
   isPaused: boolean;
   resetSignal: number;
   onTelemetry?: (data: ArchimedesTelemetry) => void;
+  onImmersionChange: (fraction: number) => void;
 }
 
 function drawForceArrow(
@@ -105,9 +107,14 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
   isPaused,
   resetSignal,
   onTelemetry,
+  onImmersionChange,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const targetRef = useRef<HTMLDivElement | null>(null);
+  const geometryRef = useRef({ vesselHeight: 1 });
+  const dragRef = useRef<{ id: number; pointerY: number; bodyY: number; vesselHeight: number } | null>(null);
+  const [dragging, setDragging] = React.useState(false);
 
   const paramsRef = useRef(params);
   const liquidRef = useRef(liquid);
@@ -118,6 +125,7 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
   const onTelemetryRef = useRef(onTelemetry);
 
   useEffect(() => {
+    if (!params.isSuspended && dragRef.current) { dragRef.current = null; setDragging(false); }
     paramsRef.current = params;
     liquidRef.current = liquid;
     materialRef.current = material;
@@ -139,8 +147,49 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
     if (resetSignal !== lastReset.current) {
       lastReset.current = resetSignal;
       simRef.current = { yNorm: 0.24, velocityNorm: 0 };
+      dragRef.current = null;
+      setDragging(false);
     }
   }, [resetSignal]);
+
+  // Moving the hanging body changes the requested submerged fraction. The
+  // surface rises as water is displaced; invert the same model the bench uses.
+  // A thread suspends but cannot force a buoyant body under the surface.
+  const adjustImmersion = (requested: number) => {
+    const current = paramsRef.current;
+    if (!current.isSuspended) return;
+    const target = Math.round(Math.max(0, Math.min(1, requested)) * 100) / 100;
+    const next = { ...current, targetSubmergedFraction: target };
+    paramsRef.current = next;
+    const achievable = achievableSuspendedFraction(next);
+    simRef.current = {
+      yNorm: computeLiquidSurfaceYNorm(next.bodyVolumeCm3 * achievable) + (achievable - .5) * BODY_HEIGHT_NORM,
+      velocityNorm: 0,
+    };
+    onImmersionChange(target);
+  };
+  const endDrag = (id: number) => {
+    if (dragRef.current?.id !== id) return;
+    dragRef.current = null;
+    setDragging(false);
+  };
+  const pointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!paramsRef.current.isSuspended || dragRef.current || event.button !== 0 || !event.isPrimary) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const vesselHeight = geometryRef.current.vesselHeight * rect.height / Math.max(1, canvas.clientHeight);
+    dragRef.current = { id: event.pointerId, pointerY: event.clientY, bodyY: simRef.current.yNorm, vesselHeight };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragging(true);
+    event.preventDefault();
+  };
+  const pointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.id !== event.pointerId || !paramsRef.current.isSuspended) return;
+    const y = drag.bodyY + (event.clientY - drag.pointerY) / drag.vesselHeight;
+    adjustImmersion(computeImmersion(y, paramsRef.current.bodyVolumeCm3).fraction);
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -204,7 +253,7 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
           forces: stepRes.forces,
           liquidLevelMl,
           runId: archimedesRunId(curParams),
-          stable: curParams.isSuspended ? Math.abs(stepRes.forces.submergedFraction - achievableSuspendedFraction(curParams)) < 0.005 : Math.abs(stepRes.nextState.velocityNorm) < 0.003,
+          stable: curParams.isSuspended ? !dragRef.current && Math.abs(stepRes.forces.submergedFraction - achievableSuspendedFraction(curParams)) < 0.005 : Math.abs(stepRes.nextState.velocityNorm) < 0.003,
         });
       }
 
@@ -278,6 +327,16 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
       const bodyCenterY = normToY(simRef.current.yNorm);
       const bodyX = centerX - bodyW / 2;
       const bodyY = bodyCenterY - bodyH / 2;
+      geometryRef.current.vesselHeight = vesselH;
+      if (targetRef.current) {
+        const hitWidth = Math.max(44, bodyW + 12);
+        const hitHeight = Math.max(44, bodyH + 10);
+        Object.assign(targetRef.current.style, {
+          width: `${hitWidth}px`, height: `${hitHeight}px`,
+          left: `${centerX - hitWidth / 2}px`, top: `${bodyCenterY - hitHeight / 2}px`,
+          visibility: curParams.isSuspended ? 'visible' : 'hidden',
+        });
+      }
 
       if (curParams.isSuspended) {
         const dynaY = 14;
@@ -441,6 +500,21 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
   return (
     <div ref={containerRef} className="relative h-full min-h-[370px] w-full select-none overflow-hidden">
       <canvas role="img" aria-label="Тело на динамометре в сосуде с жидкостью; показаны погружение, уровень жидкости и силы" ref={canvasRef} className="block h-full w-full" />
+      {params.isSuspended && <div ref={targetRef} role="slider" tabIndex={0}
+        aria-label="Переместить тело вверх или вниз" aria-orientation="vertical"
+        aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(100 * achievableSuspendedFraction(params))}
+        aria-valuetext={`${Math.round(100 * achievableSuspendedFraction(params))}% погружено`}
+        title="Потяните тело вверх или вниз"
+        className={`absolute z-10 rounded-xl touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-sky-600 ${dragging ? 'cursor-grabbing ring-2 ring-sky-600/70' : 'cursor-grab hover:ring-2 hover:ring-sky-600/70'}`}
+        style={{visibility:'hidden'}}
+        onPointerDown={pointerDown} onPointerMove={pointerMove}
+        onPointerUp={e => endDrag(e.pointerId)} onPointerCancel={e => endDrag(e.pointerId)} onLostPointerCapture={e => endDrag(e.pointerId)}
+        onKeyDown={e => {
+          const fraction = achievableSuspendedFraction(paramsRef.current);
+          const next = e.key==='ArrowUp' || e.key==='ArrowLeft' ? fraction-.05 : e.key==='ArrowDown' || e.key==='ArrowRight' ? fraction+.05 : e.key==='Home' ? 0 : e.key==='End' ? 1 : undefined;
+          if(next!==undefined){e.preventDefault();adjustImmersion(next);}
+        }}
+      />}
     </div>
   );
 };

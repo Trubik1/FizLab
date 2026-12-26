@@ -34,9 +34,6 @@
 .catalog-item {position:relative;min-width:0;display:flex}
 .catalog-card {width:100%}
 .catalog-content button {cursor:pointer}
-.catalog-saved,.save-lab {display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid #ccd4df;background:#fff;color:#30364c;border-radius:9px;font-weight:650;font-size:.82rem;padding:8px 13px}
-.save-lab {position:absolute;top:12px;right:12px;border-radius:50%;width:38px;height:38px;padding:0;}
-.save-lab:hover {border-color:#6163ed}
 .catalog-content button[aria-pressed=true] {background:#4448bd;color:white;border-color:#4448bd}
 .catalog-content input {font-size:.93rem;}
 .catalog-content .catalog-card h4 {color:#17213a}

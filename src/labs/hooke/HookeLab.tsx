@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { Activity, AlertTriangle, Plus, Trash2, Wrench, X, Zap } from 'lucide-react';
+import { Activity, AlertTriangle, Hand, Plus, Trash2, Wrench, X, Zap } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
@@ -192,6 +192,10 @@ export const HookeLab: React.FC = () => {
             </div>
           )}
 
+          <div id="hooke-drag-help" className="flex items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700">
+            <Hand aria-hidden="true" className="h-4 w-4 shrink-0 text-sky-600" />
+            <span>{telemetry.dragging ? 'Отпустите груз — он начнёт колебаться.' : 'Потяните груз мышью или пальцем и отпустите.'} {isPaused ? 'Опыт приостановлен: запустите его для колебаний.' : 'Масса при оттягивании не меняется.'}</span>
+          </div>
           <div className="min-h-[380px] flex-1 lg:min-h-[430px]">
             <HookeCanvas
               params={params}

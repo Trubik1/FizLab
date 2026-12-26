@@ -1,4 +1,5 @@
 import { MeshScene, PerspectiveCamera, type Vec3, type Projected } from './quantumScene3d';
+import { weightHandle, type LeverHandle, type LeverSide } from './lever/leverDrag';
 
 /** Oblique engineering camera. The front measurement plane is mapped 1:1:
  * (x,y,0) => (x,y). Depth is real projected XYZ geometry, so ruler, forces,
@@ -302,11 +303,18 @@ export function spatialLever(ctx:CanvasRenderingContext2D,width:number,height:nu
   }
   const anchors:[Vec3,number,string][]=[[rot(-l1,-.07),m1,'F₁'],[rot(l2,-.07),m2,'F₂']];
   const centers:{p:Vec3;m:number;label:string}[]=[];
+  const handles:LeverHandle[]=[];
   for(const [p,m,label] of anchors){
     const wt=.18+.029*m,wp:Vec3=[p[0],p[1]-.22-wt*.5,p[2]];
     weights.line(p,[p[0],p[1]-.22,p[2]],'#425d6b',1.8);
     weights.box(wp,[wt,wt*.88,wt*.80],label==='F₁'?blue:green);
     centers.push({p:wp,m,label});
+    const side:LeverSide=label==='F₁'?'left':'right';
+    const vertices=bounds3([wp[0]-wt/2,wp[1]-wt*.44,wp[2]-wt*.40],[wp[0]+wt/2,wp[1]+wt*.44,wp[2]+wt*.40]);
+    handles.push(weightHandle(side,camera.project(wp),vertices.map(v=>camera.project(v)),arm=>{
+      const a=rot(side==='left'?-arm:arm,-.07);
+      return camera.project([a[0],a[1]-.22-wt*.5,a[2]]);
+    }));
   }
   weights.render(ctx);
   for(const {p,m,label} of centers){
@@ -318,4 +326,5 @@ export function spatialLever(ctx:CanvasRenderingContext2D,width:number,height:nu
   ctx.fillText(balanced?'Рычаг в равновесии (M₁ = M₂)':`Дисбаланс: ΔM = ${deltaMoment.toFixed(2)} Н·м`,12,19,width-24);
   ctx.fillStyle='#4b6774';ctx.font='600 10.5px system-ui';ctx.fillText(`l₁ = ${l1.toFixed(1)} м  •  l₂ = ${l2.toFixed(1)} м`,12,36,width-24);
   ctx.textAlign='center';ctx.fillText('Угол наклона — индикатор дисбаланса',width/2,height-10,width-20);
+  return handles;
 }

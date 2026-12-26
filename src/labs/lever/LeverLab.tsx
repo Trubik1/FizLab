@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Activity, Scale } from 'lucide-react';
+import { Activity, Hand, Scale } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
@@ -8,6 +8,7 @@ import { computeLever } from '../../physics/lever';
 import { labAudio } from '../../utils/sound';
 import { laboratoryBench, contactShadow, finishPlate, screwHead, engravedWeight, darkFinish, brassFinish, physicalExtrusion, physicalCylinder, spatialLever } from '../mechanicsScene';
 import type { LabMode, LabPreset } from '../types';
+import { armFromScreenX, snapLeverArm, weightHandle, type LeverHandle, type LeverSide } from './leverDrag';
 
 const LEVER_PRESETS: LabPreset[] = [
   {
@@ -37,6 +38,12 @@ export const LeverLab: React.FC = () => {
   const viewRef=useRef({spatial,cameraTurn});
   useEffect(()=>{viewRef.current={spatial,cameraTurn};},[spatial,cameraTurn]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const leftHandleRef=useRef<HTMLDivElement|null>(null);
+  const rightHandleRef=useRef<HTMLDivElement|null>(null);
+  const handlesRef=useRef<LeverHandle[]>([]);
+  const dragRef=useRef<{side:LeverSide;pointerId:number;offsetX:number;lastClientX:number}|null>(null);
+  const [draggingSide,setDraggingSide]=useState<LeverSide|null>(null);
+  const handleElement=(side:LeverSide)=>side==='left'?leftHandleRef.current:rightHandleRef.current;
   const tiltRef = useRef<number>(metrics.targetTiltDeg);
   const targetRef = useRef({ metrics, m1Kg, l1M, m2Kg, l2M, showVectors });
 
@@ -68,12 +75,25 @@ export const LeverLab: React.FC = () => {
     const obs = new ResizeObserver(resize);
     obs.observe(container);
 
+    // Place transparent, keyboard-accessible handles over the actual drawn weights.
+    // The remaining canvas stays scrollable on a phone.
+    const positionHandles=(handles:LeverHandle[])=>{
+      handlesRef.current=handles;
+      for(const h of handles){
+        const el=h.side==='left'?leftHandleRef.current:rightHandleRef.current;
+        if(!el)continue;
+        const {left,top,right,bottom}=h.bounds;
+        el.style.left=`${left}px`;el.style.top=`${top}px`;
+        el.style.width=`${right-left}px`;el.style.height=`${bottom-top}px`;
+        el.style.visibility='visible';
+      }
+    };
     let animId = 0;
     const render = (): void => {
       const cur = targetRef.current;
       tiltRef.current += (cur.metrics.targetTiltDeg - tiltRef.current) * 0.12;
 
-      if(viewRef.current.spatial){spatialLever(ctx,width,height,tiltRef.current,cur.m1Kg,cur.l1M,cur.m2Kg,cur.l2M,cur.metrics.isBalanced,cur.metrics.netMomentNm,cur.showVectors,viewRef.current.cameraTurn);animId=requestAnimationFrame(render);return;}
+      if(viewRef.current.spatial){positionHandles(spatialLever(ctx,width,height,tiltRef.current,cur.m1Kg,cur.l1M,cur.m2Kg,cur.l2M,cur.metrics.isBalanced,cur.metrics.netMomentNm,cur.showVectors,viewRef.current.cameraTurn));animId=requestAnimationFrame(render);return;}
       laboratoryBench(ctx,width,height);
       const cx = Math.round(width * 0.5);
       const cy = Math.round(height * 0.44);
@@ -138,6 +158,7 @@ export const LeverLab: React.FC = () => {
         ctx.font='700 10.5px system-ui,sans-serif';ctx.textAlign='left';
         ctx.fillText(label, Math.min(width - 28, x+7), y+dy-(label==='N'?4:0));
       };
+      const handles:LeverHandle[]=[];
       const drawHangingWeight = (x: number, m: number, color: string, label: string): void => {
         // Transform only the anchor. The suspended weight hangs vertically in world coordinates.
         const anchorX = cx + x * Math.cos(angle) - 9 * Math.sin(angle);
@@ -149,9 +170,19 @@ export const LeverLab: React.FC = () => {
         // Cylindrical slotted masses with contrasting engraved mass plates.
         engravedWeight(ctx,anchorX-size/2,anchorY+hookLen,size,size*.85,`${m.toFixed(1)} кг`,color==='#0284C7'?'cool':'green');
         if (cur.showVectors) arrow(anchorX,anchorY+hookLen+size*0.85, Math.max(12, m * 5), '#DC2626', label);
+        const side:LeverSide=label==='F₁'?'left':'right';
+        const weightCenter={x:anchorX,y:anchorY+hookLen+size*.425};
+        handles.push(weightHandle(side,weightCenter,[
+          {x:anchorX-size/2,y:anchorY+hookLen-4},
+          {x:anchorX+size/2+6,y:anchorY+hookLen+size*.85},
+        ],arm=>({
+          x:cx+(side==='left'?-arm:arm)*armPx*Math.cos(angle)-9*Math.sin(angle),
+          y:cy+(side==='left'?-arm:arm)*armPx*Math.sin(angle)+9*Math.cos(angle)+hookLen+size*.425,
+        })));
       };
       drawHangingWeight(x1,cur.m1Kg,'#0284C7','F₁');
       drawHangingWeight(x2,cur.m2Kg,'#059669','F₂');
+      positionHandles(handles);
       if (cur.showVectors) arrow(cx,cy,-Math.max(18, (cur.m1Kg+cur.m2Kg)*5),'#059669','N');
 
       ctx.fillStyle = cur.metrics.isBalanced ? '#059669' : '#DC2626';
@@ -176,7 +207,62 @@ export const LeverLab: React.FC = () => {
     };
   }, []);
 
+  const pointerX=(clientX:number)=>{
+    const canvas=canvasRef.current;
+    if(!canvas)return 0;
+    const rect=canvas.getBoundingClientRect();
+    return (clientX-rect.left)*canvas.clientWidth/Math.max(1,rect.width);
+  };
+  const setArm=(side:LeverSide,arm:number)=>{
+    const value=snapLeverArm(arm);
+    if(side==='left')setL1M(value);else setL2M(value);
+  };
+  const startDrag=(side:LeverSide,e:React.PointerEvent<HTMLDivElement>)=>{
+    if(!e.isPrimary || e.button!==0 || dragRef.current)return;
+    const handle=handlesRef.current.find(h=>h.side===side);
+    if(!handle)return;
+    dragRef.current={side,pointerId:e.pointerId,offsetX:pointerX(e.clientX)-handle.center.x,lastClientX:e.clientX};
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDraggingSide(side);
+    labAudio.playClick();
+  };
+  const moveDrag=(e:React.PointerEvent<HTMLDivElement>)=>{
+    const drag=dragRef.current;
+    if(!drag||drag.pointerId!==e.pointerId||e.clientX===drag.lastClientX)return;
+    const handle=handlesRef.current.find(h=>h.side===drag.side);
+    if(!handle)return;
+    drag.lastClientX=e.clientX;
+    setArm(drag.side,armFromScreenX(handle,pointerX(e.clientX)-drag.offsetX));
+  };
+  const finishDrag=(e?:React.PointerEvent<HTMLDivElement>)=>{
+    const drag=dragRef.current;
+    if(!drag||(e&&drag.pointerId!==e.pointerId))return;
+    dragRef.current=null;
+    setDraggingSide(null);
+    const el=handleElement(drag.side);
+    if(el?.hasPointerCapture(drag.pointerId))el.releasePointerCapture(drag.pointerId);
+  };
+  const keyArm=(side:LeverSide,e:React.KeyboardEvent<HTMLDivElement>)=>{
+    const arm=side==='left'?l1M:l2M;
+    const next=e.key==='Home'?.2:e.key==='End'?1:e.key==='ArrowRight'||e.key==='ArrowUp'?arm+.1:e.key==='ArrowLeft'||e.key==='ArrowDown'?arm-.1:null;
+    if(next===null)return;
+    e.preventDefault();setArm(side,next);
+  };
+  const renderHandle=(side:LeverSide)=>{
+    const arm=side==='left'?l1M:l2M;
+    const active=draggingSide===side;
+    return <div key={side} ref={side==='left'?leftHandleRef:rightHandleRef}
+      role="slider" tabIndex={0} aria-label={`${side==='left'?'Левый':'Правый'} груз — положение на рычаге`}
+      aria-valuemin={.2} aria-valuemax={1} aria-valuenow={arm} aria-valuetext={`${arm.toFixed(1)} м`}
+      aria-orientation="horizontal" aria-describedby="lever-drag-help"
+      onPointerDown={e=>startDrag(side,e)} onPointerMove={moveDrag} onPointerUp={finishDrag}
+      onPointerCancel={finishDrag} onLostPointerCapture={finishDrag} onKeyDown={e=>keyArm(side,e)}
+      className={`absolute select-none touch-none rounded-lg outline-offset-2 focus-visible:outline-2 focus-visible:outline-sky-600 ${active?'cursor-grabbing ring-2 ring-sky-500/80':'cursor-grab hover:ring-2 hover:ring-sky-500/60'}`}
+      style={{visibility:'hidden',zIndex:active?3:2}} />;
+  };
+
   const handleApplyPreset = (presetId: string): void => {
+    finishDrag();
     labAudio.playClick();
     if (presetId === 'balanced') {
       setM1Kg(1.0);
@@ -214,12 +300,17 @@ export const LeverLab: React.FC = () => {
           />
 
           <div role="group" aria-label="Ракурс экспериментальной установки" className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-slate-50 px-3 py-2">
-            <button type="button" aria-pressed={spatial} onClick={()=>setSpatial(true)} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>3D-стенд</button>
-            <button type="button" aria-pressed={!spatial} onClick={()=>setSpatial(false)} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${!spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>Шкала и схема</button>
-            {spatial&&<button type="button" aria-label="Повернуть 3D-стенд" onClick={()=>setCameraTurn(a=>a===0?-.63:0)} className="min-h-9 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700">Ракурс</button>}
+            <button type="button" aria-pressed={spatial} onClick={()=>{finishDrag();setSpatial(true);}} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>3D-стенд</button>
+            <button type="button" aria-pressed={!spatial} onClick={()=>{finishDrag();setSpatial(false);}} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${!spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>Шкала и схема</button>
+            {spatial&&<button type="button" aria-label="Повернуть 3D-стенд" onClick={()=>{finishDrag();setCameraTurn(a=>a===0?-.63:0);}} className="min-h-9 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700">Ракурс</button>}
           </div>
-          <div ref={containerRef} className="min-h-[370px] flex-1 lg:min-h-[420px]">
-            <canvas role="img" aria-label="Рычаг с опорой, грузами, плечами и моментами сил" ref={canvasRef} className="block h-full w-full" />
+          <div id="lever-drag-help" className="flex items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700">
+            <Hand aria-hidden="true" className="h-4 w-4 shrink-0 text-sky-600" />
+            <span>{draggingSide ? 'Передвигайте груз вдоль плеча, затем отпустите.' : 'Возьмите любую гирю мышью или пальцем и сдвиньте вдоль рычага.'} Стрелки или ползунки — для точной настройки.</span>
+          </div>
+          <div ref={containerRef} className="relative min-h-[370px] flex-1 overflow-hidden lg:min-h-[420px]">
+            <canvas role="img" aria-label="Рычаг с опорой, грузами, плечами и моментами сил" ref={canvasRef} className="block h-full w-full touch-pan-y" />
+            {renderHandle('left')}{renderHandle('right')}
           </div>
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">

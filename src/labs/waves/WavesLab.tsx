@@ -1,88 +1,236 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { Focus, Move, Pause, Play, RotateCcw, Waves } from 'lucide-react';
+import { amplitudeAt,clampSource,combinedAmplitude,DEFAULT_SOURCES,periodSeconds,TAU,TANK_WIDTH,TANK_HEIGHT,WALL_X,type Point,type WaveMode,type WaveParams } from './wavePhysics';
+import { basinLayout,drawSource,drawWall,screenToWorld,Surface,tankFrame,tankOutline,worldToScreen,type Layout } from './waveRenderer';
+
+const INITIAL:Record<WaveMode,readonly [Point,Point]>={
+  single:[{x:44,y:70},DEFAULT_SOURCES[1]],
+  double:DEFAULT_SOURCES,
+  slit:[{x:44,y:70},DEFAULT_SOURCES[1]],
+};
+const MODES:{id:WaveMode;label:string}[]=[
+  {id:'single',label:'Один источник'},
+  {id:'double',label:'Два источника'},
+  {id:'slit',label:'Стенка со щелью'},
+];
+const format=(v:number,d=1)=>v.toFixed(d).replace('.',',');
+type RenderState={params:WaveParams;speed:number;paused:boolean;overlay:boolean;active:number|null;preview:boolean;probe:Point|null;revision:number};
+
+function drawProbe(ctx:CanvasRenderingContext2D,l:Layout,probe:Point){
+  const q=worldToScreen(l,probe);
+  ctx.save();ctx.strokeStyle='rgba(8,29,39,.75)';ctx.lineWidth=3.5;
+  ctx.beginPath();ctx.arc(q.x,q.y,8,0,TAU);ctx.moveTo(q.x-12,q.y);ctx.lineTo(q.x+12,q.y);ctx.moveTo(q.x,q.y-12);ctx.lineTo(q.x,q.y+12);ctx.stroke();
+  ctx.strokeStyle='#f0f9ff';ctx.lineWidth=1.2;
+  ctx.beginPath();ctx.arc(q.x,q.y,8,0,TAU);ctx.moveTo(q.x-12,q.y);ctx.lineTo(q.x+12,q.y);ctx.moveTo(q.x,q.y-12);ctx.lineTo(q.x,q.y+12);ctx.stroke();
+  ctx.restore();
+}
 
 export function WavesLab() {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const phase = useRef(0);
-  const [spacing, setSpacing] = useState(40);
-  const [wavelength, setWavelength] = useState(18);
-  const [second, setSecond] = useState(true);
-  const [barrier, setBarrier] = useState(false);
-  const [opening, setOpening] = useState(20);
-  const [paused, setPaused] = useState(false);
+  const box=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null);
+  const phase=useRef(0), layout=useRef<Layout|null>(null);
+  const captured=useRef<{pointerId:number;index:number}|null>(null);
+  const [portrait,setPortrait]=useState(false);
+  const [mode,setMode]=useState<WaveMode>('double');
+  const [positions,setPositions]=useState(INITIAL);
+  const [wavelength,setWavelength]=useState(18);
+  const [speed,setSpeed]=useState(24);
+  const [opening,setOpening]=useState(20);
+  const [paused,setPaused]=useState(false);
+  const [overlay,setOverlay]=useState(false);
+  const [active,setActive]=useState<number|null>(null);
+  const [adjusting,setAdjusting]=useState(false);
+  const [probe,setProbe]=useState<Point|null>(null);
+  const [notice,setNotice]=useState('');
+  const sources=positions[mode], params:WaveParams={mode,wavelength,sources,opening};
+  const stateRef=useRef<RenderState>({params,speed,paused,overlay,active,preview:false,probe,revision:0});
+  useEffect(()=>{
+    stateRef.current={params:{mode,wavelength,sources,opening},speed,paused,overlay,active,preview:active!==null||adjusting,probe,revision:stateRef.current.revision+1};
+  },[mode,wavelength,sources,opening,speed,paused,overlay,active,adjusting,probe]);
 
-  useEffect(() => {
-    const ctx = canvas.current?.getContext('2d');
-    if (!ctx) return;
-    const image = ctx.createImageData(240, 140);
-    const twoSources = second && !barrier;
-    const sources = barrier ? [70] : twoSources ? [70 - spacing / 2, 70 + spacing / 2] : [70 - spacing / 2];
-    const paths = sources.map(y => Float32Array.from({ length: 33600 }, (_, i) =>
-      Math.hypot(i % 240 - 37, Math.floor(i / 240) - y) * 2 * Math.PI / wavelength,
-    ));
-    // Points across the opening act as secondary sources behind the barrier.
-    const slitPoints = Array.from({ length: 7 }, (_, i) => 70 + (i / 6 - .5) * opening);
-    const aperturePaths = barrier ? slitPoints.map(y => Float32Array.from({ length: 33600 }, (_, i) =>
-      (Math.hypot(78, y - 70) + Math.hypot(i % 240 - 115, Math.floor(i / 240) - y)) * 2 * Math.PI / wavelength,
-    )) : [];
-    let frame = 0;
-    let previous = performance.now();
-    const draw = (now: number) => {
-      if (!paused) phase.current += Math.min(50, now - previous) * .004;
-      previous = now;
-      for (let i = 0; i < 33600; i++) {
-        const first = Math.sin(paths[0][i] - phase.current);
-        const x = i % 240;
-        const y = Math.floor(i / 240);
-        let sum = twoSources ? (first + Math.sin(paths[1][i] - phase.current)) / 2 : first;
-        if (barrier && x >= 115) {
-          sum = 0;
-          for (const path of aperturePaths) sum += Math.sin(path[i] - phase.current) / aperturePaths.length;
-        }
-        if (barrier && Math.abs(x - 115) <= 2 && Math.abs(y - 70) > opening / 2) sum = -.92;
-        const shade = (sum + 1) / 2;
-        image.data[i * 4] = 18 + shade * 207;
-        image.data[i * 4 + 1] = 64 + shade * 175;
-        image.data[i * 4 + 2] = 112 + shade * 143;
-        image.data[i * 4 + 3] = 255;
-      }
-      ctx.putImageData(image, 0, 0);
-      for (const y of sources) {
-        ctx.beginPath();
-        ctx.arc(37, y, 4, 0, Math.PI * 2);
-        ctx.fillStyle = '#ffcf50';
-        ctx.fill();
-      }
-      if (!paused) frame = requestAnimationFrame(draw);
+  useEffect(()=>{
+    const el=box.current,c=canvas.current,ctx=c?.getContext('2d',{alpha:false});
+    if(!el||!c||!ctx)return;
+    let dpr=1,request=0,last=performance.now(),surface:Surface|null=null,key='',drawnRevision=-1,frameRevision=0;
+    const resize=()=>{
+      const rect=el.getBoundingClientRect();
+      if(rect.width<1||rect.height<1)return;
+      const isPortrait=rect.width<515;
+      setPortrait(isPortrait);
+      dpr=Math.min(window.devicePixelRatio||1,2);
+      const w=Math.round(rect.width*dpr),h=Math.round(rect.height*dpr);
+      if(c.width!==w||c.height!==h){c.width=w;c.height=h;ctx.setTransform(dpr,0,0,dpr,0,0);}
+      layout.current=basinLayout(rect.width,rect.height,isPortrait);
+      frameRevision++;
     };
-    draw(previous);
-    return () => cancelAnimationFrame(frame);
-  }, [spacing, wavelength, second, paused, barrier, opening]);
+    const obs=new ResizeObserver(resize);obs.observe(el);resize();
+    function draw(now:number){
+      const dt=Math.max(0,Math.min(.05,(now-last)/1000));last=now;
+      const st=stateRef.current,l=layout.current;
+      if(l){
+        const p=st.params;
+        const newKey=[p.mode,p.wavelength,p.opening,p.sources[0].x,p.sources[0].y,p.sources[1].x,p.sources[1].y,l.width,l.height,l.portrait,dpr,st.preview].join('|');
+        const changed=newKey!==key;
+        if(changed){
+          surface=new Surface(p,l,dpr,st.preview);key=newKey;
+          // Exclude the synchronous field rebuild from simulation time.
+          last=performance.now();
+        }
+        const rev=st.revision+frameRevision*100000;
+        if(!st.paused||changed||rev!==drawnRevision){
+          if(!st.paused)phase.current=(phase.current+TAU*st.speed/p.wavelength*dt)%TAU;
+          tankFrame(ctx!,l);surface?.draw(ctx!,l,phase.current,p.mode==='double'&&st.overlay);
+          if(p.mode==='slit')drawWall(ctx!,l,p.opening);
+          if(st.probe)drawProbe(ctx!,l,st.probe);
+          drawSource(ctx!,l,p.sources[0],0,phase.current,st.active===0);
+          if(p.mode==='double')drawSource(ctx!,l,p.sources[1],1,phase.current,st.active===1);
+          tankOutline(ctx!,l);drawnRevision=rev;
+        }
+      }
+      request=requestAnimationFrame(draw);
+    }
+    request=requestAnimationFrame(draw);
+    return()=>{cancelAnimationFrame(request);obs.disconnect();layout.current=null;};
+  },[]);
 
+  const updateSource=(idx:number,p:Point)=>{
+    setPositions(prev=>{
+      const pair=[...prev[mode]] as [Point,Point];
+      let candidate=clampSource({x:Math.round(p.x*10)/10,y:Math.round(p.y*10)/10},mode);
+      if(mode==='double'){
+        const other=pair[1-idx],dist=Math.hypot(candidate.x-other.x,candidate.y-other.y);
+        if(dist<8){
+          const angle=dist>.01?Math.atan2(candidate.y-other.y,candidate.x-other.x):Math.atan2(pair[idx].y-other.y,pair[idx].x-other.x);
+          candidate=clampSource({x:other.x+8*Math.cos(angle),y:other.y+8*Math.sin(angle)},mode);
+          if(Math.hypot(candidate.x-other.x,candidate.y-other.y)<7.99)return prev;
+        }
+      }
+      pair[idx]=candidate;return {...prev,[mode]:pair};
+    });
+  };
+  const local=(e:PointerEvent<HTMLCanvasElement>)=>{
+    const rect=e.currentTarget.getBoundingClientRect();return {x:e.clientX-rect.left,y:e.clientY-rect.top};
+  };
+  function pointerDown(e:PointerEvent<HTMLCanvasElement>){
+    const l=layout.current;if(!l)return;
+    const pos=local(e),count=mode==='double'?2:1;
+    let idx=-1,closest=26;
+    for(let i=0;i<count;i++){
+      const q=worldToScreen(l,sources[i]),d=Math.hypot(q.x-pos.x,q.y-pos.y);
+      if(d<closest){closest=d;idx=i;}
+    }
+    if(idx>=0){
+      e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);
+      captured.current={pointerId:e.pointerId,index:idx};setActive(idx);
+      setNotice(`Перемещение источника S${idx+1}`);
+    }else if(pos.x>=l.x&&pos.x<=l.x+l.w&&pos.y>=l.y&&pos.y<=l.y+l.h){
+      const p=screenToWorld(l,pos);setProbe({x:Math.round(p.x*10)/10,y:Math.round(p.y*10)/10});setNotice('Выбрана контрольная точка');
+    }
+  }
+  function pointerMove(e:PointerEvent<HTMLCanvasElement>){
+    if(captured.current?.pointerId!==e.pointerId||!layout.current)return;
+    e.preventDefault();updateSource(captured.current.index,screenToWorld(layout.current,local(e)));
+  }
+  function finish(e:PointerEvent<HTMLCanvasElement>){
+    if(captured.current?.pointerId!==e.pointerId)return;
+    if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
+    captured.current=null;setActive(null);setNotice('Источник перемещён');
+  }
+  const reset=()=>{
+    setPositions(INITIAL);setMode('double');setWavelength(18);setSpeed(24);setOpening(20);setProbe(null);setOverlay(false);setPaused(false);phase.current=0;setNotice('Исходные параметры восстановлены');
+  };
+  const switchMode=(m:WaveMode)=>{if(m===mode)return;setMode(m);setProbe(null);setNotice(MODES.find(x=>x.id===m)!.label);};
+  const dist=Math.hypot(sources[0].x-sources[1].x,sources[0].y-sources[1].y);
+  const readProbe=probe&&!(mode==='slit'&&Math.abs(probe.x-WALL_X)<2&&Math.abs(probe.y-TANK_HEIGHT/2)>opening/2)?combinedAmplitude(amplitudeAt(params,probe.x,probe.y)):null;
+  const delta=probe&&mode==='double'?Math.abs(Math.hypot(probe.x-sources[0].x,probe.y-sources[0].y)-Math.hypot(probe.x-sources[1].x,probe.y-sources[1].y)):null;
+  const inputStyle='block h-2 w-full cursor-pointer accent-sky-700';
+  const sliderInteraction={onPointerDown:()=>setAdjusting(true),onPointerUp:()=>setAdjusting(false),onPointerCancel:()=>setAdjusting(false),onBlur:()=>setAdjusting(false)};
   return (
-    <section className="grid items-start gap-4 xl:grid-cols-[2fr_1fr]">
-      <figure className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-        <canvas ref={canvas} width={240} height={140} className="block w-full" aria-label="Круговые волны на воде от жёлтых источников" />
-        <figcaption className="p-4 text-sm">{barrier ? 'Жёлтая точка — генератор. Тёмная стенка со щелью пропускает волны через отверстие.' :
-          'Жёлтым отмечены работающие генераторы. Светлые участки — гребни волн, тёмные — впадины.'}</figcaption>
-      </figure>
-      <aside className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 text-sm">
-        <h3 className="font-bold">Параметры волн</h3>
-        <label className="block">Длина волны · {wavelength} см
-          <input type="range" min={8} max={34} value={wavelength} className="block w-full" onChange={e => setWavelength(e.target.valueAsNumber)} />
-        </label>
-        <label className="flex gap-2"><input type="checkbox" checked={barrier} onChange={e => setBarrier(e.target.checked)} /> Стенка со щелью</label>
-        {barrier ? <label className="block">Ширина щели · {opening} см
-          <input type="range" min={6} max={60} value={opening} className="block w-full" onChange={e => setOpening(e.target.valueAsNumber)} />
-        </label> : <>
-        <label className="block">Расстояние между источниками · {spacing} см
-          <input type="range" min={12} max={90} value={spacing} disabled={!second} className="block w-full" onChange={e => setSpacing(e.target.valueAsNumber)} />
-        </label>
-        <label className="flex gap-2"><input type="checkbox" checked={second} onChange={e => setSecond(e.target.checked)} /> Второй источник</label>
-        </>}
-        <button className="rounded-lg bg-sky-700 px-4 py-2 font-semibold text-white" type="button" onClick={() => setPaused(!paused)}>{paused ? 'Продолжить' : 'Пауза'}</button>
-        <p>{barrier ? 'Сузьте щель. Проследите, как волны за стенкой расходятся в стороны. Это дифракция.' :
-          'Включите второй генератор и найдите полосы, где волны гасят друг друга. Это интерференция.'}</p>
+    <section className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
+      <div className="min-w-0 space-y-3">
+        <figure className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-3 sm:px-4">
+            <div className="min-w-0">
+              <h2 className="flex items-center gap-2 text-sm font-bold text-slate-950"><Waves className="size-4 shrink-0 text-sky-700"/>Волновой бассейн</h2>
+              <p className="mt-1 text-[11px] text-slate-600">240 × 140 см · вид сверху</p>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              <button type="button" onClick={()=>setPaused(v=>!v)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100">{paused?<Play className="size-3.5"/>:<Pause className="size-3.5"/>}{paused?'Продолжить':'Пауза'}</button>
+              <button type="button" onClick={reset} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"><RotateCcw className="size-3.5"/>Сбросить</button>
+            </div>
+            <div className="grid w-full grid-cols-3 gap-1" role="group" aria-label="Режим волнового бассейна">
+              {MODES.map(m=><button type="button" key={m.id} aria-pressed={mode===m.id} onClick={()=>switchMode(m.id)} className={`min-h-10 rounded-lg border px-1.5 py-2 text-[11px] font-semibold leading-tight sm:px-2.5 sm:text-xs ${mode===m.id?'border-sky-700 bg-sky-50 text-sky-900':'border-slate-200 text-slate-700 hover:bg-slate-50'}`}>{m.label}</button>)}
+            </div>
+            {mode==='double'&&<label className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+              <input type="checkbox" checked={overlay} onChange={e=>setOverlay(e.target.checked)} className="size-4 accent-amber-600"/>Показать узлы и пучности
+            </label>}
+          </div>
+          <div ref={box} className="relative w-full overflow-hidden bg-slate-900" style={{aspectRatio:portrait?'0.73':'1.72'}}>
+            <canvas ref={canvas} className="absolute inset-0 block h-full w-full select-none" style={{touchAction:'none',cursor:active===null?'grab':'grabbing'}} role="img" aria-label={`Волновой бассейн. ${mode==='double'?'Два когерентных источника S1 и S2, которые можно перемещать.':mode==='slit'?'Источник и стенка со щелью.':'Один круговой источник.'} Нажмите на воду для контрольной точки.`} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}/>
+
+          </div>
+          <figcaption className="space-y-2 border-t border-slate-200 px-3 py-3 text-xs leading-relaxed text-slate-700 sm:px-4">
+            <p className="flex items-start gap-1.5"><Move className="mt-0.5 size-4 shrink-0 text-sky-700"/><span>Перетащите {mode==='double'?'S₁ или S₂':'S₁'} мышью или пальцем. Нажмите на воду, чтобы узнать расчётную амплитуду в точке.</span></p>
+            <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px]">
+              <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm border border-slate-300 bg-cyan-100"/>Светлый гребень</span>
+              <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm border border-slate-300 bg-slate-800"/>Тёмная впадина</span>
+              {overlay&&mode==='double'&&<><span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm bg-amber-400"/>Узлы (AΣ ≈ 0)</span><span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm border border-emerald-500 bg-emerald-200"/>Пучности (AΣ ≈ 2A)</span></>}
+            </div>
+            <p className="text-[11px] text-slate-500">Модель линейных волн: источники синфазны; отражение от краёв и затухание не учитываются. Цвет и рельеф условны.</p>
+          </figcaption>
+        </figure>
+        {probe&&<section className="rounded-2xl border border-slate-200 bg-white p-3 text-xs shadow-sm sm:p-4">
+          <div className="flex items-center justify-between gap-2"><h3 className="flex items-center gap-1.5 font-bold text-slate-900"><Focus className="size-4 text-sky-700"/>Контрольная точка</h3><button type="button" onClick={()=>setProbe(null)} className="rounded border border-slate-200 px-2 py-1 text-slate-700">Убрать</button></div>
+          <p className="mt-2 tabular-nums text-slate-700">x = {format(probe.x)} см, y = {format(probe.y)} см{readProbe!==null?<><br/>Расчётная амплитуда AΣ/A = <strong className="text-sky-800">{format(readProbe,2)}</strong>{delta!==null&&<> · разность хода Δr = {format(delta,2)} см</>}</>:<> · точка находится на стенке.</>}</p>
+        </section>}
+      </div>
+      <aside className="min-w-0 space-y-3">
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h3 className="mb-3 text-sm font-bold text-slate-900">Параметры воды</h3>
+          <div className="space-y-3 text-xs">
+            <label className="block space-y-2"><span className="flex items-baseline justify-between gap-2 font-semibold text-slate-700">Длина волны λ <strong className="tabular-nums text-sky-800">{wavelength} см</strong></span>
+              <input aria-label="Длина волны, см" type="range" min={8} max={34} value={wavelength} {...sliderInteraction} onChange={e=>setWavelength(e.target.valueAsNumber)} className={inputStyle}/>
+            </label>
+            <label className="block space-y-2"><span className="flex items-baseline justify-between gap-2 font-semibold text-slate-700">Скорость волны v <strong className="tabular-nums text-sky-800">{speed} см/с</strong></span>
+              <input aria-label="Скорость волн, см/с" type="range" min={6} max={42} value={speed} {...sliderInteraction} onChange={e=>setSpeed(e.target.valueAsNumber)} className={inputStyle}/>
+            </label>
+            <div className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 px-3 py-2.5 text-slate-700">
+              <div><p className="text-[11px]">Частота f</p><p className="font-bold tabular-nums">{format(speed/wavelength,2)} Гц</p></div>
+              <div><p className="text-[11px]">Период T</p><p className="font-bold tabular-nums">{format(periodSeconds(wavelength,speed),2)} с</p></div>
+            </div>
+            {mode==='slit'&&<label className="block space-y-2"><span className="flex items-baseline justify-between gap-2 font-semibold text-slate-700">Ширина щели a <strong className="tabular-nums text-sky-800">{opening} см</strong></span>
+              <input aria-label="Ширина щели, см" type="range" min={6} max={60} value={opening} {...sliderInteraction} onChange={e=>setOpening(e.target.valueAsNumber)} className={inputStyle}/>
+              <span className="block text-slate-600">a/λ = {format(opening/wavelength,2)}</span>
+            </label>}
+            {mode==='double'&&<><div className="flex justify-between gap-2 border-t border-slate-100 pt-2 font-semibold">Разнос источников d <span className="tabular-nums text-sky-800">{format(dist)} см</span></div>
+              </>}
+          </div>
+        </section>
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h3 className="mb-3 text-sm font-bold text-slate-900">Положение источников</h3>
+          <p className="mb-3 text-[11px] text-slate-600">Координата x идёт вдоль длинной стороны бассейна, y — поперёк. Ползунки позволяют точно перемещать источник без перетаскивания.</p>
+          {(mode==='double'?[0,1]:[0]).map(i=><div key={i} className="mb-3 rounded-lg border border-slate-200 px-3 py-2.5 last:mb-0">
+            <h4 className="mb-2 flex items-center gap-1.5 text-xs font-bold"><span className={`size-2 rounded-full ${i===0?'bg-amber-400':'bg-emerald-500'}`}/>Источник S{i+1}</h4>
+            {(['x','y'] as const).map(axis=><label key={axis} className="mb-2 block space-y-1.5 text-xs last:mb-0"><span className="flex justify-between gap-2 text-slate-700">{axis} <strong className="tabular-nums">{format(sources[i][axis])} см</strong></span>
+              <input aria-label={`Источник S${i+1}, координата ${axis}, см`} type="range" min={10} max={axis==='x'?(mode==='slit'?WALL_X-12:TANK_WIDTH-10):TANK_HEIGHT-10} step={.1} value={sources[i][axis]} {...sliderInteraction} onChange={e=>updateSource(i,{...sources[i],[axis]:e.target.valueAsNumber})} className={inputStyle}/>
+            </label>)}
+          </div>)}
+        </section>
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h3 className="mb-2 text-sm font-bold text-slate-900">{mode==='double'?'Почему волны гасятся?':mode==='slit'?'Почему волна огибает щель?':'Как распространяется волна?'}</h3>
+          <div className="space-y-2 text-xs leading-relaxed text-slate-700">
+            <p className="rounded-lg bg-slate-50 px-3 py-2 font-mono">y₁ = A cos(2πr₁/λ − 2πft)<br/>v = λf</p>
+            {mode==='double'?<>
+              <p className="rounded-lg bg-slate-50 px-3 py-2 font-mono">yΣ = y₁ + y₂<br/>AΣ = 2A |cos(πΔr/λ)|</p>
+              <p>Если Δr = mλ, гребни совпадают и волны усиливаются. Если Δr = (m + ½)λ, колебания взаимно гасятся.</p>
+              <p>Включите узлы, измените λ или расстояние между S₁ и S₂ и сравните линии.</p>
+            </>:mode==='slit'?<>
+              <p>По принципу Гюйгенса точки открытой щели становятся вторичными источниками; их колебания складываются с фазой падающей волны.</p>
+              <p>При a ≈ λ огибание особенно заметно. Сузьте щель и сравните картину с широкой. Относительная амплитуда за щелью нормирована; абсолютный поток энергии не вычисляется.</p>
+            </>:<p>Расстояние между соседними гребнями равно λ. Увеличьте скорость и наблюдайте: при неизменной λ частота возрастает.</p>}
+          </div>
+        </section>
       </aside>
+      <p className="sr-only" aria-live="polite">{notice}</p>
     </section>
   );
 }

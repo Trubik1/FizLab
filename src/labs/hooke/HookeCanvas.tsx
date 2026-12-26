@@ -193,6 +193,7 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const handleRef = useRef<HTMLButtonElement | null>(null);
 
   const paramsRef = useRef(params);
   const amplitudeRef = useRef(amplitudeCm);
@@ -226,34 +227,48 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
     startY: number;
     startExtM: number;
     pixelsPerMeter: number;
-    massCenterX: number;
-    massCenterY: number;
+    maxExtM: number;
+    maxExtensionPx: number;
   }>({
     active: false,
     pointerId: null,
     startY: 0,
     startExtM: 0,
     pixelsPerMeter: STANDARD_PIXELS_PER_METER,
-    massCenterX: 0,
-    massCenterY: 0,
+    maxExtM: 0,
+    maxExtensionPx: 0,
   });
 
+  const releaseGesture = (): void => {
+    const drag = dragRef.current;
+    if (!drag.active) return;
+    const pointerId = drag.pointerId;
+    drag.active = false;
+    drag.pointerId = null;
+    const handle = handleRef.current;
+    if (pointerId !== null && handle?.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+    handle?.removeAttribute('data-grabbing');
+  };
+  const pluck = (): void => {
+    if (simRef.current.isBroken) return;
+    const eq = computeHookeForces(simRef.current, paramsRef.current).equilibriumExtensionM;
+    simRef.current.extensionM = eq + amplitudeRef.current / 100;
+    simRef.current.velocityMs = 0;
+    labAudio.playPluck();
+  };
   const lastPluck = useRef(pluckSignal);
   useEffect(() => {
     if (pluckSignal === lastPluck.current) return;
     lastPluck.current = pluckSignal;
-    if (!simRef.current.isBroken) {
-      const eq = (paramsRef.current.massKg * 9.81) / paramsRef.current.stiffnessNm;
-      simRef.current.extensionM = eq + simRef.current.plasticOffsetM + amplitudeRef.current / 100;
-      simRef.current.velocityMs = 0;
-      labAudio.playPluck();
-    }
+    releaseGesture();
+    pluck();
   }, [pluckSignal]);
 
   const lastReset = useRef(resetSignal);
   useEffect(() => {
     if (resetSignal !== lastReset.current) {
       lastReset.current = resetSignal;
+      releaseGesture();
       timeRef.current = 0;
       const eq = (paramsRef.current.massKg * 9.81) / paramsRef.current.stiffnessNm;
       simRef.current = {
@@ -342,9 +357,15 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
       const springTopY = topClampY + 14;
       const zeroExtensionY = springTopY + NATURAL_SPRING_PX;
 
-      const maxExtPx = Math.max(90, baseY - zeroExtensionY - 76);
-      const rangeM = Math.max(0.25, forces.equilibriumExtensionM * 2 + amplitudeRef.current / 100 + 0.05, state.extensionM * 1.12);
-      const pixelsPerMeter = Math.min(STANDARD_PIXELS_PER_METER, maxExtPx / rangeM);
+      const massW = Math.min(82, 44 + Math.round(curParams.massKg * 26));
+      const massH = Math.round(massW * 0.82);
+      const maxExtPx = Math.max(50, baseY - zeroExtensionY - 16 - massH - 10);
+      const rangeM = Math.max(0.25, forces.equilibriumExtensionM * 2 + amplitudeRef.current / 100 + 0.05, state.extensionM);
+      // A ruler cannot change its length while a hand is pulling on the same spring.
+      // Reserve enough room for the weight and clamp the gesture at the stand's base.
+      const pixelsPerMeter = dragRef.current.active ? dragRef.current.pixelsPerMeter
+        : Math.min(STANDARD_PIXELS_PER_METER, maxExtPx / rangeM);
+      dragRef.current.maxExtensionPx = maxExtPx;
       pixelsPerMeterRef.current = pixelsPerMeter;
       const clampedExtPx = state.extensionM * pixelsPerMeter;
       const springBottomY = state.isBroken ? baseY - 62 : zeroExtensionY + clampedExtPx;
@@ -446,13 +467,21 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
       drawSpring(ctx, centerX, springTopY, springBottomY, springColor, springHighlight, state.isBroken);
 
       // Weight block
-      const massW = Math.min(82, 44 + Math.round(curParams.massKg * 26));
-      const massH = Math.round(massW * 0.82);
       const massX = centerX - massW / 2;
       const massY = springBottomY + 10;
 
-      dragRef.current.massCenterX = centerX;
-      dragRef.current.massCenterY = massY + massH / 2;
+      // Exactly overlay the visible block; only this handle has touch-action:none.
+      // The laboratory background can still be scrolled vertically on a phone.
+      const handle = handleRef.current;
+      if (handle) {
+        const padX = Math.max(5, (44 - massW) / 2);
+        const padY = Math.max(5, (44 - massH) / 2);
+        handle.style.left = `${massX - padX}px`;
+        handle.style.top = `${massY - padY - 7}px`;
+        handle.style.width = `${massW + 2 * padX + 6}px`;
+        handle.style.height = `${massH + 2 * padY + 7}px`;
+        handle.style.visibility = state.isBroken ? 'hidden' : 'visible';
+      }
 
       ctx.save();
       if (!state.isBroken) {
@@ -512,55 +541,56 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
     return () => {
       cancelAnimationFrame(animId);
       observer.disconnect();
+      releaseGesture();
     };
   }, []);
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>): void => {
-    if (simRef.current.isBroken) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    if (Math.hypot(x - dragRef.current.massCenterX, y - dragRef.current.massCenterY) < 72) {
-      dragRef.current.active = true;
-      dragRef.current.pointerId = e.pointerId;
-      dragRef.current.startY = y;
-      dragRef.current.startExtM = simRef.current.extensionM;
-      dragRef.current.pixelsPerMeter = pixelsPerMeterRef.current;
-      canvas.setPointerCapture(e.pointerId);
-      labAudio.playClick();
-    }
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>): void => {
-    if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const y = e.clientY - rect.top;
-    const deltaM = (y - dragRef.current.startY) / dragRef.current.pixelsPerMeter;
-    simRef.current.extensionM = Math.max(dragRef.current.startExtM + deltaM, -0.01);
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>): void => {
+    if (simRef.current.isBroken || !e.isPrimary || e.button !== 0 || dragRef.current.active) return;
+    const drag = dragRef.current;
+    drag.active = true;
+    drag.pointerId = e.pointerId;
+    drag.startY = e.clientY;
+    drag.startExtM = simRef.current.extensionM;
+    drag.pixelsPerMeter = pixelsPerMeterRef.current;
+    drag.maxExtM = Math.max(drag.startExtM, drag.maxExtensionPx / drag.pixelsPerMeter);
     simRef.current.velocityMs = 0;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    e.currentTarget.setAttribute('data-grabbing','');
+    labAudio.playClick();
   };
 
-  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>): void => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>): void => {
+    const drag = dragRef.current;
+    if (!drag.active || drag.pointerId !== e.pointerId) return;
+    const deltaM = (e.clientY - drag.startY) / drag.pixelsPerMeter;
+    simRef.current.extensionM = Math.max(-0.02, Math.min(drag.maxExtM, drag.startExtM + deltaM));
+    simRef.current.velocityMs = 0;
+    // During a held displacement the spring can still reach its real stress limit.
+    // dt=0 checks material failure without advancing time or changing the imposed position.
+    const checked = stepHooke(simRef.current, paramsRef.current, 0);
+    simRef.current = checked.nextState;
+    if (checked.justBroken) { releaseGesture(); labAudio.playSnap(); }
+    else if (checked.justDeformed) labAudio.playPluck();
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLButtonElement>): void => {
     if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
-    dragRef.current.active = false;
-    dragRef.current.pointerId = null;
+    releaseGesture();
     labAudio.playPluck();
   };
 
   return (
     <div ref={containerRef} className="relative h-full min-h-[370px] w-full select-none overflow-hidden">
       <canvas role="img" aria-label="Груз на пружине, линейка удлинения и векторы сил"
-        ref={canvasRef}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        className="block h-full w-full cursor-grab touch-none active:cursor-grabbing"
-      />
+        ref={canvasRef} className="block h-full w-full touch-pan-y" />
+      <button ref={handleRef} type="button" aria-label={`Груз на пружине — оттянуть на ${amplitudeCm} см и отпустить`}
+        aria-describedby="hooke-drag-help"
+        onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp} onLostPointerCapture={handlePointerUp}
+        onClick={e=>{ if(e.detail===0)pluck(); }}
+        className="absolute touch-none cursor-grab rounded-lg outline-offset-2 hover:ring-2 hover:ring-sky-500/60 focus-visible:outline-2 focus-visible:outline-sky-600 data-[grabbing]:cursor-grabbing data-[grabbing]:ring-2 data-[grabbing]:ring-sky-500/80"
+        style={{visibility:'hidden'}} />
     </div>
   );
 };

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   ArrowDown,
-  Bookmark, Shuffle, X, Volume2, VolumeX,
+  X,
   ArrowRight,
   Atom,
   Eye,
@@ -20,10 +20,6 @@ import { LabPreview } from './LabPreview';
 import { matchesCatalogSearch } from './catalogSearch';
 
 interface HomeCatalogProps {
-  soundEnabled: boolean;
-  toggleSound: () => void;
-  favorites: string[];
-  toggleFavorite: (id:string) => void;
   onSelectLab: (labId: string) => void;
 }
 
@@ -73,18 +69,16 @@ const CATEGORIES: {
 
 type GradeFilter = 'Все' | '9 класс' | '10 класс' | '11 класс';
 
-export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab, favorites, toggleFavorite, soundEnabled, toggleSound }) => {
+export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
   const [gradeFilter, setGradeFilter] = useState<GradeFilter>('Все');
   const [search, setSearch] = useState<string>('');
 
-  const [savedOnly, setSavedOnly] = useState(false);
   const [category, setCategory] = useState<LabCategory | 'Все'>('Все');
-  const clearFilters = () => { setGradeFilter('Все'); setSearch(''); setSavedOnly(false); setCategory('Все'); };
+  const clearFilters = () => { setGradeFilter('Все'); setSearch(''); setCategory('Все'); };
   const filteredLabs = LAB_REGISTRY.filter(lab =>
     lab.component && (gradeFilter === 'Все' || lab.grade === gradeFilter) &&
     (category === 'Все' || lab.category === category) &&
-    matchesCatalogSearch(search, [lab.title, lab.subtitle, lab.category, lab.grade]) &&
-    (!savedOnly || favorites.includes(lab.id))
+    matchesCatalogSearch(search, [lab.title, lab.shortTitle, lab.subtitle, lab.category, lab.grade])
   );
 
   const handleOpen = (lab: LabModuleMeta): void => {
@@ -95,38 +89,15 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab, favorites
   return (
     <div className="home-catalog">
       <section className="home-intro">
-        <header className="home-head">
-          <div className="home-brand">
-            <svg width="39" height="38" viewBox="0 0 42 40" fill="none" aria-hidden="true">
-              <path d="M3 33L20 4L37 33H3Z" stroke="white" strokeWidth="2.6" strokeLinejoin="round"/>
-              <path d="M1 24L15 21L27 21L42 23" stroke="#ff9285" strokeWidth="2"/>
-              <path d="M15 21L28 23L42 28" stroke="#9cf5c0" strokeWidth="2"/>
-              <path d="M15 21L29 25L42 33" stroke="#91a4ff" strokeWidth="2"/>
-            </svg>ФизЛаб
-          </div>
-          <nav aria-label="Навигация">
-            <a href="#topics" onClick={clearFilters}>Все опыты</a>
-            <button onClick={()=>{clearFilters();setSavedOnly(true);document.getElementById('topics')?.scrollIntoView();}}>
-              <Bookmark size={17}/>Избранное{favorites.length ? ` · ${favorites.length}` : ''}
-            </button>
-            <button className="random-lab" aria-label="Случайный опыт" onClick={()=>handleOpen(LAB_REGISTRY[Math.floor(Math.random()*LAB_REGISTRY.length)])}>
-              <Shuffle size={17}/><span>Случайный опыт</span>
-            </button>
-            <button type="button" className="sound-button" aria-label={soundEnabled ? "Выключить звук" : "Включить звук"} onClick={toggleSound}>{soundEnabled ? <Volume2 size={19}/> : <VolumeX size={19}/>}</button>
-          </nav>
-        </header>
+        <header className="home-head"><div className="home-brand">ФизЛаб</div></header>
         <div className="home-split">
           <div className="home-copy">
             <h1>Виртуальная<br/>лаборатория<br/><em>по физике</em></h1>
             <p>Меняйте условия опыта и сразу смотрите, как меняются движение, силы и свет. Сверяйте расчёты с показаниями приборов.</p>
             <a href="#topics" onClick={clearFilters}>Выбрать опыт <ArrowDown size={19}/></a>
           </div>
-          <PrismScene onOpen={() => onSelectLab("dispersion")}/>
+          <PrismScene/>
         </div>
-        <footer className="home-foot">
-          <span>{LAB_REGISTRY.length} опыта <b>/</b> {CATEGORIES.length} разделов <b>/</b> 9–11 классы</span>
-          <a href="#topics" onClick={clearFilters}>К каталогу <ArrowDown size={16}/></a>
-        </footer>
       </section>
       <div id="topics" className="catalog-content mx-auto max-w-[1440px] space-y-8 px-[6%] pt-12 pb-16">
         <section>
@@ -152,7 +123,6 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab, favorites
                   {g}
                 </button>
               ))}
-              <button type="button" className="catalog-saved" aria-pressed={savedOnly} onClick={()=>setSavedOnly(!savedOnly)}><Bookmark size={15}/>Избранное</button>
             </div>
 
             <label className="flex items-center gap-2 text-sm"><span>Раздел</span><select aria-label="Раздел физики" value={category} onChange={e=>setCategory(e.target.value as LabCategory | "Все")} className="rounded-lg border border-slate-300 p-2"><option value="Все">Все разделы</option>{CATEGORIES.map(c=><option key={c.name}>{c.name}</option>)}</select></label>
@@ -170,7 +140,7 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab, favorites
           </div>
         </section>
 
-        {(search || gradeFilter !== 'Все' || category !== 'Все' || savedOnly) && <div className="flex items-center justify-between text-sm">
+        {(search || gradeFilter !== 'Все' || category !== 'Все') && <div className="flex items-center justify-between text-sm">
           <span role="status">Найдено опытов — {filteredLabs.length}</span>
           <button className="flex items-center gap-2 cursor-pointer text-indigo-700" onClick={clearFilters}><X size={15}/>Сбросить фильтры</button>
         </div>}
@@ -222,9 +192,6 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab, favorites
                       <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-1" />
                     </div>
                   </button>
-                  <button className="save-lab" aria-pressed={favorites.includes(lab.id)} aria-label={`${favorites.includes(lab.id)?'Убрать из избранного':'В избранное'} — ${lab.title}`} onClick={()=>toggleFavorite(lab.id)}>
-                    <Bookmark size={18} fill={favorites.includes(lab.id)?'currentColor':'none'}/>
-                  </button>
                   </article>
                 ))}
               </div>
@@ -234,7 +201,7 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab, favorites
 
         {filteredLabs.length === 0 && (
           <div className="rounded-2xl border border-slate-300 bg-white p-8 text-center text-sm font-medium text-slate-700">
-            {savedOnly && favorites.length === 0 ? 'Здесь появятся опыты, которые вы отметите закладкой на карточке или на стенде.' : 'По вашему запросу ничего не найдено.'}
+            По вашему запросу ничего не найдено.
           </div>
         )}
       </div>

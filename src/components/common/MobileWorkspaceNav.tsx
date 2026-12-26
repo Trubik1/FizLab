@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ChartNoAxesCombined, ClipboardList, FlaskConical, SlidersHorizontal } from 'lucide-react';
+import { WORKSPACE_REVEAL_EVENT } from './workspaceMode';
 
 type AnchorId = 'bench' | 'parameters' | 'chart' | 'work';
 interface Anchor { id: AnchorId; label: string; target: HTMLElement }
@@ -7,11 +8,13 @@ type Shortcut = Pick<Anchor, 'id' | 'label'>;
 
 const icons = { bench: FlaskConical, parameters: SlidersHorizontal, chart: ChartNoAxesCombined, work: ClipboardList };
 const isVisible = (element: HTMLElement) => element.offsetWidth > 0 && element.offsetHeight > 0;
+const canReveal = (element:HTMLElement) => Boolean(element.closest('[data-workspace-advanced]'));
+const isAddressable = (element:HTMLElement) => isVisible(element) || canReveal(element);
 
 function resolveAnchors(root: HTMLElement): Anchor[] {
   const anchors: Anchor[] = [];
   const visible = <T extends HTMLElement>(selector: string) => [...root.querySelectorAll<T>(selector)].filter(isVisible);
-  const headings = visible<HTMLElement>('h3');
+  const headings = [...root.querySelectorAll<HTMLElement>('h3')].filter(isAddressable);
   const findHeading = (pattern: RegExp) => headings.find(heading => pattern.test(heading.textContent ?? ''));
   const canvas = visible<HTMLCanvasElement>('canvas')[0];
   const title = visible<HTMLElement>('[data-workspace-heading], [data-lab-heading]')[0];
@@ -23,10 +26,11 @@ function resolveAnchors(root: HTMLElement): Anchor[] {
   if (parameterHeading) anchors.push({id:'parameters',label:'Параметры',target:parameterHeading});
 
   // The actual graph stays in the normal document. This button only jumps to it.
+  const chartCard=root.querySelector<HTMLElement>('[data-workspace-advanced="chart"]');
   const chartCanvas = visible<HTMLElement>('[data-fizlab-chart], canvas[aria-label^="График"], canvas[aria-label^="Диаграмма"]')[0];
-  const chartHeading = chartCanvas?.closest('section')?.querySelector<HTMLElement>('h3') ??
+  const chartHeading = chartCard?.querySelector<HTMLElement>('h3') ?? chartCanvas?.closest('section')?.querySelector<HTMLElement>('h3') ??
     findHeading(/график|диаграмма|осциллограмма|зависимость|профиль интенсивности|проверка закона малюса|энергетический баланс|сравнение моментов|баланс кинетической|трение скольжения|вольт-амперная/i);
-  if (chartHeading && isVisible(chartHeading) && !anchors.some(a => a.target === chartHeading)) {
+  if (chartHeading && isAddressable(chartHeading) && !anchors.some(a => a.target === chartHeading)) {
     anchors.push({id:'chart',label:'График',target:chartHeading});
   }
 
@@ -78,11 +82,18 @@ export function MobileWorkspaceNav({ labId }: { labId: string }) {
     const anchor = root && resolveAnchors(root).find(item => item.id === id);
     if (!anchor) return;
     const el = anchor.target;
-    if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex','-1');
-    el.focus({preventScroll:true});
-    const header = document.querySelector('header');
-    const headerHeight = header?.getBoundingClientRect().height ?? 0;
-    window.scrollTo({top:Math.max(0,el.getBoundingClientRect().top + window.scrollY - headerHeight - 12),behavior:'instant'});
+    const card=el.closest<HTMLElement>('[data-workspace-advanced]');
+    const reveal=card && !isVisible(el);
+    if(reveal) card.dispatchEvent(new CustomEvent(WORKSPACE_REVEAL_EVENT,{bubbles:true,detail:card.dataset.workspaceAdvanced}));
+    const go=()=>{
+      if(!el.isConnected||!isVisible(el))return;
+      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex','-1');
+      el.focus({preventScroll:true});
+      const header = document.querySelector<HTMLElement>('.workspace-header');
+      const headerHeight = header?.getBoundingClientRect().height ?? 0;
+      window.scrollTo({top:Math.max(0,el.getBoundingClientRect().top + window.scrollY - headerHeight - 12),behavior:'instant'});
+    };
+    if(reveal)requestAnimationFrame(()=>requestAnimationFrame(go));else go();
   }
 
   if (shortcuts.length < 2) return null;

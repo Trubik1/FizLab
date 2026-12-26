@@ -19,7 +19,7 @@ export const LiveFormulaCard: React.FC<LiveFormulaCardProps> = ({
   items,
 }) => {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div data-workspace-formulas className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2.5 flex items-center gap-2">
         <Calculator className="h-4 w-4 text-sky-600" />
         <h3 className="text-sm font-bold text-slate-900">{title}</h3>

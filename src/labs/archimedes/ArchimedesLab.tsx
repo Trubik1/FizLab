@@ -190,6 +190,7 @@ export const ArchimedesLab: React.FC = () => {
               isPaused={isPaused}
               resetSignal={resetSignal}
               onTelemetry={handleTelemetry}
+              onImmersionChange={setTargetSubmerged}
             />
           </div>
 
@@ -405,7 +406,7 @@ export const ArchimedesLab: React.FC = () => {
                 type="range"
                 min={0}
                 max={1}
-                step={0.05}
+                step={0.01}
                 aria-label="Заданная доля погружения"
                 value={targetSubmerged}
                 onChange={(e) => setTargetSubmerged(Number(e.target.value))}

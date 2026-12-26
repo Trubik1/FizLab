@@ -1,6 +1,7 @@
-import React from 'react';
-import { Clock, Eye, EyeOff, Pause, Play, RotateCcw } from 'lucide-react';
+import React, { useContext, useLayoutEffect } from 'react';
+import { Clock, Eye, EyeOff, Pause, Play, RotateCcw, ChevronDown } from 'lucide-react';
 import type { LabMode, LabPreset } from '../../labs/types';
+import { WorkspaceModeContext } from './workspaceMode';
 
 interface LabWorkspaceToolbarProps {
   gradeLabel: string;
@@ -37,16 +38,18 @@ export const LabWorkspaceToolbar: React.FC<LabWorkspaceToolbarProps> = ({
   onChangeTimeScale,
   onReset,
 }) => {
+  const reportMode=useContext(WorkspaceModeContext);
+  useLayoutEffect(()=>{reportMode?.(mode);},[mode,reportMode]);
   const cleanTitle = title.replace(/^\d+\.\s*/, '');
   const subtitleAt = cleanTitle.lastIndexOf(' (');
   const compactTitle = subtitleAt>0 ? cleanTitle.slice(0,subtitleAt) : cleanTitle;
   return (
-    <div className="border-b border-slate-200 bg-white px-3 py-3 sm:px-5 sm:py-3.5">
+    <div className="workspace-toolbar border-b border-slate-200 bg-white px-3 py-3 sm:px-5 sm:py-3.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="w-full min-w-0 flex-1 sm:w-auto">
           <h2 tabIndex={-1} data-lab-heading className="mb-2 text-base font-extrabold text-slate-950">{compactTitle}<span className="max-sm:sr-only">{compactTitle.length < cleanTitle.length ? cleanTitle.slice(compactTitle.length) : ''}</span></h2>
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
-            <span className="rounded-md bg-sky-50 px-2.5 py-0.5 text-[11px] font-bold text-sky-800">
+            <span className="workspace-toolbar-grade rounded-md bg-sky-50 px-2.5 py-0.5 text-[11px] font-bold text-sky-800">
               {gradeLabel}
             </span>
             <div role="group" aria-label="Режим работы" className="grid w-full min-w-0 grid-cols-2 rounded-lg border border-slate-300 bg-slate-100 p-0.5 sm:inline-flex sm:w-auto">
@@ -78,9 +81,39 @@ export const LabWorkspaceToolbar: React.FC<LabWorkspaceToolbarProps> = ({
           </div>
         </div>
 
-        <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:gap-2">
+        <div className="flex w-full items-center gap-1.5 sm:w-auto sm:flex-wrap sm:gap-2">
+          {onTogglePause && (
+            <button
+              type="button"
+              onClick={onTogglePause}
+              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50"
+            >
+              {isPaused ? (
+                <Play className="h-3.5 w-3.5 text-emerald-700" />
+              ) : (
+                <Pause className="h-3.5 w-3.5 text-amber-700" />
+              )}
+              {isPaused ? 'Продолжить' : 'Пауза'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onReset}
+            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Сбросить
+          </button>
+        </div>
+      </div>
+
+      {(onToggleVectors || (timeScale !== undefined && onChangeTimeScale)) && (
+        <details className="workspace-display-settings" open={mode==='labwork' ? true : undefined}>
+          <summary aria-label="Настройки показа"><span className="workspace-display-full">Настройки показа</span><span className="workspace-display-short" aria-hidden="true">Показ</span><ChevronDown size={15} aria-hidden="true"/></summary>
+          <div className="flex flex-wrap items-center gap-2 pt-2">
           {timeScale !== undefined && onChangeTimeScale && (
-            <div role="group" aria-label="Скорость времени" className="col-start-1 row-start-1 flex min-w-0 items-center justify-center gap-0.5 rounded-lg border border-slate-300 bg-slate-50 px-1 py-0.5 sm:gap-1">
+            <div role="group" aria-label="Скорость времени" className="flex min-w-0 items-center justify-center gap-0.5 rounded-lg border border-slate-300 bg-slate-50 px-1 py-0.5 sm:gap-1">
               <Clock className="h-3.5 w-3.5 text-slate-700" />
               {TIME_SCALES.map((s) => (
                 <button
@@ -114,31 +147,9 @@ export const LabWorkspaceToolbar: React.FC<LabWorkspaceToolbarProps> = ({
             {vectorLabel}
           </button>}
 
-          {onTogglePause && (
-            <button
-              type="button"
-              onClick={onTogglePause}
-              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50"
-            >
-              {isPaused ? (
-                <Play className="h-3.5 w-3.5 text-emerald-700" />
-              ) : (
-                <Pause className="h-3.5 w-3.5 text-amber-700" />
-              )}
-              {isPaused ? 'Продолжить' : 'Пауза'}
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onReset}
-            className={`${timeScale !== undefined && onChangeTimeScale ? 'col-start-2 row-start-1' : ''} inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold text-slate-800 transition hover:bg-slate-50`}
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Сбросить
-          </button>
-        </div>
-      </div>
+          </div>
+        </details>
+      )}
 
       {/* Presets */}
       {presets.length > 0 && (

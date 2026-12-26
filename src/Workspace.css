@@ -157,3 +157,53 @@ body:has(.workspace-sidebar[open]) { overflow: hidden; }
 .workspace-main [data-lab-heading] {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .workspace-main .workspace-title h1:focus-visible {outline:2px solid var(--accent);outline-offset:4px}
 @media(max-width:750px){.workspace-title{gap:10px;margin-bottom:15px}.workspace-main{padding-top:16px}.workspace-context{font-size:12px}.workspace-title h1{margin-top:4px}.workspace-actions button{padding:7px 10px}.workspace-actions button:last-child{padding:9px}}
+
+/* A clear starting action and optional detail groups; never unmount a simulation. */
+.workspace-start-tip { color:var(--muted); font-size:clamp(13px,1.35vw,15px); line-height:1.55; margin:9px 0 0; max-width:76ch; }
+.workspace-start-tip strong {color:#eef2f8;font-weight:650;}
+.workspace-experience[data-experiment-mode="free"][data-show-chart="false"] [data-workspace-advanced="chart"],
+.workspace-experience[data-experiment-mode="free"][data-show-measurements="false"] [data-workspace-advanced="measurements"],
+.workspace-experience[data-experiment-mode="free"][data-show-formulas="false"] [data-workspace-advanced="formulas"] { display:none !important; }
+.workspace-advanced-summary { margin-top:18px; padding:14px 16px; border:1px solid var(--border); border-radius:12px; background:var(--surface); }
+.workspace-advanced-summary > p:first-child {font-size:14px;font-weight:650;color:#edf0f7;display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+.workspace-advanced-summary > p:first-child span {font-size:12px;font-weight:400;color:var(--muted);}
+.workspace-advanced-buttons {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px;}
+.workspace-advanced-buttons button {display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:8px 11px;border:1px solid var(--border);border-radius:8px;background:var(--raised);font-size:13px;font-weight:550;cursor:pointer;color:#e8ecf4;}
+.workspace-advanced-buttons button:hover,.workspace-advanced-buttons button[aria-expanded=true]{border-color:#7188b1;background:#2c3546;color:#edf4ff;}
+.workspace-advanced-buttons button svg:first-child {color:var(--accent)}
+.workspace-advanced-note {margin-top:9px;color:var(--muted);font-size:12px;line-height:1.45}
+.workspace-experience h3:focus-visible {outline:2px solid var(--accent);outline-offset:3px;}
+@media(max-width:750px){
+  .workspace-start-tip{margin-top:7px;line-height:1.45}
+  .workspace-advanced-summary{padding:12px}
+  .workspace-advanced-buttons{gap:6px}
+  .workspace-advanced-buttons button{font-size:12px;padding:7px 9px;min-height:42px}
+}
+.workspace-main .workspace-toolbar-grade {display:none;}
+.workspace-main .workspace-toolbar > div:first-child {gap:8px;}
+.workspace-main .workspace-toolbar [aria-label="Режим работы"] {margin:0;}
+.workspace-main .workspace-toolbar > div:first-child > div:last-child > button {min-width:0;}
+@media(max-width:639px){
+ .workspace-main .workspace-toolbar > div:first-child > div:last-child > button {flex:1}
+}
+.workspace-display-settings {margin-top:7px;}
+.workspace-display-settings summary {display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 2px;color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;list-style:none;}
+.workspace-display-settings summary::-webkit-details-marker{display:none}
+.workspace-display-settings[open] summary svg{transform:rotate(180deg)}
+.workspace-display-settings summary:hover{color:#eef2f8}
+.workspace-display-short {display:none;}
+@media(max-width:639px){
+ .workspace-main .workspace-toolbar{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:6px;padding-block:9px;}
+ .workspace-main .workspace-toolbar:has(>.workspace-display-settings:not([open])){grid-template-columns:minmax(0,1fr) max-content;}
+ .workspace-main .workspace-toolbar > div:first-child{display:contents;}
+ .workspace-main .workspace-toolbar > div:first-child > div:first-child{grid-column:1/-1;}
+ .workspace-main .workspace-toolbar > div:first-child > div:last-child{min-width:0;gap:5px;}
+ .workspace-main .workspace-toolbar:has(>.workspace-display-settings:not([open])) > div:first-child > div:last-child > button{font-size:11.5px;padding-inline:5px;gap:4px;}
+ .workspace-main .workspace-toolbar > .workspace-display-settings{margin:0;}
+ .workspace-main .workspace-toolbar > .workspace-display-settings:not([open]) summary{min-height:40px;padding-inline:7px;border:1px solid var(--border);border-radius:8px;font-size:12px;}
+ .workspace-display-full{display:none;}
+ .workspace-display-short{display:inline;}
+ .workspace-main .workspace-toolbar > .workspace-display-settings[open]{grid-column:1/-1;}
+ .workspace-main .workspace-toolbar > [aria-label="Примеры"]{grid-column:1/-1;margin-top:1px;padding-block:5px 0;}
+ .workspace-main .workspace-toolbar > [aria-label="Примеры"] button{min-height:34px;padding-inline:9px;}
+}

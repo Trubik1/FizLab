@@ -1,10 +1,5 @@
-import { useState } from 'react';
-import { ArrowUpRight } from 'lucide-react';
-
-
 // A stylised illustration. The experiment uses the refraction model.
-export function PrismScene({ onOpen }: { onOpen: () => void }) {
-  const [laser, setLaser] = useState(false);
+export function PrismScene() {
   return <div className="prism-scene">
     <svg viewBox="0 0 800 560" aria-hidden="true" className="prism-art">
       <defs>
@@ -30,8 +25,8 @@ export function PrismScene({ onOpen }: { onOpen: () => void }) {
           })}
         </g>
         <g id="light-path">
-          <path d="M-60 334 L246 268" stroke={laser ? '#ff4047' : 'url(#beam)'} strokeWidth="4"/>
-          {laser ? <path d="M246 268 L432 270 L970 346" fill="none" stroke="#ff263f" strokeWidth="4"/> : <use href="#spectrum-rays"/>}
+          <path d="M-60 334 L246 268" stroke="url(#beam)" strokeWidth="4"/>
+          <use href="#spectrum-rays"/>
         </g>
       </defs>
       <g fill="none" stroke="#adbeed" opacity=".17">
@@ -53,7 +48,7 @@ export function PrismScene({ onOpen }: { onOpen: () => void }) {
         <use href="#light-path" filter="url(#bloom)" opacity=".68"/>
         <use href="#light-path" filter="url(#halo)" opacity=".84"/>
         <use href="#light-path" opacity=".92"/>
-        <path d="M-60 334 L246 268" stroke={laser ? '#ffaaaa' : 'url(#beam)'} strokeWidth="2"/>
+        <path d="M-60 334 L246 268" stroke="url(#beam)" strokeWidth="2"/>
       </g>
       <g stroke="url(#edge)" strokeLinejoin="round">
         <path d="M144 433L336 107L528 433Z" fill="url(#facet)" fillOpacity=".46" strokeWidth="2.5"/>
@@ -61,14 +56,7 @@ export function PrismScene({ onOpen }: { onOpen: () => void }) {
         <path d="M164 426L336 125L510 426Z" fill="none" strokeWidth="1.4"/>
         <path d="M151 431L186 404L205 405L167 432ZM445 430L487 404H508L475 432Z" fill="#fff" opacity=".38"/>
       </g>
-      <circle cx="244" cy="268" r="9" fill={laser?'#ff3434':'white'} filter="url(#halo)"/>
+      <circle cx="244" cy="268" r="9" fill="white" filter="url(#halo)"/>
     </svg>
-    <div className="prism-controls">
-      <div role="group" aria-label="Источник света">
-        <button aria-pressed={!laser} onClick={()=>setLaser(false)}><i/>Белый свет</button>
-        <button aria-pressed={laser} onClick={()=>setLaser(true)}><i/>Лазер</button>
-      </div>
-      <button type="button" className="prism-open" onClick={onOpen}>Дисперсия света <ArrowUpRight size={16}/></button>
-    </div>
   </div>;
 }

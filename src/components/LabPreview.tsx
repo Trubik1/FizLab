@@ -7,7 +7,7 @@ const modern = new Set([
   'spectra', 'radioactive-decay', 'astronomy', 'eclipses',
 ]);
 
-const screenshots = new Set(['archimedes','hooke','pendulum','collisions','incline','lever','circuits','capacitor','generator','gas-laws','humidity','heat-engine','optics','refraction','diffraction','polarization','young','dispersion','photoelectric','radioactive-decay','astronomy','eclipses']);
+const screenshots = new Set(['wave-interference','archimedes','hooke','pendulum','collisions','incline','lever','circuits','capacitor','generator','gas-laws','humidity','heat-engine','optics','refraction','diffraction','polarization','young','dispersion','photoelectric','radioactive-decay','astronomy','eclipses']);
 
 export function LabPreview({ id }: { id: string }) {
   if (screenshots.has(id)) return <img className="lab-preview lab-preview-image" src={`${import.meta.env.BASE_URL}previews/${id}.webp`} alt="" loading="lazy" decoding="async" width="660" height="300"/>;
