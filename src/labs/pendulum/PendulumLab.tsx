@@ -21,17 +21,17 @@ interface PendulumRecord {
 const PENDULUM_PRESETS: LabPreset[] = [
   {
     id: 'short',
-    label: 'Короткий маятник (0.5 м)',
+    label: 'Нить 0,5 м',
     description: 'Быстрые колебания при l = 0.50 м',
   },
   {
     id: 'long',
-    label: 'Длинный маятник (1.4 м)',
+    label: 'Нить 1,4 м',
     description: 'Медленные колебания при l = 1.40 м',
   },
   {
     id: 'mass-test',
-    label: 'Удвоить массу (T не меняется!)',
+    label: 'Удвоить массу',
     description: 'Доказательство независимости периода от массы груза',
   },
 ];
@@ -138,141 +138,169 @@ export const PendulumLab: React.FC = () => {
   const m = telemetry.metrics;
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-      {/* Left: Canvas + Charts */}
-      <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
-        <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <LabWorkspaceToolbar
-            gradeLabel="9 класс • Колебания"
-            title="3. Колебания нитяного (математического) маятника"
-            mode={mode}
-            onChangeMode={(newMode) => {
-              labAudio.playClick();
-              setMode(newMode);
-            }}
-            presets={PENDULUM_PRESETS}
-            onApplyPreset={handleApplyPreset}
-            showVectors={showVectors}
-            onToggleVectors={() => {
-              labAudio.playClick();
-              setShowVectors((v) => !v);
-            }}
-            isPaused={isPaused}
-            onTogglePause={() => {
-              labAudio.playClick();
-              setIsPaused((p) => !p);
-            }}
+    <div className="pendulum-layout">
+      <section className="pendulum-stage-card flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <LabWorkspaceToolbar
+            overlayLabel="Силы"
+          mode={mode}
+          onChangeMode={(newMode) => {
+            labAudio.playClick();
+            setMode(newMode);
+          }}
+          presets={PENDULUM_PRESETS}
+          onApplyPreset={handleApplyPreset}
+          showVectors={showVectors}
+          onToggleVectors={() => {
+            labAudio.playClick();
+            setShowVectors((v) => !v);
+          }}
+          isPaused={isPaused}
+          onTogglePause={() => {
+            labAudio.playClick();
+            setIsPaused((p) => !p);
+          }}
+          timeScale={timeScale}
+          onChangeTimeScale={(s) => {
+            labAudio.playClick();
+            setTimeScale(s);
+          }}
+          onReset={() => {
+            labAudio.playClick();
+            setIsPaused(false);
+            setCycleCount(0);
+            setStopwatchS(0);
+            setStopwatchRunning(false);
+            setResetSignal((n) => n + 1);
+          }}
+        />
+
+        <div className="pendulum-stage">
+          <PendulumCanvas
+            params={params}
+            initialAngleDeg={initialAngleDeg}
             timeScale={timeScale}
-            onChangeTimeScale={(s) => {
-              labAudio.playClick();
-              setTimeScale(s);
-            }}
-            onReset={() => {
-              labAudio.playClick();
-              setIsPaused(false);
-              setCycleCount(0);
-              setStopwatchS(0);
-              setStopwatchRunning(false);
-              setResetSignal((n) => n + 1);
-            }}
+            isPaused={isPaused}
+            showVectors={showVectors}
+            resetSignal={resetSignal}
+            onTelemetry={handleTelemetry}
+            onCycleComplete={handleCycleComplete}
           />
+        </div>
 
-          <div className="min-h-[380px] flex-1 lg:min-h-[430px]">
-            <PendulumCanvas
-              params={params}
-              initialAngleDeg={initialAngleDeg}
-              timeScale={timeScale}
-              isPaused={isPaused}
-              showVectors={showVectors}
-              resetSignal={resetSignal}
-              onTelemetry={handleTelemetry}
-              onCycleComplete={handleCycleComplete}
-            />
-          </div>
-
-          <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">Угол α(t)</div>
-              <div className="font-mono-tech text-sm font-bold text-sky-700">
-                {m.angleDeg.toFixed(1)}°
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">Период T</div>
-              <div className="font-mono-tech text-sm font-bold text-emerald-600">
-                {m.periodTheoreticalS.toFixed(2)} с
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">Частота ν = 1/T</div>
-              <div className="font-mono-tech text-sm font-bold text-slate-800">
-                {m.frequencyHz.toFixed(2)} Гц
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">Колебаний N</div>
-              <div className="font-mono-tech text-sm font-bold text-sky-700">{cycleCount}</div>
+        <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
+          <div>
+            <div className="text-[11px] font-medium text-slate-500">Угол α(t)</div>
+            <div className="font-mono-tech text-sm font-bold text-sky-700">
+              {m.angleDeg.toFixed(1)}°
             </div>
           </div>
-        </section>
-
-        {/* Live Angle Waveform / Energy Conservation Bars */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Activity className="h-4 w-4 text-sky-600" />
-              <h3 className="text-xs font-bold tracking-wide text-slate-800 uppercase">
-                {chartView === 'angle'
-                  ? 'График угла отклонения α(t), °'
-                  : 'Превращение энергии Eп ↔ Eк'}
-              </h3>
-            </div>
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
-              <button
-                type="button"
-                onClick={() => setChartView('angle')}
-                className={`rounded-md px-2.5 py-0.5 ${
-                  chartView === 'angle' ? 'bg-sky-600 text-white' : 'text-slate-600'
-                }`}
-              >
-                Угол α(t)
-              </button>
-              <button
-                type="button"
-                onClick={() => setChartView('energy')}
-                className={`rounded-md px-2.5 py-0.5 ${
-                  chartView === 'energy' ? 'bg-sky-600 text-white' : 'text-slate-600'
-                }`}
-              >
-                Энергия Eп ↔ Eк
-              </button>
+          <div>
+            <div className="text-[11px] font-medium text-slate-500">Период T</div>
+            <div className="font-mono-tech text-sm font-bold text-emerald-600">
+              {m.periodTheoreticalS.toFixed(2)} с
             </div>
           </div>
+          <div>
+            <div className="text-[11px] font-medium text-slate-500">Частота ν = 1/T</div>
+            <div className="font-mono-tech text-sm font-bold text-slate-800">
+              {m.frequencyHz.toFixed(2)} Гц
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] font-medium text-slate-500">Колебаний N</div>
+            <div className="font-mono-tech text-sm font-bold text-sky-700">{cycleCount}</div>
+          </div>
+        </div>
+      </section>
 
-          {chartView === 'angle' ? (
-            <LiveChartCanvas
-              mode="waveform"
-              samples={samples}
-              referenceLine={0}
-              minVal={-Math.max(20, initialAngleDeg + 5)}
-              maxVal={Math.max(20, initialAngleDeg + 5)}
-              unitLabel="°"
-            />
-          ) : (
-            <LiveChartCanvas
-              mode="energy-bars"
-              potentialJ={m.potentialEnergyJ}
-              kineticJ={m.kineticEnergyJ}
-              totalJ={Math.max(0.005, m.totalEnergyJ)}
-            />
-          )}
-        </section>
-      </div>
+      <aside className="pendulum-controls min-w-0 flex-col gap-4">
+        {/* Parameters */}
+        <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h3 className="mb-3 text-sm font-bold text-slate-900">Параметры маятника</h3>
 
-      {/* Right: Stopwatch, Controls, Formulas/LabWork, Table */}
-      <aside className="flex flex-col gap-4 lg:col-span-5 xl:col-span-4">
+          <div className="space-y-3 text-xs">
+            <div>
+              <div className="mb-1 flex justify-between">
+                <span className="font-semibold text-slate-700">Длина нити l (м)</span>
+                <input
+                  type="number"
+                  aria-label="Длина нити, метры"
+                  min={0.15}
+                  max={2.5}
+                  step={0.05}
+                  value={lengthM}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (Number.isFinite(v) && v >= 0.15) setLengthM(Math.min(v, 2.5));
+                  }}
+                  className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
+                />
+              </div>
+              <input
+                type="range"
+                aria-label="Длина нити"
+                min={0.15}
+                max={2.5}
+                step={0.05}
+                value={lengthM}
+                onChange={(e) => setLengthM(Number(e.target.value))}
+                className="h-2 w-full cursor-pointer accent-sky-600"
+              />
+            </div>
+
+            <div>
+              <div className="mb-1 flex justify-between">
+                <span className="font-semibold text-slate-700">Масса груза m (г)</span>
+                <input
+                  type="number"
+                  aria-label="Масса груза, граммы"
+                  min={20}
+                  max={2000}
+                  step={20}
+                  value={massGrams}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (Number.isFinite(v) && v >= 20) setMassGrams(Math.min(v, 2000));
+                  }}
+                  className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700"
+                />
+              </div>
+              <input
+                type="range"
+                aria-label="Масса груза"
+                min={20}
+                max={2000}
+                step={20}
+                value={massGrams}
+                onChange={(e) => setMassGrams(Number(e.target.value))}
+                className="h-2 w-full cursor-pointer accent-emerald-600"
+              />
+            </div>
+
+            <div>
+              <div className="mb-1 flex justify-between">
+                <span className="font-semibold text-slate-700">Начальный угол α₀ (°)</span>
+                <span className="font-mono-tech font-bold text-sky-700">{initialAngleDeg}°</span>
+              </div>
+              <input
+                type="range"
+                aria-label="Начальный угол"
+                min={3}
+                max={45}
+                step={1}
+                value={initialAngleDeg}
+                onChange={(e) => {
+                  setInitialAngleDeg(Number(e.target.value));
+                  setResetSignal((n) => n + 1);
+                }}
+                className="h-2 w-full cursor-pointer accent-sky-600"
+              />
+            </div>
+          </div>
+        </div>
+
         {/* Built-in Interactive Stopwatch */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="mb-2 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Timer className="h-4 w-4 text-sky-600" />
@@ -327,86 +355,6 @@ export const PendulumLab: React.FC = () => {
           </div>
         </div>
 
-        {/* Parameters */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <h3 className="mb-3 text-sm font-bold text-slate-900">Параметры маятника</h3>
-
-          <div className="space-y-3 text-xs">
-            <div>
-              <div className="mb-1 flex justify-between">
-                <span className="font-semibold text-slate-700">Длина нити l (м)</span>
-                <input
-                  type="number"
-                  min={0.15}
-                  max={2.5}
-                  step={0.05}
-                  value={lengthM}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 0.1) setLengthM(Math.min(v, 3));
-                  }}
-                  className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
-                />
-              </div>
-              <input
-                type="range"
-                min={0.2}
-                max={2.0}
-                step={0.05}
-                value={Math.min(lengthM, 2.0)}
-                onChange={(e) => setLengthM(Number(e.target.value))}
-                className="h-2 w-full cursor-pointer accent-sky-600"
-              />
-            </div>
-
-            <div>
-              <div className="mb-1 flex justify-between">
-                <span className="font-semibold text-slate-700">Масса груза m (г)</span>
-                <input
-                  type="number"
-                  min={20}
-                  max={2000}
-                  step={20}
-                  value={massGrams}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 10) setMassGrams(Math.min(v, 3000));
-                  }}
-                  className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700"
-                />
-              </div>
-              <input
-                type="range"
-                min={50}
-                max={1000}
-                step={25}
-                value={Math.min(massGrams, 1000)}
-                onChange={(e) => setMassGrams(Number(e.target.value))}
-                className="h-2 w-full cursor-pointer accent-emerald-600"
-              />
-            </div>
-
-            <div>
-              <div className="mb-1 flex justify-between">
-                <span className="font-semibold text-slate-700">Начальный угол α₀ (°)</span>
-                <span className="font-mono-tech font-bold text-sky-700">{initialAngleDeg}°</span>
-              </div>
-              <input
-                type="range"
-                min={3}
-                max={45}
-                step={1}
-                value={initialAngleDeg}
-                onChange={(e) => {
-                  setInitialAngleDeg(Number(e.target.value));
-                  setResetSignal((n) => n + 1);
-                }}
-                className="h-2 w-full cursor-pointer accent-sky-600"
-              />
-            </div>
-          </div>
-        </div>
-
         {mode === 'free' ? (
           <LiveFormulaCard
             items={[
@@ -443,7 +391,7 @@ export const PendulumLab: React.FC = () => {
         )}
 
         {/* Measurement Table */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="mb-2.5 flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">Таблица замеров</h3>
             <div className="flex gap-1.5">
@@ -518,6 +466,58 @@ export const PendulumLab: React.FC = () => {
           </div>
         </div>
       </aside>
+
+      {/* Live Angle Waveform / Energy Conservation Bars */}
+      <section className="pendulum-chart min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Activity className="h-4 w-4 text-sky-600" />
+            <h3 className="text-xs font-bold tracking-wide text-slate-800">
+              {chartView === 'angle'
+                ? 'График угла отклонения α(t), °'
+                : 'Превращение энергии Eп ↔ Eк'}
+            </h3>
+          </div>
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => setChartView('angle')}
+              className={`rounded-md px-2.5 py-0.5 ${
+                chartView === 'angle' ? 'bg-sky-600 text-white' : 'text-slate-600'
+              }`}
+            >
+              Угол α(t)
+            </button>
+            <button
+              type="button"
+              onClick={() => setChartView('energy')}
+              className={`rounded-md px-2.5 py-0.5 ${
+                chartView === 'energy' ? 'bg-sky-600 text-white' : 'text-slate-600'
+              }`}
+            >
+              Энергия Eп ↔ Eк
+            </button>
+          </div>
+        </div>
+
+        {chartView === 'angle' ? (
+          <LiveChartCanvas
+            mode="waveform"
+            samples={samples}
+            referenceLine={0}
+            minVal={-Math.max(20, initialAngleDeg + 5)}
+            maxVal={Math.max(20, initialAngleDeg + 5)}
+            unitLabel="°"
+          />
+        ) : (
+          <LiveChartCanvas
+            mode="energy-bars"
+            potentialJ={m.potentialEnergyJ}
+            kineticJ={m.kineticEnergyJ}
+            totalJ={Math.max(0.005, m.totalEnergyJ)}
+          />
+        )}
+      </section>
     </div>
   );
 };

@@ -20,14 +20,15 @@ export interface DiffractionResult {
 }
 
 export function computeDiffraction(params: DiffractionParams): DiffractionResult {
-  const dMeters = 1e-3 / Math.max(50, params.linesPerMm);
-  const lambdaM = Math.max(100, params.wavelengthNm) * 1e-9;
+  const dMeters = 1e-3 / Math.max(1, params.linesPerMm);
+  const lambdaM = Math.max(1, params.wavelengthNm) * 1e-9;
   const maxOrder = Math.floor(dMeters / lambdaM);
   const orders: DiffractionOrder[] = [];
 
   for (let m = -Math.min(5, maxOrder); m <= Math.min(5, maxOrder); m++) {
     const sinTheta = (m * lambdaM) / dMeters;
-    if (Math.abs(sinTheta) >= 0.999) continue;
+    // At 90° the ray runs parallel to the screen and never reaches it.
+    if (Math.abs(sinTheta) >= 1 - 1e-12) continue;
     const thetaRad = Math.asin(sinTheta);
     const positionCm = params.screenDistanceM * Math.tan(thetaRad) * 100;
     orders.push({

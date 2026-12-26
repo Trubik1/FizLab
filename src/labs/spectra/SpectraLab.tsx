@@ -57,6 +57,11 @@ export const SpectraLab: React.FC = () => {
       ctx.fillStyle = '#0B1324';
       ctx.fillRect(0, 0, width, height);
 
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '600 11px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('Энергия электрона ↑', 12, 18);
+
       // Energy levels n = 1..6 (equal visual spacing so n=4,5,6 never crowd)
       const leftX = 56;
       const rightX = width - 110;
@@ -114,6 +119,11 @@ export const SpectraLab: React.FC = () => {
           (yFrom + yTo) / 2
         );
       }
+
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '600 11px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('Видимая область спектра', 40, height - 60);
 
       // Bottom spectroscope scale (380..750 nm)
       const specTop = height - 54;
@@ -173,8 +183,7 @@ export const SpectraLab: React.FC = () => {
       <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
-            gradeLabel="11 класс • Атомная физика"
-            title="20. Спектр атома водорода (постулаты Бора)"
+            overlayLabel="Подписи"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
@@ -187,8 +196,13 @@ export const SpectraLab: React.FC = () => {
             onReset={() => handleApplyPreset('h-alpha')}
           />
 
+          <div className="border-b border-slate-200 bg-sky-50 px-4 py-3 text-sm leading-relaxed text-slate-800">
+            Горизонтальные линии — разрешённые энергии электрона, стрелка показывает его переход.
+            Выберите два уровня справа и посмотрите, какую линию даст фотон.
+            Переход вниз означает излучение, переход вверх — поглощение фотона.
+          </div>
           <div ref={containerRef} className="min-h-[380px] flex-1 lg:min-h-[430px]">
-            <canvas ref={canvasRef} className="block h-full w-full" />
+            <canvas ref={canvasRef} aria-label="Энергетические уровни атома водорода и спектральная линия выбранного перехода" className="block h-full w-full" />
           </div>
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">

@@ -96,7 +96,7 @@ export const HumidityLab: React.FC = () => {
         if (d.y < 0.04 || d.y > 0.88) d.vy *= -1;
       }
 
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = '#12161e';
       ctx.fillRect(0, 0, width, height);
 
       const boxW = Math.min(310, Math.round(width * 0.56));
@@ -106,7 +106,7 @@ export const HumidityLab: React.FC = () => {
 
       // Glass Hygrometer Chamber
       ctx.fillStyle = `rgba(14, 165, 233, ${0.04 + (cur.res.effectiveRhAtPlatePct / 100) * 0.14})`;
-      ctx.strokeStyle = '#334155';
+      ctx.strokeStyle = '#b9c5d7';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.roundRect(boxX, boxY, boxW, boxH, 14);
@@ -125,8 +125,8 @@ export const HumidityLab: React.FC = () => {
 
       // Cooled metallic mirror + Peltier cooler underneath
       const plateY = boxY + boxH - 36;
-      ctx.fillStyle = cur.res.hasCondensation ? '#0284C7' : '#94A3B8';
-      ctx.strokeStyle = '#334155';
+      ctx.fillStyle = cur.res.hasCondensation ? '#61bbff' : '#94A3B8';
+      ctx.strokeStyle = '#b9c5d7';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.roundRect(boxX + 24, plateY, boxW - 48, 16, 4);
@@ -135,12 +135,12 @@ export const HumidityLab: React.FC = () => {
 
       // Cooler block label
       ctx.fillStyle = '#E0F2FE';
-      ctx.strokeStyle = '#0369A1';
+      ctx.strokeStyle = '#83ccff';
       ctx.beginPath();
       ctx.roundRect(boxX + 44, boxY + boxH + 6, boxW - 88, 24, 5);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#0369A1';
+      ctx.fillStyle = '#83ccff';
       ctx.font = '700 10.5px ui-monospace, Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.fillText(`Охладитель: ${cur.plateTempC.toFixed(1)} °C`, boxX + boxW / 2, boxY + boxH + 22);
@@ -148,7 +148,7 @@ export const HumidityLab: React.FC = () => {
       // Dew droplets on mirror
       if (cur.res.hasCondensation) {
         ctx.fillStyle = '#38BDF8';
-        ctx.strokeStyle = '#0284C7';
+        ctx.strokeStyle = '#61bbff';
         ctx.lineWidth = 1;
         const dropCount = Math.min(24, Math.max(5, Math.round((cur.res.dewPointC - cur.plateTempC) * 3)));
         for (let i = 0; i < dropCount; i++) {
@@ -165,38 +165,38 @@ export const HumidityLab: React.FC = () => {
       const gaugeX = boxX + boxW + Math.min(82, Math.round((width - (boxX + boxW)) * 0.52));
       if (gaugeX + 36 < width) {
         // Hygrometer
-        ctx.fillStyle = '#F8FAFC';
-        ctx.strokeStyle = '#0284C7';
+        ctx.fillStyle = '#222936';
+        ctx.strokeStyle = '#61bbff';
         ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.roundRect(gaugeX - 38, boxY + 20, 76, 54, 8);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#64748B';
+        ctx.fillStyle = '#a1aec1';
         ctx.font = '700 9.5px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText('ГИГРОМЕТР', gaugeX, boxY + 36);
-        ctx.fillStyle = '#0369A1';
+        ctx.fillStyle = '#83ccff';
         ctx.font = '700 14px ui-monospace, Consolas, monospace';
         ctx.fillText(`${cur.res.effectiveRhAtPlatePct.toFixed(0)}%`, gaugeX, boxY + 58);
 
         // Thermometer
-        ctx.fillStyle = '#F8FAFC';
-        ctx.strokeStyle = '#DC2626';
+        ctx.fillStyle = '#222936';
+        ctx.strokeStyle = '#ff7277';
         ctx.beginPath();
         ctx.roundRect(gaugeX - 38, boxY + 94, 76, 54, 8);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#64748B';
+        ctx.fillStyle = '#a1aec1';
         ctx.font = '700 9.5px system-ui, sans-serif';
         ctx.fillText('ВОЗДУХ', gaugeX, boxY + 110);
-        ctx.fillStyle = '#DC2626';
+        ctx.fillStyle = '#ff7277';
         ctx.font = '700 14px ui-monospace, Consolas, monospace';
         ctx.fillText(`${cur.initialTempC} °C`, gaugeX, boxY + 132);
       }
 
       if (cur.showLabels) {
-        ctx.fillStyle = cur.res.hasCondensation ? '#0284C7' : '#334155';
+        ctx.fillStyle = cur.res.hasCondensation ? '#61bbff' : '#b9c5d7';
         ctx.font = '700 12px system-ui, sans-serif';
         ctx.textAlign = 'left';
         ctx.fillText(
@@ -236,8 +236,7 @@ export const HumidityLab: React.FC = () => {
       <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
-            gradeLabel="10 класс • МКТ и фазовые переходы"
-            title="11. Влажность воздуха и точка росы"
+            overlayLabel="Подписи"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();

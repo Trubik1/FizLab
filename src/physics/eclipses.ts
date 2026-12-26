@@ -23,13 +23,13 @@ export function computeEclipse(params: EclipseParams): EclipseResult {
   const illuminatedFraction = (1 - Math.cos(phaseRad)) / 2;
   const contactThresholdDeg = params.moonRadiusDeg + params.sunRadiusDeg;
 
-  // Solar eclipse only occurs near New Moon (within ~15 deg of 0/360)
-  const nearNewMoon = params.phaseDeg <= 15 || params.phaseDeg >= 345;
+  // Longitude separation and transverse offset in the tangent plane near conjunction.
+  const separation = Math.min(params.phaseDeg,360-params.phaseDeg);
+  const d = Math.hypot(separation, params.offsetDeg);
   let eclipseType: EclipseType = 'none';
   let eclipseLabel = 'Затмения нет';
 
-  if (nearNewMoon) {
-    const d = Math.abs(params.offsetDeg);
+  if (d < contactThresholdDeg) {
     if (d <= Math.abs(params.moonRadiusDeg - params.sunRadiusDeg)) {
       if (params.moonRadiusDeg >= params.sunRadiusDeg) {
         eclipseType = 'total';
@@ -38,7 +38,7 @@ export function computeEclipse(params: EclipseParams): EclipseResult {
         eclipseType = 'annular';
         eclipseLabel = 'Кольцеобразное затмение';
       }
-    } else if (d < contactThresholdDeg) {
+    } else {
       eclipseType = 'partial';
       eclipseLabel = 'Частичное солнечное затмение';
     }

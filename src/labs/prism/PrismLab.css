@@ -1,0 +1,45 @@
+.prism-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 27%);
+  gap: 26px 34px;
+  align-items: start;
+}
+.prism-stage {
+  background: #0b0f1a;
+  border: 1px solid #2c3344;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.prism-stage > div { font-size: 16px; }
+.prism-stage > svg { display: block; }
+.prism-settings { display: grid; gap: 23px; padding: 6px 0; }
+.prism-settings h2, .prism-readings h2 { font-weight: 600; font-size: 18px; }
+.prism-settings label { font-size: 15px; }
+.prism-settings label strong { font-weight: 600; font-variant-numeric: tabular-nums; color: #bcd3ff; }
+.prism-settings select { padding: 10px; }
+.prism-source { display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--surface); }
+.prism-source button { color: var(--muted); font-weight: 500; padding: 10px; }
+.prism-source button[aria-pressed=true] { background: #35486b; color: white; }
+.prism-save { background: #28364e; color: #d6e5ff; width: 100%; padding: 12px; border-radius: 8px; font-weight: 550; }
+.prism-save:hover { background: #36486a; }
+.prism-reference, .prism-readings { grid-column: 1/-1; border-top: 1px solid var(--border); padding-top: 20px; }
+.prism-reference { font-size: 15px; color: #dce5f5; }
+.prism-readings p { margin-top: 8px; color: var(--muted); }
+.prism-spectrum { margin-top: 18px; display: grid; grid-template-columns: repeat(8,1fr); gap: 18px; }
+.prism-spectrum span { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 14px; }
+.prism-spectrum i { width: 10px; height: 10px; border-radius: 50%; }
+.prism-spectrum strong { display: block; font-size: 20px; font-weight: 550; margin: 3px 0; }
+.prism-spectrum small { color: var(--muted); font-size: 13px; }
+@media(max-width: 1000px) {
+  .prism-spectrum { grid-template-columns: repeat(4,1fr); }
+  .prism-layout { gap: 22px; }
+}
+@media(max-width: 800px) {
+  .prism-layout { grid-template-columns: minmax(0,1fr); }
+  .prism-stage > div { font-size: 14px; }
+  .prism-settings { gap: 16px; }
+}
+@media(max-width: 540px) {
+  .prism-spectrum { grid-template-columns: repeat(2,1fr); }
+  .prism-stage svg text { font-size: 34px; }
+}

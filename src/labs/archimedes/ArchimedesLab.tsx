@@ -135,8 +135,7 @@ export const ArchimedesLab: React.FC = () => {
       <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
-            gradeLabel="9 класс • Механика"
-            title="1. Закон Архимеда (выталкивающая сила в жидкости)"
+            overlayLabel="Силы"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
@@ -196,9 +195,9 @@ export const ArchimedesLab: React.FC = () => {
               </div>
             </div>
             <div>
-              <div className="text-[11px] font-medium text-slate-500">Вес в жидкости P</div>
+              <div className="text-[11px] font-medium text-slate-500">Показание динамометра</div>
               <div className="font-mono-tech text-sm font-bold text-sky-700">
-                {isSuspended ? `${f.dynamometerN.toFixed(2)} Н` : 'Свободно'}
+                {isSuspended ? `${f.dynamometerN.toFixed(2)} Н` : 'Тело отпущено'}
               </div>
             </div>
             <div>
@@ -332,7 +331,7 @@ export const ArchimedesLab: React.FC = () => {
                   value={customDensity}
                   onChange={(e) => {
                     const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 50) setCustomDensity(Math.min(v, 20000));
+                    if (Number.isFinite(v) && v >= 100) setCustomDensity(Math.min(v, 15000));
                   }}
                   className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right text-xs font-bold text-sky-700"
                 />
@@ -340,9 +339,9 @@ export const ArchimedesLab: React.FC = () => {
               <input
                 type="range"
                 min={100}
-                max={14000}
+                max={15000}
                 step={50}
-                value={Math.min(customDensity, 14000)}
+                value={customDensity}
                 onChange={(e) => setCustomDensity(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-sky-600"
               />
@@ -361,7 +360,7 @@ export const ArchimedesLab: React.FC = () => {
                 value={bodyVolumeCm3}
                 onChange={(e) => {
                   const v = Number(e.target.value);
-                  if (Number.isFinite(v) && v >= 10) setBodyVolumeCm3(Math.min(v, 350));
+                  if (Number.isFinite(v) && v >= 20) setBodyVolumeCm3(Math.min(v, 300));
                 }}
                 className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right text-xs font-bold text-sky-700"
               />
@@ -371,7 +370,7 @@ export const ArchimedesLab: React.FC = () => {
               min={20}
               max={300}
               step={10}
-              value={Math.min(bodyVolumeCm3, 300)}
+              value={bodyVolumeCm3}
               onChange={(e) => setBodyVolumeCm3(Number(e.target.value))}
               className="h-2 w-full cursor-pointer accent-sky-600"
             />
@@ -416,10 +415,10 @@ export const ArchimedesLab: React.FC = () => {
                 accentClass: 'text-emerald-600',
               },
               {
-                label: '3. Вес в жидкости',
-                symbolic: 'P = Fтяж − Fₐ',
-                substituted: `${f.gravityN.toFixed(2)} − ${f.buoyancyN.toFixed(2)}`,
-                result: `${Math.max(0, f.gravityN - f.buoyancyN).toFixed(2)} Н`,
+                label: '3. Показание динамометра',
+                symbolic: 'P = max(0, Fтяж − Fₐ)',
+                substituted: isSuspended ? `max(0, ${f.gravityN.toFixed(2)} − ${f.buoyancyN.toFixed(2)})` : 'Динамометр отсоединён',
+                result: isSuspended ? `${f.dynamometerN.toFixed(2)} Н` : '—',
                 accentClass: 'text-sky-700',
               },
             ]}

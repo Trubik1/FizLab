@@ -53,6 +53,8 @@ export const InclineLab: React.FC = () => {
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const dragging = useRef(false);
+  const blockCenter = useRef({ x: 0, y: 0 });
   const posRef = useRef<number>(0.45);
   const velRef = useRef<number>(0);
   const paramsRef = useRef({ angleDeg, metrics, showVectors, timeScale, isPaused, pullForceN });
@@ -97,7 +99,7 @@ export const InclineLab: React.FC = () => {
       last = now;
 
       const cur = paramsRef.current;
-      if (!cur.isPaused) {
+      if (!cur.isPaused && !dragging.current) {
         const sDt = dt * cur.timeScale;
         if (cur.metrics.isSliding) {
           velRef.current += cur.metrics.accelerationMs2 * 0.25 * sDt;
@@ -112,7 +114,7 @@ export const InclineLab: React.FC = () => {
         }
       }
 
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = '#12161e';
       ctx.fillRect(0, 0, width, height);
 
       const baseLeft = 60;
@@ -126,8 +128,8 @@ export const InclineLab: React.FC = () => {
 
       // Ramp triangle
       ctx.save();
-      ctx.fillStyle = '#E2E8F0';
-      ctx.strokeStyle = '#334155';
+      ctx.fillStyle = '#394554';
+      ctx.strokeStyle = '#b9c5d7';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.moveTo(baseLeft, baseY);
@@ -143,9 +145,10 @@ export const InclineLab: React.FC = () => {
       const slopeAngle = Math.atan2(topY - baseY, topX - baseLeft);
 
       ctx.save();
+      blockCenter.current = { x: bx + Math.sin(slopeAngle) * 17, y: by - Math.cos(slopeAngle) * 17 };
       ctx.translate(bx, by);
       ctx.rotate(slopeAngle);
-      ctx.fillStyle = '#0284C7';
+      ctx.fillStyle = '#61bbff';
       ctx.strokeStyle = '#0F172A';
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -159,34 +162,59 @@ export const InclineLab: React.FC = () => {
       ctx.restore();
 
       if (cur.showVectors) {
-        const cx = bx - Math.sin(slopeAngle) * 18;
-        const cy = by + Math.cos(slopeAngle) * -18;
+        const { x: cx, y: cy } = blockCenter.current;
         // mg down
-        ctx.strokeStyle = '#DC2626';
+        ctx.strokeStyle = '#ff7277';
         ctx.lineWidth = 2.6;
         ctx.beginPath();
         ctx.moveTo(cx, cy);
         ctx.lineTo(cx, cy + 56);
+        ctx.lineTo(cx - 4, cy + 48);
+        ctx.moveTo(cx, cy + 56);
+        ctx.lineTo(cx + 4, cy + 48);
         ctx.stroke();
-        ctx.fillStyle = '#DC2626';
+        ctx.fillStyle = '#ff7277';
         ctx.font = '700 11px system-ui, sans-serif';
         ctx.fillText('mg', cx + 8, cy + 52);
 
         // Normal N perpendicular
         const nx = Math.sin(slopeAngle) * 44;
         const ny = -Math.cos(slopeAngle) * 44;
-        ctx.strokeStyle = '#059669';
+        ctx.strokeStyle = '#54d8af';
         ctx.beginPath();
         ctx.moveTo(cx, cy);
         ctx.lineTo(cx + nx, cy + ny);
+        for (const side of [-1, 1]) {
+          ctx.moveTo(cx + nx, cy + ny);
+          ctx.lineTo(cx + nx * .8 + side * ny * .09, cy + ny * .8 - side * nx * .09);
+        }
         ctx.stroke();
-        ctx.fillStyle = '#059669';
+        ctx.fillStyle = '#54d8af';
         ctx.fillText('N', cx + nx + 6, cy + ny);
+        const drive = cur.pullForceN - cur.metrics.gravityParallelN;
+        const direction = -Math.sign(velRef.current || drive);
+        const friction = cur.metrics.isSliding ? cur.metrics.kineticFrictionN : Math.min(Math.abs(drive), cur.metrics.maxStaticFrictionN);
+        if (friction > 0) {
+          const angle = slopeAngle + (direction < 0 ? Math.PI : 0);
+          const x = cx + Math.cos(angle) * 50;
+          const y = cy + Math.sin(angle) * 50;
+          ctx.strokeStyle = '#d99aff';
+          ctx.fillStyle = '#d99aff';
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(x, y);
+          ctx.lineTo(x - 8 * Math.cos(angle - .45), y - 8 * Math.sin(angle - .45));
+          ctx.moveTo(x, y);
+          ctx.lineTo(x - 8 * Math.cos(angle + .45), y - 8 * Math.sin(angle + .45));
+          ctx.stroke();
+          ctx.fillText('Трение', x + (direction > 0 ? 4 : -35), y - 6);
+        }
       }
 
-      ctx.fillStyle = '#334155';
+      ctx.fillStyle = '#b9c5d7';
       ctx.font = '700 11.5px system-ui, sans-serif';
       ctx.fillText(`θ = ${cur.angleDeg.toFixed(0)}° (порог срыва: ${cur.metrics.criticalAngleDeg.toFixed(1)}°)`, 16, 24);
+      ctx.fillText('Перетащите брусок по склону и отпустите', 16, 44);
       ctx.restore();
 
       animId = requestAnimationFrame(render);
@@ -223,8 +251,7 @@ export const InclineLab: React.FC = () => {
       <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
-            gradeLabel="9 класс • Динамика и КПД"
-            title="11. Наклонная плоскость: трение и КПД"
+            overlayLabel="Силы"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
@@ -254,7 +281,26 @@ export const InclineLab: React.FC = () => {
           />
 
           <div ref={containerRef} className="min-h-[360px] flex-1 lg:min-h-[410px]">
-            <canvas ref={canvasRef} className="block h-full w-full" />
+            <canvas ref={canvasRef} className="block h-full w-full touch-none cursor-grab active:cursor-grabbing"
+              aria-label="Перетащите брусок вдоль склона и отпустите."
+              onPointerDown={event => {
+                const box = event.currentTarget.getBoundingClientRect();
+                if (Math.hypot(event.clientX - box.left - blockCenter.current.x, event.clientY - box.top - blockCenter.current.y) > 36) return;
+                dragging.current = true;
+                velRef.current = 0;
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }}
+              onPointerMove={event => {
+                if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                const box = event.currentTarget.getBoundingClientRect();
+                const run = box.width - 120;
+                const rise = Math.min(box.height - 96, Math.tan(angleDeg * Math.PI / 180) * run);
+                const x = event.clientX - box.left - 60;
+                const y = box.height - 42 - (event.clientY - box.top);
+                posRef.current = Math.max(.06, Math.min(.92, (x * run + y * rise) / (run * run + rise * rise)));
+              }}
+              onLostPointerCapture={() => { dragging.current = false; }}
+            />
           </div>
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">

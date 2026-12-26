@@ -50,7 +50,7 @@ export const RadioactiveDecayLab: React.FC = () => {
   const [records, setRecords] = useState<DecayRecord[]>([]);
 
   const effectiveT = mode === 'labwork' ? HIDDEN_HALF_LIFE_S : halfLifeS;
-  const decayTimesRef = useRef<Float32Array>(generateDecayTimes(initialCount, effectiveT, seed));
+  const decayTimesRef = useRef<Float32Array | null>(null);
   const timeRef = useRef<number>(0);
 
   const resetSample = (count: number, tHalf: number, nextSeed: number): void => {
@@ -63,11 +63,11 @@ export const RadioactiveDecayLab: React.FC = () => {
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const stateRef = useRef({ initialCount, timeScale, isPaused });
+  const stateRef = useRef({ initialCount, timeScale, isPaused, showVectors });
 
   useEffect(() => {
-    stateRef.current = { initialCount, timeScale, isPaused };
-  }, [initialCount, timeScale, isPaused]);
+    stateRef.current = { initialCount, timeScale, isPaused, showVectors };
+  }, [initialCount, timeScale, isPaused, showVectors]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -107,7 +107,7 @@ export const RadioactiveDecayLab: React.FC = () => {
       }
 
       const t = timeRef.current;
-      const times = decayTimesRef.current;
+      const times = decayTimesRef.current ??= generateDecayTimes(1024, 4, 42);
       let alive = 0;
       for (let i = 0; i < times.length; i++) {
         if (times[i] > t) alive++;
@@ -117,10 +117,10 @@ export const RadioactiveDecayLab: React.FC = () => {
         lastUi = now;
         setSimTimeS(t);
         setRemainingCount(alive);
-        setSamples((prev) => [...prev.slice(-119), alive]);
+        if (!cur.isPaused) setSamples((prev) => [...prev.slice(-119), alive]);
       }
 
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = '#12161e';
       ctx.fillRect(0, 0, width, height);
 
       // Draw grid of nuclei
@@ -140,17 +140,17 @@ export const RadioactiveDecayLab: React.FC = () => {
         const isAlive = times[i] > t;
         const justDecayed = !isAlive && t - times[i] < 0.25;
 
-        ctx.fillStyle = isAlive ? '#0284C7' : justDecayed ? '#F59E0B' : '#E2E8F0';
+        ctx.fillStyle = isAlive ? '#61bbff' : justDecayed ? '#F59E0B' : '#424a58';
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      ctx.fillStyle = '#0F172A';
+      ctx.fillStyle = '#ebeff7';
       ctx.font = '700 11.5px system-ui, sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(
-        `Нераспавшиеся ядра (синие): ${alive} из ${n} • t = ${t.toFixed(1)} с`,
+      if (cur.showVectors) ctx.fillText(
+        `Нераспавшиеся ядра (синие): ${alive} из ${n} • t = ${t.toFixed(3)} с`,
         16,
         22
       );
@@ -186,8 +186,7 @@ export const RadioactiveDecayLab: React.FC = () => {
       <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
-            gradeLabel="11 класс • Ядерная физика"
-            title="15. Статистический закон радиоактивного распада"
+            overlayLabel="Число ядер и время"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
@@ -221,8 +220,11 @@ export const RadioactiveDecayLab: React.FC = () => {
             }}
           />
 
+          <div className="border-b border-slate-200 bg-sky-50 px-4 py-3 text-sm leading-relaxed text-slate-800">
+            Следите, как число нераспавшихся ядер уменьшается со временем. Сравните случайные данные образца с теоретическим средним; период полураспада — время, за которое ожидаемое число ядер сокращается вдвое.
+          </div>
           <div ref={containerRef} className="min-h-[360px] flex-1 lg:min-h-[410px]">
-            <canvas ref={canvasRef} className="block h-full w-full" />
+            <canvas ref={canvasRef} aria-label="Образец: синие ядра ещё не распались, серые уже распались" className="block h-full w-full" />
           </div>
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
@@ -245,7 +247,7 @@ export const RadioactiveDecayLab: React.FC = () => {
             <div>
               <div className="text-[11px] font-medium text-slate-500">Время t</div>
               <div className="font-mono-tech text-sm font-bold text-red-600">
-                {simTimeS.toFixed(1)} с
+                {simTimeS.toFixed(3)} с
               </div>
             </div>
           </div>
@@ -340,7 +342,7 @@ export const RadioactiveDecayLab: React.FC = () => {
               {
                 label: '2. Закон распада',
                 symbolic: 'N(t) = N₀ · 2^(−t/T½)',
-                substituted: `${initialCount} · 2^(−${simTimeS.toFixed(1)}/${effectiveT.toFixed(1)})`,
+                substituted: `${initialCount} · 2^(−${simTimeS.toFixed(3)}/${effectiveT.toFixed(1)})`,
                 result: `${expN.toFixed(0)} ядер`,
                 accentClass: 'text-emerald-600',
               },
@@ -411,7 +413,7 @@ export const RadioactiveDecayLab: React.FC = () => {
             <tbody className="font-mono-tech divide-y divide-slate-100">
               {records.map((r) => (
                 <tr key={r.id}>
-                  <td className="py-1">{r.timeS.toFixed(1)}</td>
+                  <td className="py-1">{r.timeS.toFixed(3)}</td>
                   <td className="py-1 font-semibold text-sky-700">{r.remaining}</td>
                   <td className="py-1 text-emerald-600">{r.expected.toFixed(0)}</td>
                   <td className="py-1 text-right">

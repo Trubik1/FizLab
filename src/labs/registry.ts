@@ -1,23 +1,26 @@
-import { ArchimedesLab } from './archimedes/ArchimedesLab';
-import { AstronomyLab } from './astronomy/AstronomyLab';
-import { CapacitorLab } from './capacitor/CapacitorLab';
-import { CircuitsLab } from './circuits/CircuitsLab';
-import { CollisionsLab } from './collisions/CollisionsLab';
-import { DiffractionLab } from './diffraction/DiffractionLab';
-import { EclipsesLab } from './eclipses/EclipsesLab';
-import { GasLawsLab } from './gasLaws/GasLawsLab';
-import { GeneratorLab } from './generator/GeneratorLab';
-import { HeatEngineLab } from './heatEngine/HeatEngineLab';
-import { HookeLab } from './hooke/HookeLab';
-import { HumidityLab } from './humidity/HumidityLab';
-import { InclineLab } from './incline/InclineLab';
-import { LeverLab } from './lever/LeverLab';
-import { OpticsLab } from './optics/OpticsLab';
-import { PendulumLab } from './pendulum/PendulumLab';
-import { PhotoelectricLab } from './photoelectric/PhotoelectricLab';
-import { RadioactiveDecayLab } from './radioactiveDecay/RadioactiveDecayLab';
-import { RefractionLab } from './refraction/RefractionLab';
-import { SpectraLab } from './spectra/SpectraLab';
+import { lazy } from 'react';
+const PrismLab = lazy(() => import('./prism/PrismLab').then(module => ({ default: module.PrismLab })));
+const WavesLab = lazy(() => import('./waves/WavesLab').then(module => ({ default: module.WavesLab })));
+const ArchimedesLab = lazy(() => import('./archimedes/ArchimedesLab').then(module => ({ default: module.ArchimedesLab })));
+const AstronomyLab = lazy(() => import('./astronomy/AstronomyLab').then(module => ({ default: module.AstronomyLab })));
+const CapacitorLab = lazy(() => import('./capacitor/CapacitorLab').then(module => ({ default: module.CapacitorLab })));
+const CircuitsLab = lazy(() => import('./circuits/CircuitsLab').then(module => ({ default: module.CircuitsLab })));
+const CollisionsLab = lazy(() => import('./collisions/CollisionsLab').then(module => ({ default: module.CollisionsLab })));
+const DiffractionLab = lazy(() => import('./diffraction/DiffractionLab').then(module => ({ default: module.DiffractionLab })));
+const EclipsesLab = lazy(() => import('./eclipses/EclipsesLab').then(module => ({ default: module.EclipsesLab })));
+const GasLawsLab = lazy(() => import('./gasLaws/GasLawsLab').then(module => ({ default: module.GasLawsLab })));
+const GeneratorLab = lazy(() => import('./generator/GeneratorLab').then(module => ({ default: module.GeneratorLab })));
+const HeatEngineLab = lazy(() => import('./heatEngine/HeatEngineLab').then(module => ({ default: module.HeatEngineLab })));
+const HookeLab = lazy(() => import('./hooke/HookeLab').then(module => ({ default: module.HookeLab })));
+const HumidityLab = lazy(() => import('./humidity/HumidityLab').then(module => ({ default: module.HumidityLab })));
+const InclineLab = lazy(() => import('./incline/InclineLab').then(module => ({ default: module.InclineLab })));
+const LeverLab = lazy(() => import('./lever/LeverLab').then(module => ({ default: module.LeverLab })));
+const OpticsLab = lazy(() => import('./optics/OpticsLab').then(module => ({ default: module.OpticsLab })));
+const PendulumLab = lazy(() => import('./pendulum/PendulumLab').then(module => ({ default: module.PendulumLab })));
+const PhotoelectricLab = lazy(() => import('./photoelectric/PhotoelectricLab').then(module => ({ default: module.PhotoelectricLab })));
+const RadioactiveDecayLab = lazy(() => import('./radioactiveDecay/RadioactiveDecayLab').then(module => ({ default: module.RadioactiveDecayLab })));
+const RefractionLab = lazy(() => import('./refraction/RefractionLab').then(module => ({ default: module.RefractionLab })));
+const SpectraLab = lazy(() => import('./spectra/SpectraLab').then(module => ({ default: module.SpectraLab })));
 import type { LabModuleMeta } from './types';
 
 export const LAB_REGISTRY: LabModuleMeta[] = [
@@ -48,9 +51,9 @@ export const LAB_REGISTRY: LabModuleMeta[] = [
     number: 3,
     grade: '9 класс',
     category: 'Механика и статика',
-    title: 'Нитяной маятник',
+    title: 'Математический маятник',
     shortTitle: '3. Маятник',
-    subtitle: 'Колебания математического маятника, секундомер и превращение энергии',
+    subtitle: 'Изменяйте длину нити и начальный угол, чтобы исследовать колебания.',
     status: 'ready',
     component: PendulumLab,
   },
@@ -169,8 +172,8 @@ export const LAB_REGISTRY: LabModuleMeta[] = [
     number: 14,
     grade: '11 класс',
     category: 'Оптика и волны',
-    title: 'Преломление и ПВО',
-    shortTitle: '14. Преломление',
+    title: 'Преломление и полное внутреннее отражение',
+    shortTitle: '14. Преломление света',
     subtitle: 'Закон Снеллиуса и полное внутреннее отражение света',
     status: 'ready',
     component: RefractionLab,
@@ -240,5 +243,22 @@ export const LAB_REGISTRY: LabModuleMeta[] = [
     subtitle: 'Освещённость Луны, полное и кольцеобразное солнечные затмения',
     status: 'ready',
     component: EclipsesLab,
+  },
+  {
+    id: 'wave-interference',
+    number: 21,
+    grade: '11 класс',
+    category: 'Оптика и волны',
+    title: 'Интерференция волн на воде',
+    shortTitle: '21. Интерференция',
+    subtitle: 'Сложение круговых волн от двух источников',
+    status: 'ready',
+    component: WavesLab,
+  },
+  {
+    id: 'prism', number: 22, grade: '11 класс', category: 'Оптика и волны',
+    title: 'Дисперсия света', shortTitle: '22. Призма',
+    subtitle: 'Как стеклянная призма разделяет белый свет на цвета спектра',
+    status: 'ready', component: PrismLab,
   },
 ];

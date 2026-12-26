@@ -7,6 +7,7 @@ import {
   type LiquidSpec,
   type MaterialSpec,
   stepArchimedes,
+  suspendedBodyY,
   VESSEL_BASE_ML,
   VESSEL_MAX_ML,
 } from '../../physics/archimedes';
@@ -72,7 +73,7 @@ function drawForceArrow(
   const pillW = tw + padX * 2;
   const pillH = 22;
 
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = '#202938';
   ctx.strokeStyle = color;
   ctx.lineWidth = 1.4;
   ctx.beginPath();
@@ -169,6 +170,9 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
       const curLiquid = liquidRef.current;
       const curMaterial = materialRef.current;
 
+      if (isPausedRef.current && curParams.isSuspended) {
+        simRef.current = { yNorm: suspendedBodyY(curParams), velocityNorm: 0 };
+      }
       const dt = isPausedRef.current ? 0.0001 : realDt * timeScaleRef.current;
       const stepRes = stepArchimedes(simRef.current, curParams, dt);
 
@@ -196,7 +200,7 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
       }
 
       // 1. Background
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = '#12161e';
       ctx.fillRect(0, 0, width, height);
 
       const gridStep = 24;
@@ -255,27 +259,27 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
         const dynaW = 100;
 
         ctx.save();
-        ctx.strokeStyle = '#334155';
+        ctx.strokeStyle = '#b9c5d7';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(centerX, dynaY + dynaH);
         ctx.lineTo(centerX, bodyY);
         ctx.stroke();
 
-        ctx.fillStyle = '#F8FAFC';
-        ctx.strokeStyle = '#0284C7';
+        ctx.fillStyle = '#232b3a';
+        ctx.strokeStyle = '#61bbff';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.roundRect(centerX - dynaW / 2, dynaY, dynaW, dynaH, 8);
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = '#334155';
+        ctx.fillStyle = '#b9c5d7';
         ctx.font = '700 9.5px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText('ДИНАМОМЕТР', centerX, dynaY + 15);
 
-        ctx.fillStyle = '#0369A1';
+        ctx.fillStyle = '#83ccff';
         ctx.font = '700 15px ui-monospace, Consolas, monospace';
         ctx.fillText(`${stepRes.forces.dynamometerN.toFixed(2)} Н`, centerX, dynaY + 38);
         ctx.restore();
@@ -302,7 +306,7 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
 
       // 4. Glass vessel walls & graduated ml scale
       ctx.save();
-      ctx.strokeStyle = '#1E293B';
+      ctx.strokeStyle = '#9babc0';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.moveTo(vesselLeft, vesselTop + 20);
@@ -312,14 +316,14 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
       ctx.stroke();
 
       ctx.font = '600 10px ui-monospace, Consolas, monospace';
-      ctx.fillStyle = '#334155';
+      ctx.fillStyle = '#b9c5d7';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
       for (let ml = 200; ml <= VESSEL_MAX_ML; ml += 50) {
         const y = normToY(0.48 - ((ml - VESSEL_BASE_ML) / 400) * 0.26);
         if (y < vesselTop + 24 || y > vesselBottom - 10) continue;
         const isMajor = ml % 100 === 0;
-        ctx.strokeStyle = '#475569';
+        ctx.strokeStyle = '#b4c2d6';
         ctx.lineWidth = isMajor ? 1.5 : 1;
         ctx.beginPath();
         ctx.moveTo(vesselLeft, y);
@@ -332,7 +336,7 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
       ctx.fillText('мл', vesselLeft - 6, vesselTop + 16);
 
       // Liquid level badge cleanly at top-right of liquid surface
-      ctx.fillStyle = '#0369A1';
+      ctx.fillStyle = '#83ccff';
       ctx.font = '700 11px ui-monospace, Consolas, monospace';
       ctx.textAlign = 'left';
       ctx.fillText(`◄ ${liquidLevelMl.toFixed(0)} мл`, vesselRight + 8, surfaceY);
@@ -350,7 +354,7 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
           centerX,
           fgStart,
           fgEnd,
-          '#DC2626',
+          '#ff7277',
           `Fтяж = ${stepRes.forces.gravityN.toFixed(2)} Н`,
           vesselRight + 12,
           Math.min(vesselBottom - 26, Math.max(surfaceY + 22, bodyCenterY + 12))
@@ -369,7 +373,7 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
             centerX - 10,
             faStart,
             faEnd,
-            '#059669',
+            '#54d8af',
             faLabel,
             Math.max(10, vesselLeft - 42 - faPillW),
             Math.max(vesselTop + 20, bodyCenterY - 24)

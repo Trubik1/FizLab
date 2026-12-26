@@ -1,249 +1,80 @@
-import React, { useEffect, useRef } from 'react';
-import { type PhotoelectricParams, type PhotoelectricResult } from '../../physics/photoelectric';
+import { useState, type CSSProperties } from 'react';
+import { Maximize2, Power, X } from 'lucide-react';
+import type { PhotoelectricParams, PhotoelectricResult } from '../../physics/photoelectric';
+import bench from './bench.webp';
+import './bench.css';
 
-interface PhotoelectricCanvasProps {
+interface Props {
   params: PhotoelectricParams;
   result: PhotoelectricResult;
   timeScale: number;
   isPaused: boolean;
+  showOverlay: boolean;
+  lampOn: boolean;
+  toggleLamp: () => void;
+  selectColor: (nm:number) => void;
+  setVoltage: (v:number) => void;
 }
 
-function wavelengthToColor(nm: number): string {
-  if (nm < 380) return '#7C3AED'; // UV indicator
-  if (nm < 450) return '#2563EB';
-  if (nm < 495) return '#0284C7';
-  if (nm < 570) return '#059669';
-  if (nm < 620) return '#D97706';
-  return '#DC2626';
+function spectralColor(nm:number) {
+  if (nm<450) return '#aa75ff';
+  if (nm<495) return '#59cfff';
+  if (nm<570) return '#90ee72';
+  if (nm<590) return '#ffe05c';
+  if (nm<620) return '#ffa454';
+  return '#ff6662';
 }
 
-export const PhotoelectricCanvas: React.FC<PhotoelectricCanvasProps> = ({
-  params,
-  result,
-  timeScale,
-  isPaused,
-}) => {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-
-  const paramsRef = useRef(params);
-  const resultRef = useRef(result);
-  const timeScaleRef = useRef(timeScale);
-  const isPausedRef = useRef(isPaused);
-
-  useEffect(() => {
-    paramsRef.current = params;
-    resultRef.current = result;
-    timeScaleRef.current = timeScale;
-    isPausedRef.current = isPaused;
-  }, [params, result, timeScale, isPaused]);
-
-  const phaseRef = useRef(0);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    let width = container.clientWidth;
-    let height = container.clientHeight;
-
-    const resize = (): void => {
-      const rect = container.getBoundingClientRect();
-      width = Math.max(280, Math.floor(rect.width));
-      height = Math.max(340, Math.floor(rect.height));
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
-
-    resize();
-    const observer = new ResizeObserver(resize);
-    observer.observe(container);
-
-    let animId = 0;
-    let lastTime = performance.now();
-
-    const render = (now: number): void => {
-      const realDt = Math.min((now - lastTime) / 1000, 0.033);
-      lastTime = now;
-
-      if (!isPausedRef.current) {
-        phaseRef.current = (phaseRef.current + realDt * 0.75 * timeScaleRef.current) % 1;
-      }
-
-      const cur = paramsRef.current;
-      const res = resultRef.current;
-      const photonColor = wavelengthToColor(cur.wavelengthNm);
-
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, width, height);
-
-      const gridStep = 24;
-      ctx.lineWidth = 1;
-      for (let x = 0; x < width; x += gridStep) {
-        ctx.strokeStyle = x % (gridStep * 4) === 0 ? 'rgba(148,163,184,0.22)' : 'rgba(148,163,184,0.1)';
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
-      }
-      for (let y = 0; y < height; y += gridStep) {
-        ctx.strokeStyle = y % (gridStep * 4) === 0 ? 'rgba(148,163,184,0.22)' : 'rgba(148,163,184,0.1)';
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
-        ctx.stroke();
-      }
-
-      // Vacuum Tube
-      const tubeW = Math.min(340, width - 64);
-      const tubeH = 170;
-      const tubeX = Math.round((width - tubeW) / 2);
-      const tubeY = 76;
-
-      ctx.save();
-      ctx.fillStyle = 'rgba(241, 245, 249, 0.65)';
-      ctx.strokeStyle = '#64748B';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.roundRect(tubeX, tubeY, tubeW, tubeH, 70);
-      ctx.fill();
-      ctx.stroke();
-
-      // Cathode (left) & Anode (right)
-      const cathX = tubeX + 54;
-      const anodeX = tubeX + tubeW - 54;
-      const plateTop = tubeY + 34;
-      const plateBot = tubeY + tubeH - 34;
-
-      ctx.strokeStyle = '#0284C7';
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.moveTo(cathX, plateTop);
-      ctx.lineTo(cathX, plateBot);
-      ctx.stroke();
-
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.moveTo(anodeX, plateTop);
-      ctx.lineTo(anodeX, plateBot);
-      ctx.stroke();
-
-      ctx.fillStyle = '#0F172A';
-      ctx.font = '700 11px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('Катод (К)', cathX, plateBot + 18);
-      ctx.fillText('Анод (А)', anodeX, plateBot + 18);
-      ctx.restore();
-
-      // Incident Photons hitting Cathode
-      const photonCount = Math.max(1, Math.round((cur.intensityPct / 100) * 6));
-      if (cur.intensityPct > 0) {
-        ctx.save();
-        ctx.fillStyle = photonColor;
-        for (let i = 0; i < photonCount; i++) {
-          const t = (phaseRef.current + i / photonCount) % 1;
-          const startX = tubeX + tubeW * 0.45;
-          const startY = 20;
-          const endX = cathX + 4;
-          const endY = plateTop + 18 + (i % 3) * 26;
-          const px = startX + (endX - startX) * t;
-          const py = startY + (endY - startY) * t;
-          ctx.beginPath();
-          ctx.arc(px, py, 4.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
-
-      // Emitted Electrons (if E_gamma >= A)
-      if (res.hasEmission) {
-        const reachFrac =
-          cur.voltageV <= -res.stoppingVoltageV
-            ? 0.08
-            : cur.voltageV < 0
-              ? Math.max(0.15, 1 + cur.voltageV / Math.max(0.1, res.stoppingVoltageV))
-              : 1.0;
-
-        const electronCount = Math.max(2, Math.round((cur.intensityPct / 100) * 8));
-        ctx.save();
-        ctx.fillStyle = '#059669';
-        for (let i = 0; i < electronCount; i++) {
-          const t = (phaseRef.current + i / electronCount) % 1;
-          const travel = t <= 0.5 ? t * 2 : reachFrac < 1 ? (1 - t) * 2 : t;
-          const ex = cathX + 6 + (anodeX - cathX - 12) * Math.min(1, travel * reachFrac);
-          const ey = plateTop + 14 + ((i * 23) % (plateBot - plateTop - 28));
-          ctx.beginPath();
-          ctx.arc(ex, ey, 3.8, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
-
-      // Bottom Ammeter & Voltage readout
-      const meterY = tubeY + tubeH + 56;
-      ctx.save();
-      ctx.fillStyle = '#F8FAFC';
-      ctx.strokeStyle = '#0284C7';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(width / 2 - 115, meterY - 22, 105, 44, 8);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.strokeStyle = '#059669';
-      ctx.beginPath();
-      ctx.roundRect(width / 2 + 10, meterY - 22, 105, 44, 8);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#64748B';
-      ctx.font = '700 9.5px system-ui, sans-serif';
-      ctx.fillText('ТОК (мА)', width / 2 - 62, meterY - 7);
-      ctx.fillText('НАПРЯЖЕНИЕ (В)', width / 2 + 62, meterY - 7);
-
-      ctx.font = '700 13px ui-monospace, Consolas, monospace';
-      ctx.fillStyle = '#0369A1';
-      ctx.fillText(`${res.currentMa.toFixed(2)}`, width / 2 - 62, meterY + 11);
-      ctx.fillStyle = '#059669';
-      ctx.fillText(`${cur.voltageV.toFixed(2)}`, width / 2 + 62, meterY + 11);
-      ctx.restore();
-
-      // Status caption
-      ctx.save();
-      ctx.font = '700 11.5px system-ui, sans-serif';
-      ctx.fillStyle = res.hasEmission ? '#059669' : '#DC2626';
-      ctx.textAlign = 'left';
-      ctx.fillText(
-        res.hasEmission
-          ? `Фотоэффект активен (Eγ = ${res.photonEnergyEv.toFixed(2)} эВ ≥ A)`
-          : `Нет фотоэффекта (Eγ = ${res.photonEnergyEv.toFixed(2)} эВ < A)`,
-        14,
-        22
-      );
-      ctx.restore();
-
-      animId = requestAnimationFrame(render);
-    };
-
-    animId = requestAnimationFrame(render);
-    return () => {
-      cancelAnimationFrame(animId);
-      observer.disconnect();
-    };
-  }, []);
-
-  return (
-    <div ref={containerRef} className="relative h-full min-h-[370px] w-full select-none overflow-hidden">
-      <canvas ref={canvasRef} className="block h-full w-full" />
+export function PhotoelectricCanvas({params,result,timeScale,isPaused,showOverlay,lampOn,toggleLamp,selectColor,setVoltage}:Props) {
+  const [inside,setInside] = useState(false);
+  const {intensityPct,wavelengthNm,voltageV}=params;
+  const lit=intensityPct>0;
+  const returning=result.hasEmission && result.currentMa===0;
+  const color=spectralColor(wavelengthNm);
+  const needleAngle=-55+110*result.currentMa/12;
+  const status=!lit?'Лампа погашена. В цепи нет тока.':!result.hasEmission?'Свет падает на катод. Энергии фотона недостаточно для выхода электрона.':returning?'Электроны вылетают, но поле возвращает их к катоду. Ток равен нулю.':'Свет выбивает электроны из катода. Анод собирает их, и в цепи течёт ток.';
+  const reach=returning?Math.min(1,result.stoppingVoltageV/Math.max(.001,-voltageV)):1;
+  const count=Math.max(1,Math.round(intensityPct/10));
+  return <div className="photo-bench">
+    <div className="bench-photo">
+      <img src={bench} alt="На столе слева лампа, в центре стеклянный фотоэлемент с двумя электродами, справа стрелочный прибор."/>
+      <svg className="bench-overlay" viewBox="0 0 1536 1024" aria-hidden="true">
+        {lit && <g opacity={.22+.78*intensityPct/100}>
+          <defs><linearGradient id="lampbeam"><stop stopColor={color} stopOpacity=".65"/><stop offset="1" stopColor={color} stopOpacity=".24"/></linearGradient></defs>
+          <path d="M439 370L733 343Q758 420 733 500L439 493Z" fill="url(#lampbeam)"/>
+          <ellipse cx="439" cy="431" rx="10" ry="65" fill={color} opacity=".9"/>
+          <ellipse cx="738" cy="418" rx="21" ry="84" fill={color} opacity=".5"/>
+        </g>}
+        <g transform="translate(1272 586)" fill="#382e23" stroke="#382e23">
+          {Array.from({length:25},(_,i)=><g key={i} transform={`rotate(${-55+i*110/24})`}>
+            <path d={i%6?'M0 -140v8':'M0 -140v16'} strokeWidth={i%6?2:4}/>
+            {i%6===0&&<text y="-150" textAnchor="middle" stroke="none" fontSize="21">{i/2}</text>}
+          </g>)}
+          <text y="-40" textAnchor="middle" stroke="none" fontFamily="Georgia" fontSize="35">мА</text>
+          <g transform={`rotate(${needleAngle})`}><path d="M-4 9L0 -136L4 9Z" fill="#782319"/></g><circle r="9"/>
+        </g>
+      </svg>
+      <button className="bench-bulb" aria-expanded={inside} aria-controls="tube-detail" onClick={()=>setInside(!inside)}><span><Maximize2 size={14}/>{inside?'Свернуть':'Посмотреть внутри'}</span></button>
     </div>
-  );
-};
+    <div className="bench-controls">
+      <button className="bench-power" aria-pressed={lampOn} onClick={toggleLamp}><Power size={16}/>{lampOn?'Выключить лампу':'Включить лампу'}</button>
+      {[400,650].map(nm=><button key={nm} aria-pressed={wavelengthNm===nm} onClick={()=>selectColor(nm)}><i style={{background:spectralColor(nm)}}/>{nm===400?'Фиолетовый':'Красный'}</button>)}
+      <output>{result.currentMa.toFixed(2)} мА</output>
+    </div>
+    {inside && <section id="tube-detail" className="bench-detail" aria-label="Внутри фотоэлемента">
+      <header><strong>Внутри фотоэлемента</strong><button aria-label="Свернуть увеличение" onClick={()=>setInside(false)}><X size={18}/></button></header>
+      <svg viewBox="0 0 500 145" role="img" aria-label={status}>
+        <rect x="12" y="10" width="476" height="112" rx="55" fill="#1c2b3c" stroke="#718496"/>
+        {lit&&<path d="M32 14L105 48V87L20 26Z" fill={color} opacity=".4"/>}
+        <path d="M106 40v53 M396 40v53" stroke="#d9e0e6" strokeWidth="12" strokeLinecap="round"/>
+        {showOverlay&&<g fill="#dbe4ee" fontSize="15" textAnchor="middle"><text x="105" y="141">Катод</text><text x="396" y="141">Анод</text></g>}
+        {result.hasEmission&&Array.from({length:count},(_,i)=><g key={i} transform={`translate(114 ${44+(i*13)%48})`}>
+          <g className={'bench-electron '+(returning?'returns':'')} style={{'--travel':(278*reach)+'px',animationDuration:(2/timeScale)+'s',animationDelay:(-2*i/(timeScale*count))+'s',animationPlayState:isPaused?'paused':'running'} as CSSProperties}>
+            <circle r="6" fill="#76ead0"/><path d="M-3 0h6" stroke="#16382f" strokeWidth="1.5"/>
+          </g></g>)}
+      </svg>
+      <label>Напряжение на аноде <b>{voltageV.toFixed(2)} В</b><input type="range" min="-5" max="5" step=".05" value={voltageV} onChange={e=>setVoltage(e.target.valueAsNumber)}/></label>
+    </section>}
+    <p className="bench-status">{status}{lit&&wavelengthNm<380?' Ультрафиолет показан условным цветом.':''}</p>
+  </div>;
+}

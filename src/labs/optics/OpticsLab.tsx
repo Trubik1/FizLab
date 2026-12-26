@@ -91,8 +91,7 @@ export const OpticsLab: React.FC = () => {
       <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
-            gradeLabel="11 класс • Геометрическая оптика"
-            title="4. Тонкие линзы (построение и формула линзы)"
+            overlayLabel="Ход лучей"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
@@ -112,11 +111,27 @@ export const OpticsLab: React.FC = () => {
             }}
             onReset={() => {
               labAudio.playClick();
+              setLensType('converging');
+              setFocalLengthAbsCm(20);
               setObjectDistanceCm(30);
+              setObjectHeightCm(5);
               setScreenDistanceCm(60);
             }}
           />
 
+          {showRays && (
+            <ul aria-label="Условные обозначения схемы" className="flex flex-wrap gap-x-4 gap-y-1 border-b border-slate-200 bg-white px-4 py-2 text-xs font-medium">
+              <li className="text-amber-800">Оранжевый — луч, падающий параллельно оси</li>
+              <li className="text-sky-800">Синий — луч через центр линзы</li>
+              <li className="text-emerald-800">Зелёный пунктир — продолжение лучей до мнимого изображения</li>
+            </ul>
+          )}
+
+          <p className="border-b border-slate-200 bg-sky-50 px-4 py-3 text-sm text-slate-800">
+            Стрелка слева — предмет. Линза посередине меняет направление света. Перетащите предмет ближе к линзе
+            и сдвигайте экран справа, пока на нём не получится резкое изображение. Если лучи после линзы расходятся,
+            их пунктирные продолжения показывают, где наблюдателю кажется, что находится изображение.
+          </p>
           <div className="min-h-[380px] flex-1 lg:min-h-[430px]">
             <OpticsCanvas
               params={params}
@@ -127,6 +142,10 @@ export const OpticsLab: React.FC = () => {
             />
           </div>
 
+          <p className="border-t border-slate-100 px-4 py-2 text-sm font-medium text-slate-800">
+            Экран в {screenDistanceCm.toFixed(0)} см от линзы. {res.isFocusedOnScreen
+              ? 'Изображение резкое.' : res.isReal ? 'Изображение на экране размыто.' : 'На экране резкого изображения нет.'}
+          </p>
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
             <div>
               <div className="text-[11px] font-medium text-slate-500">Расстояние b</div>
@@ -228,7 +247,7 @@ export const OpticsLab: React.FC = () => {
                     value={focalLengthAbsCm}
                     onChange={(e) => {
                       const v = Number(e.target.value);
-                      if (Number.isFinite(v) && v >= 5) setFocalLengthAbsCm(Math.min(v, 80));
+                      if (Number.isFinite(v) && v >= 10) setFocalLengthAbsCm(Math.min(v, 50));
                     }}
                     className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
                   />
@@ -238,7 +257,7 @@ export const OpticsLab: React.FC = () => {
                   min={10}
                   max={50}
                   step={1}
-                  value={Math.min(focalLengthAbsCm, 50)}
+                  value={focalLengthAbsCm}
                   onChange={(e) => setFocalLengthAbsCm(Number(e.target.value))}
                   className="h-2 w-full cursor-pointer accent-sky-600"
                 />
@@ -263,9 +282,9 @@ export const OpticsLab: React.FC = () => {
               <input
                 type="range"
                 min={5}
-                max={100}
+                max={150}
                 step={1}
-                value={Math.min(objectDistanceCm, 100)}
+                value={objectDistanceCm}
                 onChange={(e) => setObjectDistanceCm(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-red-600"
               />
@@ -289,9 +308,9 @@ export const OpticsLab: React.FC = () => {
               <input
                 type="range"
                 min={10}
-                max={100}
+                max={150}
                 step={1}
-                value={Math.min(screenDistanceCm, 100)}
+                value={screenDistanceCm}
                 onChange={(e) => setScreenDistanceCm(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-emerald-600"
               />

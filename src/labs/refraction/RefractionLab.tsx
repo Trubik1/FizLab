@@ -4,7 +4,7 @@ import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
-import { computeRefraction } from '../../physics/refraction';
+import { medium, computeRefraction } from '../../physics/refraction';
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 import { RefractionCanvas } from './RefractionCanvas';
@@ -22,9 +22,11 @@ const REFRACTION_PRESETS: LabPreset[] = [
     label: 'Воздух → Стекло (45°)',
     description: 'n₁=1.0, n₂=1.5, α=45° → β ≈ 28.1°',
   },
+  {id:'water', label:'Воздух → вода',description:'Сравните углы преломления в воде и стекле.'},
+  {id:'glass-air', label:'Стекло → воздух',description:'Увеличьте угол до полного отражения.'},
   {
     id: 'tir',
-    label: 'Свет в ловушке (ПВО, 50°)',
+    label: 'Полное отражение',
     description: 'Стекло → Воздух при α=50° > αкр (41.8°): полное внутреннее отражение',
   },
 ];
@@ -55,6 +57,10 @@ export const RefractionLab: React.FC = () => {
       setN1(1.0);
       setN2(1.5);
       setIncidentDeg(45);
+    } else if (presetId === 'water') {
+      setN1(1); setN2(1.33); setIncidentDeg(45);
+    } else if (presetId === 'glass-air') {
+      setN1(1.5); setN2(1); setIncidentDeg(35);
     } else if (presetId === 'tir') {
       setN1(1.5);
       setN2(1.0);
@@ -63,11 +69,11 @@ export const RefractionLab: React.FC = () => {
   };
 
   const handleAddRecord = (): void => {
-    if (res.refractedDeg === null) return;
+    if (res.refractedDeg === null || !incidentDeg) return;
     labAudio.playRecord();
     const sinA = Math.sin((res.incidentDeg * Math.PI) / 180);
     const sinB = Math.sin((res.refractedDeg * Math.PI) / 180);
-    const ratio = sinB > 0.005 ? sinA / sinB : 0;
+    const ratio = sinA / sinB;
     setRecords((prev) => [
       {
         id: Date.now(),
@@ -84,8 +90,7 @@ export const RefractionLab: React.FC = () => {
       <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
-            gradeLabel="11 класс • Оптика"
-            title="8. Преломление света и полное внутреннее отражение"
+            overlayLabel="Углы"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
@@ -104,43 +109,18 @@ export const RefractionLab: React.FC = () => {
               setN1(1.0);
               setN2(1.5);
               setIncidentDeg(45);
+              setShowAngles(true);
             }}
           />
 
-          <div className="min-h-[380px] flex-1 lg:min-h-[430px]">
-            <RefractionCanvas
+          <div className="bg-[#111c34]">
+            <RefractionCanvas hiddenGlass={mode === 'labwork'}
               params={{ n1: effectiveN1, n2: effectiveN2, incidentDeg }}
               showAngles={showAngles}
               onChangeAngle={setIncidentDeg}
             />
           </div>
 
-          <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">Угол падения α</div>
-              <div className="font-mono-tech text-sm font-bold text-red-600">
-                {res.incidentDeg.toFixed(1)}°
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">Преломление β</div>
-              <div className="font-mono-tech text-sm font-bold text-emerald-600">
-                {res.refractedDeg === null ? 'ПВО' : `${res.refractedDeg.toFixed(1)}°`}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">Крит. угол αкр</div>
-              <div className="font-mono-tech text-sm font-bold text-sky-700">
-                {res.criticalAngleDeg === null ? '—' : `${res.criticalAngleDeg.toFixed(1)}°`}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">Скорость v₂</div>
-              <div className="font-mono-tech text-sm font-bold text-slate-800">
-                {(res.speed2Kms / 1000).toFixed(0)} тыс. км/с
-              </div>
-            </div>
-          </div>
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -171,6 +151,7 @@ export const RefractionLab: React.FC = () => {
             <Sparkles className="h-4 w-4 text-sky-600" />
             Параметры сред и луча
           </h3>
+          <p className="mb-3 text-xs leading-relaxed text-slate-600">Отсчитывайте углы от пунктира. Чем больше показатель n, тем медленнее свет проходит через материал.</p>
           <div className="space-y-3 text-xs">
             <div>
               <div className="mb-1 flex justify-between">
@@ -179,11 +160,11 @@ export const RefractionLab: React.FC = () => {
                   type="number"
                   min={0}
                   max={89}
-                  step={1}
+                  step={0.1}
                   value={incidentDeg}
                   onChange={(e) => {
                     const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 0) setIncidentDeg(Math.min(v, 89.5));
+                    if (Number.isFinite(v) && v >= 0) setIncidentDeg(Math.min(v, 89));
                   }}
                   className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-red-600"
                 />
@@ -192,7 +173,7 @@ export const RefractionLab: React.FC = () => {
                 type="range"
                 min={0}
                 max={89}
-                step={0.5}
+                step={0.1}
                 value={incidentDeg}
                 onChange={(e) => setIncidentDeg(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-red-600"
@@ -201,16 +182,17 @@ export const RefractionLab: React.FC = () => {
 
             {mode === 'free' && (
               <>
+                <button className="w-full cursor-pointer rounded-lg bg-indigo-50 p-2 font-bold text-indigo-700" onClick={()=>{setN1(n2);setN2(n1)}}>⇅ Поменять среды местами</button>
                 <div>
                   <div className="mb-1 flex justify-between">
-                    <span className="font-semibold text-slate-700">Показатель n₁</span>
+                    <span className="font-semibold text-slate-700">Сверху · {medium(n1)} · n₁</span>
                     <span className="font-mono-tech font-bold text-sky-700">{n1.toFixed(2)}</span>
                   </div>
                   <input
                     type="range"
                     min={1.0}
                     max={2.4}
-                    step={0.05}
+                    step={0.01}
                     value={n1}
                     onChange={(e) => setN1(Number(e.target.value))}
                     className="h-2 w-full cursor-pointer accent-sky-600"
@@ -218,7 +200,7 @@ export const RefractionLab: React.FC = () => {
                 </div>
                 <div>
                   <div className="mb-1 flex justify-between">
-                    <span className="font-semibold text-slate-700">Показатель n₂</span>
+                    <span className="font-semibold text-slate-700">Снизу · {medium(n2)} · n₂</span>
                     <span className="font-mono-tech font-bold text-emerald-700">
                       {n2.toFixed(2)}
                     </span>
@@ -227,7 +209,7 @@ export const RefractionLab: React.FC = () => {
                     type="range"
                     min={1.0}
                     max={2.4}
-                    step={0.05}
+                    step={0.01}
                     value={n2}
                     onChange={(e) => setN2(Number(e.target.value))}
                     className="h-2 w-full cursor-pointer accent-emerald-600"
@@ -244,8 +226,8 @@ export const RefractionLab: React.FC = () => {
               {
                 label: '1. Закон Снеллиуса',
                 symbolic: 'n₁ · sin α = n₂ · sin β',
-                substituted: `${effectiveN1.toFixed(2)}·sin(${res.incidentDeg.toFixed(1)}°) = ${effectiveN2.toFixed(2)}·sin β`,
-                result: res.refractedDeg === null ? 'ПВО' : `β = ${res.refractedDeg.toFixed(1)}°`,
+                substituted: res.refractedDeg===null ? 'Угол падения выше критического' : `arcsin(${effectiveN1.toFixed(2)}·sin(${incidentDeg.toFixed(1)}°)/${effectiveN2.toFixed(2)})`,
+                result: res.refractedDeg === null ? 'полное отражение' : `β = ${res.refractedDeg.toFixed(1)}°`,
                 accentClass: 'text-emerald-600',
               },
               {
@@ -255,7 +237,7 @@ export const RefractionLab: React.FC = () => {
                   effectiveN1 > effectiveN2
                     ? `arcsin(${effectiveN2.toFixed(2)} / ${effectiveN1.toFixed(2)})`
                     : 'n₁ ≤ n₂',
-                result: res.criticalAngleDeg === null ? 'нет ПВО' : `${res.criticalAngleDeg.toFixed(1)}°`,
+                result: res.criticalAngleDeg === null ? 'нет критического угла' : `${res.criticalAngleDeg.toFixed(1)}°`,
                 accentClass: 'text-sky-700',
               },
             ]}
@@ -282,8 +264,9 @@ export const RefractionLab: React.FC = () => {
             <div className="flex gap-1.5">
               <button
                 type="button"
+                disabled={!incidentDeg || res.refractedDeg===null}
                 onClick={handleAddRecord}
-                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+                className="disabled:opacity-40 inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
               >
                 <Plus className="h-3.5 w-3.5" />
                 В таблицу

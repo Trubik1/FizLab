@@ -40,6 +40,7 @@ export const DiffractionLab: React.FC = () => {
   const firstOrder = res.orders.find((o) => o.order === 1);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const screenDrag = useRef<number | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -66,7 +67,10 @@ export const DiffractionLab: React.FC = () => {
       const cy = Math.round(height * 0.48);
       const laserX = 24;
       const gratingX = Math.round(width * 0.28);
-      const screenX = Math.round(width * 0.78);
+      // The bench is a schematic scale: moving the screen changes its actual
+      // position, while the displayed ruler converts physical x to pixels.
+      const pxPerCm = (width - 80 - gratingX) / 150;
+      const screenX = gratingX + screenDistanceM * 100 * pxPerCm;
 
       // Optical bench base
       ctx.fillStyle = '#1E293B';
@@ -109,7 +113,7 @@ export const DiffractionLab: React.FC = () => {
       ctx.save();
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
       ctx.lineWidth = 1.2;
-      for (let r = 22; r <= 90; r += 22) {
+      for (let r = 22; r <= Math.min(90, screenX - gratingX); r += 22) {
         ctx.beginPath();
         ctx.arc(gratingX, cy, r, -Math.PI / 3, Math.PI / 3);
         ctx.stroke();
@@ -123,7 +127,18 @@ export const DiffractionLab: React.FC = () => {
       ctx.fillRect(screenX - 4, 24, 16, height - 66);
       ctx.strokeRect(screenX - 4, 24, 16, height - 66);
 
-      const pxPerCm = Math.min(3.6, (height * 0.38) / 40);
+
+      // Centimetre ruler along the screen; its spacing uses the same scale as
+      // diffraction spot positions, so increasing L moves both screen and spots.
+      ctx.strokeStyle = '#64748B';
+      ctx.fillStyle = '#94A3B8';
+      ctx.lineWidth = 1;
+      for (let cm = -20; cm <= 20; cm += 5) {
+        const ry = cy - cm * pxPerCm;
+        if (ry < 30 || ry > height - 42) continue;
+        ctx.beginPath(); ctx.moveTo(screenX + 13, ry); ctx.lineTo(screenX + 19, ry); ctx.stroke();
+        if (cm !== 0) { ctx.font = '9px system-ui'; ctx.textAlign = 'left'; ctx.fillText(String(cm), screenX + 21, ry + 3); }
+      }
 
       if (isWhiteLight) {
         ctx.fillStyle = '#FFFFFF';
@@ -191,7 +206,7 @@ export const DiffractionLab: React.FC = () => {
       ctx.font = '600 11px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(`Решётка (${linesPerMm} штр/мм)`, gratingX, height - 8);
-      ctx.fillText(`Экран (L=${screenDistanceM.toFixed(2)}м) и интенсивность`, screenX + 10, height - 8);
+      ctx.fillText(`Экран · ${screenDistanceM.toFixed(2)} м`, screenX + 10, height - 8);
     };
 
     draw();
@@ -219,8 +234,7 @@ export const DiffractionLab: React.FC = () => {
       <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
-            gradeLabel="11 класс • Волновая оптика"
-            title="15. Дифракционная решётка (d sin θ = mλ)"
+            overlayLabel="Лучи"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
@@ -235,7 +249,26 @@ export const DiffractionLab: React.FC = () => {
           />
 
           <div ref={containerRef} className="min-h-[370px] flex-1 lg:min-h-[430px]">
-            <canvas ref={canvasRef} className="block h-full w-full" />
+            <canvas ref={canvasRef} className="block h-full w-full cursor-ew-resize touch-none"
+              aria-label="Перетащите экран. Расстояние также можно задать ползунком."
+              onPointerDown={event => {
+                const box = event.currentTarget.getBoundingClientRect();
+                const grating = Math.round(box.width * .28);
+                const screen = grating + (box.width - 80 - grating) * screenDistanceM / 1.5;
+                const offset = event.clientX - box.left - screen;
+                if (Math.abs(offset) > 22) return;
+                screenDrag.current = offset;
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }}
+              onPointerMove={event => {
+                if (screenDrag.current === null || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                const box = event.currentTarget.getBoundingClientRect();
+                const grating = Math.round(box.width * .28);
+                const distance = (event.clientX - box.left - grating - screenDrag.current) * 1.5 / (box.width - 80 - grating);
+                setScreenDistanceM(Math.max(.2, Math.min(1.5, Math.round(distance * 20) / 20)));
+              }}
+              onLostPointerCapture={() => { screenDrag.current = null; }}
+            />
           </div>
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
@@ -274,6 +307,7 @@ export const DiffractionLab: React.FC = () => {
               <Sparkles className="h-4 w-4 text-sky-600" />
               Параметры решётки
             </h3>
+            <p className="text-sm text-slate-700">Перетащите экран вдоль скамьи мышью или пальцем.</p>
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-slate-700">
               <input
                 type="checkbox"
@@ -306,11 +340,12 @@ export const DiffractionLab: React.FC = () => {
 
             <div>
               <div className="mb-1 flex justify-between font-semibold">
-                <span>Штрихов на мм (N)</span>
-                <span className="font-mono-tech text-sky-700">{linesPerMm} мм⁻¹</span>
+                <label htmlFor="grating-density">Штрихов на миллиметр</label>
+                <span className="font-mono-tech text-sky-700">{linesPerMm} штр/мм · d={res.periodUm.toFixed(2)} мкм</span>
               </div>
               <input
                 type="range"
+                id="grating-density"
                 min={100}
                 max={1000}
                 step={50}
@@ -318,6 +353,15 @@ export const DiffractionLab: React.FC = () => {
                 onChange={(e) => setLinesPerMm(Number(e.target.value))}
                 className="w-full accent-sky-600"
               />
+              <div className="mt-2 flex flex-wrap gap-2">
+                {[100, 300, 600, 1000].map((density) => (
+                  <button key={density} type="button" aria-pressed={linesPerMm === density}
+                    onClick={() => setLinesPerMm(density)}
+                    className="rounded-md border border-slate-300 px-2 py-1 aria-pressed:border-sky-700 aria-pressed:bg-sky-50 aria-pressed:text-sky-800">
+                    {density} штр/мм
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div>

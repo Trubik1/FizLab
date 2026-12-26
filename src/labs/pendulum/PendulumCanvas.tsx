@@ -62,7 +62,7 @@ function drawVector(
   const lx = x2 + (dx >= 0 ? 8 : -tw - 18);
   const ly = y2 - 10;
 
-  ctx.fillStyle = 'rgba(255,255,255,0.94)';
+  ctx.fillStyle = '#202938';
   ctx.strokeStyle = color;
   ctx.lineWidth = 1.2;
   ctx.beginPath();
@@ -70,7 +70,7 @@ function drawVector(
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = '#0F172A';
+  ctx.fillStyle = '#ebeff7';
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   ctx.fillText(label, lx + 6, ly + 10);
@@ -150,8 +150,8 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
 
     const resize = (): void => {
       const rect = container.getBoundingClientRect();
-      width = Math.max(280, Math.floor(rect.width));
-      height = Math.max(340, Math.floor(rect.height));
+      width = Math.max(1, Math.floor(rect.width));
+      height = Math.max(1, Math.floor(rect.height));
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
@@ -200,7 +200,7 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
       }
 
       // 1. Background + grid
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = '#12161e';
       ctx.fillRect(0, 0, width, height);
 
       const gridStep = 24;
@@ -222,23 +222,23 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
 
       // Pivot & Stand
       const pivotX = Math.round(width * 0.5);
-      const pivotY = 48;
-      const maxVisualLen = Math.max(140, height - pivotY - 56);
-      const stringPx = Math.min(maxVisualLen, Math.max(80, curParams.lengthM * 165));
+      const pivotY = 60;
+      const maxVisualLen = Math.min(height - pivotY - 120, (width / 2 - 35) / Math.sin(55 * Math.PI / 180));
+      const stringPx = 50 + (maxVisualLen - 50) * Math.sqrt(curParams.lengthM / 3);
 
       dragRef.current.pivotX = pivotX;
       dragRef.current.pivotY = pivotY;
 
       // Top bracket
       ctx.save();
-      ctx.fillStyle = '#334155';
+      ctx.fillStyle = '#b9c5d7';
       ctx.beginPath();
       ctx.roundRect(pivotX - 44, pivotY - 14, 88, 12, 4);
       ctx.fill();
 
       // Protractor arc
       const protR = 64;
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.9)';
+      ctx.fillStyle = '#202936';
       ctx.strokeStyle = '#94A3B8';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
@@ -249,7 +249,7 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
 
       // Protractor ticks (-60..+60 deg)
       ctx.font = '600 9.5px ui-monospace, Consolas, monospace';
-      ctx.fillStyle = '#475569';
+      ctx.fillStyle = '#b4c2d6';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       for (let deg = -60; deg <= 60; deg += 15) {
@@ -258,7 +258,7 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
         const y1 = pivotY + Math.cos(rad) * (protR - 8);
         const x2 = pivotX + Math.sin(rad) * protR;
         const y2 = pivotY + Math.cos(rad) * protR;
-        ctx.strokeStyle = deg === 0 ? '#0284C7' : '#64748B';
+        ctx.strokeStyle = deg === 0 ? '#61bbff' : '#a1aec1';
         ctx.lineWidth = deg === 0 ? 1.8 : 1;
         ctx.beginPath();
         ctx.moveTo(x1, y1);
@@ -267,13 +267,20 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
       }
 
       // Vertical reference dashed line
-      ctx.strokeStyle = 'rgba(2, 132, 199, 0.35)';
+      ctx.strokeStyle = 'rgba(124, 187, 232, 0.65)';
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
       ctx.moveTo(pivotX, pivotY);
       ctx.lineTo(pivotX, pivotY + stringPx + 22);
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // The path of the bob and the vertical mark share the same radius.
+      ctx.strokeStyle = 'rgba(124, 187, 232, 0.55)';
+      ctx.setLineDash([3, 5]);
+      ctx.beginPath();
+      ctx.arc(pivotX, pivotY, stringPx, Math.PI * 0.2, Math.PI * 0.8);
+      ctx.stroke();
       ctx.restore();
 
       // Bob position
@@ -284,7 +291,7 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
 
       // String
       ctx.save();
-      ctx.strokeStyle = '#334155';
+      ctx.strokeStyle = '#b9c5d7';
       ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.moveTo(pivotX, pivotY);
@@ -292,7 +299,7 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
       ctx.stroke();
 
       // Pivot pin
-      ctx.fillStyle = '#0284C7';
+      ctx.fillStyle = '#61bbff';
       ctx.beginPath();
       ctx.arc(pivotX, pivotY, 4.5, 0, Math.PI * 2);
       ctx.fill();
@@ -322,7 +329,7 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
       // Force & velocity vectors — start at bob perimeter so "200г" is never covered
       if (showVectorsRef.current) {
         const fgPx = Math.min(72, Math.max(22, curParams.massKg * 9.81 * 12));
-        drawVector(ctx, bobX, bobY + bobR, 0, fgPx, '#DC2626', 'Fтяж');
+        drawVector(ctx, bobX, bobY + bobR, 0, fgPx, '#ff7277', 'Fтяж');
 
         const tensionPx = fgPx * Math.cos(state.angleRad);
         const ux = -Math.sin(state.angleRad);
@@ -333,7 +340,7 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
           bobY + uy * bobR,
           ux * tensionPx,
           uy * tensionPx,
-          '#059669',
+          '#54d8af',
           'T'
         );
 
@@ -348,19 +355,11 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
             bobY + vyDir * bobR,
             Math.cos(state.angleRad) * vPx,
             -Math.sin(state.angleRad) * vPx,
-            '#D97706',
+            '#ffaf54',
             'v'
           );
         }
       }
-
-      // Hint
-      ctx.save();
-      ctx.fillStyle = '#475569';
-      ctx.font = '500 11px system-ui, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText('Потяните шарик мышью, чтобы задать угол', 14, 22);
-      ctx.restore();
 
       animId = requestAnimationFrame(render);
     };
@@ -409,15 +408,19 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
   };
 
   return (
-    <div ref={containerRef} className="relative h-full min-h-[370px] w-full select-none overflow-hidden">
+    <div ref={containerRef} className="relative h-full w-full select-none overflow-hidden">
       <canvas
         ref={canvasRef}
+        aria-label="Симуляция колебаний маятника"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         className="block h-full w-full cursor-grab touch-none active:cursor-grabbing"
       />
+      <p className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-1.5rem)] rounded-lg border border-slate-200 bg-white/95 px-3 py-1.5 text-xs font-medium text-slate-700">
+        Потяните груз, чтобы изменить угол
+      </p>
     </div>
   );
 };

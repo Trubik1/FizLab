@@ -5,6 +5,7 @@ interface GasLawsCanvasProps {
   metrics: GasMetrics;
   timeScale: number;
   isPaused: boolean;
+  showOverlay: boolean;
 }
 
 interface Molecule {
@@ -15,11 +16,11 @@ interface Molecule {
 }
 
 function createInitialMolecules(): Molecule[] {
-  return Array.from({ length: 85 }, (_, i) => {
-    const ang = ((i * 137.508) % 360) * (Math.PI / 180);
+  return Array.from({ length: 85 }, () => {
+    const ang = Math.random() * Math.PI * 2;
     return {
-      x: ((i * 0.6180339887) % 1) * 0.9 + 0.05,
-      y: ((i * 0.3819660113) % 1) * 0.9 + 0.05,
+      x: 0.04 + Math.random() * 0.92,
+      y: 0.04 + Math.random() * 0.92,
       vx: Math.cos(ang),
       vy: Math.sin(ang),
     };
@@ -30,21 +31,22 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
   metrics,
   timeScale,
   isPaused,
+  showOverlay,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const metricsRef = useRef(metrics);
   const timeScaleRef = useRef(timeScale);
+  const overlayRef = useRef(showOverlay);
   const isPausedRef = useRef(isPaused);
 
   useEffect(() => {
     metricsRef.current = metrics;
     timeScaleRef.current = timeScale;
     isPausedRef.current = isPaused;
-  }, [metrics, timeScale, isPaused]);
-
-  const moleculesRef = useRef<Molecule[]>(createInitialMolecules());
+    overlayRef.current = showOverlay;
+  }, [metrics, timeScale, isPaused, showOverlay]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -52,6 +54,7 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
     if (!canvas || !container) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+    const molecules = createInitialMolecules();
 
     let width = container.clientWidth;
     let height = container.clientHeight;
@@ -84,7 +87,7 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
 
       if (!isPausedRef.current) {
         const dt = realDt * timeScaleRef.current * speedFactor;
-        for (const m of moleculesRef.current) {
+        for (const m of molecules) {
           m.x += m.vx * dt;
           m.y += m.vy * dt;
           if (m.x < 0.02) {
@@ -105,7 +108,7 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
       }
 
       // 1. Background + Grid
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = '#12161e';
       ctx.fillRect(0, 0, width, height);
       const gridStep = 24;
       ctx.lineWidth = 1;
@@ -148,18 +151,35 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
 
       // Molecules
       ctx.fillStyle = `rgb(${rCol}, ${gCol}, ${bCol})`;
-      for (const m of moleculesRef.current) {
+      for (const [index,m] of molecules.entries()) {
         const mx = cylLeft + 8 + m.x * (cylW - 16);
         const my = pistonY + 8 + m.y * Math.max(12, gasH - 16);
         ctx.beginPath();
         ctx.arc(mx, my, 3.2, 0, Math.PI * 2);
         ctx.fill();
+        if (overlayRef.current && index < 12) {
+          const direction = Math.atan2(m.vy * Math.max(12,gasH-16), m.vx * (cylW-16));
+          const length = 17;
+          ctx.save();
+          ctx.translate(mx,my);
+          ctx.rotate(direction);
+          ctx.beginPath();
+          ctx.moveTo(0,0);
+          ctx.lineTo(length,0);
+          ctx.lineTo(length-5,-3);
+          ctx.moveTo(length,0);
+          ctx.lineTo(length-5,3);
+          ctx.strokeStyle = '#cbdcf6';
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.restore();
+        }
       }
       ctx.restore();
 
       // Piston head + rod
       ctx.save();
-      ctx.fillStyle = '#475569';
+      ctx.fillStyle = '#b4c2d6';
       ctx.fillRect(cylLeft + 3, pistonY - 14, cylW - 6, 14);
       ctx.fillStyle = '#94A3B8';
       ctx.fillRect(cylLeft + cylW / 2 - 6, 26, 12, pistonY - 40);
@@ -167,7 +187,7 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
 
       // Cylinder walls
       ctx.save();
-      ctx.strokeStyle = '#334155';
+      ctx.strokeStyle = '#b9c5d7';
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.moveTo(cylLeft, cylBottom - maxCylH - 14);
@@ -183,19 +203,19 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
         // Manometer
         const manoY = 95;
         ctx.save();
-        ctx.fillStyle = '#F8FAFC';
-        ctx.strokeStyle = '#0284C7';
+        ctx.fillStyle = '#222936';
+        ctx.strokeStyle = '#61bbff';
         ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.arc(gaugeX, manoY, 34, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = '#64748B';
+        ctx.fillStyle = '#a1aec1';
         ctx.font = '700 9.5px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText('МАНОМЕТР', gaugeX, manoY - 12);
-        ctx.fillStyle = '#0369A1';
+        ctx.fillStyle = '#83ccff';
         ctx.font = '700 12px ui-monospace, Consolas, monospace';
         ctx.fillText(`${cur.pressureKpa.toFixed(1)}`, gaugeX, manoY + 4);
         ctx.font = '600 9.5px system-ui, sans-serif';
@@ -203,17 +223,17 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
 
         // Thermometer
         const thermY = 195;
-        ctx.fillStyle = '#F8FAFC';
-        ctx.strokeStyle = '#DC2626';
+        ctx.fillStyle = '#222936';
+        ctx.strokeStyle = '#ff7277';
         ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.roundRect(gaugeX - 34, thermY - 24, 68, 48, 8);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#64748B';
+        ctx.fillStyle = '#a1aec1';
         ctx.font = '700 9.5px system-ui, sans-serif';
         ctx.fillText('ТЕРМОМЕТР', gaugeX, thermY - 10);
-        ctx.fillStyle = '#DC2626';
+        ctx.fillStyle = '#ff7277';
         ctx.font = '700 12px ui-monospace, Consolas, monospace';
         ctx.fillText(`${cur.temperatureK.toFixed(0)} K`, gaugeX, thermY + 8);
         ctx.restore();
@@ -221,7 +241,7 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
 
       // Volume label
       ctx.save();
-      ctx.fillStyle = '#0F172A';
+      ctx.fillStyle = '#ebeff7';
       ctx.font = '700 11.5px ui-monospace, Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.fillText(`V = ${cur.volumeL.toFixed(2)} л`, cylLeft + cylW / 2, cylBottom + 20);

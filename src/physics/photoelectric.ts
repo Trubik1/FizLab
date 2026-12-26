@@ -26,8 +26,8 @@ export interface PhotoelectricResult {
  * Computes Einstein's photoelectric equation: E_gamma = hc / lambda, K_max = E_gamma - A.
  */
 export function computePhotoelectric(params: PhotoelectricParams): PhotoelectricResult {
-  const lambda = Math.max(150, params.wavelengthNm);
-  const A = Math.max(0.5, params.workFunctionEv);
+  const lambda = Math.max(1, params.wavelengthNm);
+  const A = Math.max(0.01, params.workFunctionEv);
   const intensity = Math.min(100, Math.max(0, params.intensityPct));
 
   const photonEnergyEv = HC_EV_NM / lambda;

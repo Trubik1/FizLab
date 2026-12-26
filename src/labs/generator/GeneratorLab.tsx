@@ -119,28 +119,28 @@ export const GeneratorLab: React.FC = () => {
         updateTel(inst);
       }
 
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = '#12161e';
       ctx.fillRect(0, 0, width, height);
 
       const cx = Math.round(width * 0.5);
       const cy = Math.round(height * 0.5);
 
       // Magnet poles N (left) & S (right)
-      ctx.fillStyle = '#FEE2E2';
-      ctx.strokeStyle = '#DC2626';
+      ctx.fillStyle = '#3f252c';
+      ctx.strokeStyle = '#ff7277';
       ctx.lineWidth = 2;
       ctx.fillRect(28, cy - 85, 64, 170);
       ctx.strokeRect(28, cy - 85, 64, 170);
-      ctx.fillStyle = '#DC2626';
+      ctx.fillStyle = '#ff7277';
       ctx.font = '700 22px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('N', 60, cy + 8);
 
-      ctx.fillStyle = '#E0F2FE';
-      ctx.strokeStyle = '#0284C7';
+      ctx.fillStyle = '#213a54';
+      ctx.strokeStyle = '#61bbff';
       ctx.fillRect(width - 92, cy - 85, 64, 170);
       ctx.strokeRect(width - 92, cy - 85, 64, 170);
-      ctx.fillStyle = '#0284C7';
+      ctx.fillStyle = '#61bbff';
       ctx.fillText('S', width - 60, cy + 8);
 
       // Magnetic field lines B
@@ -156,9 +156,19 @@ export const GeneratorLab: React.FC = () => {
         ctx.setLineDash([]);
       }
 
+      ctx.save();
+      ctx.fillStyle = '#b4c2d6';
+      ctx.font = '600 11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('северный', 60, cy + 30);
+      ctx.fillText('южный', width - 60, cy + 30);
+      ctx.fillText('магнитное поле →', cx, cy - 105);
+      ctx.fillText('вращающаяся рамка', cx, cy + 83);
+      ctx.restore();
+
       // Rotating wire frame (3D foreshortening via cos(angle))
       const projW = Math.cos(inst.angleRad) * 85;
-      ctx.strokeStyle = '#D97706';
+      ctx.strokeStyle = '#ffaf54';
       ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.moveTo(cx - projW, cy - 60);
@@ -168,17 +178,33 @@ export const GeneratorLab: React.FC = () => {
       ctx.closePath();
       ctx.stroke();
 
+      // Wires connect the rotating coil to the lamp in the schematic.
+      ctx.save();
+      ctx.strokeStyle = '#a1aec1';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - 12, cy + 61);
+      ctx.lineTo(cx - 35, cy + 92);
+      ctx.lineTo(cx - 35, height - 36);
+      ctx.lineTo(cx - 15, height - 36);
+      ctx.moveTo(cx + 12, cy + 61);
+      ctx.lineTo(cx + 35, cy + 92);
+      ctx.lineTo(cx + 35, height - 36);
+      ctx.lineTo(cx + 15, height - 36);
+      ctx.stroke();
+      ctx.restore();
+
       // Lamp brightness indicator at bottom
       const glow = Math.min(1, Math.abs(inst.currentA) / Math.max(0.1, inst.peakCurrentA || 1));
       ctx.fillStyle = `rgba(245, 158, 11, ${0.15 + glow * 0.85})`;
-      ctx.strokeStyle = '#D97706';
+      ctx.strokeStyle = '#ffaf54';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(cx, height - 36, 15, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#334155';
+      ctx.fillStyle = '#b9c5d7';
       ctx.font = '700 11.5px ui-monospace, Consolas, monospace';
       ctx.fillText(`ℰ(t) = ${inst.emfV.toFixed(2)} В • I(t) = ${inst.currentA.toFixed(2)} А`, cx, 26);
 
@@ -212,8 +238,6 @@ export const GeneratorLab: React.FC = () => {
       <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
-            gradeLabel="11 класс • Электродинамика"
-            title="14. Электромагнитная индукция и генератор переменного тока"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
@@ -236,11 +260,20 @@ export const GeneratorLab: React.FC = () => {
               labAudio.playClick();
               setTimeScale(s);
             }}
-            onReset={() => handleApplyPreset('nominal')}
+            onReset={() => {
+              handleApplyPreset('nominal');
+              timeRef.current = 0;
+              setEmfSamples([]);
+              setTimeScale(1);
+            }}
           />
 
+          <div className="border-b border-slate-200 bg-sky-50 px-4 py-3 text-sm leading-relaxed text-slate-800">
+            Рамка из провода вращается между полюсами магнита. Изменение магнитного потока создаёт
+            напряжение, а подключённая лампа показывает величину тока. Измените скорость вращения и наблюдайте график.
+          </div>
           <div ref={containerRef} className="min-h-[360px] flex-1 lg:min-h-[410px]">
-            <canvas ref={canvasRef} className="block h-full w-full" />
+            <canvas ref={canvasRef} aria-label="Вращающаяся проволочная рамка между полюсами магнита подключена к лампе" className="block h-full w-full" />
           </div>
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
@@ -367,17 +400,18 @@ export const GeneratorLab: React.FC = () => {
           />
         ) : (
           <LabWorkPanel
-            goal="Проверить линейную зависимость амплитуды ЭДС индукции ℰ₀ от частоты вращения рамки f."
+            goal="Проверить, что при неизменных N, B и S удвоение частоты вращения удваивает амплитуду ЭДС."
             steps={[
               'Задайте N = 100, B = 0.20 Тл, S = 100 см².',
-              'Измерьте ℰ₀ при f = 1 Гц и f = 2 Гц.',
-              'Вычислите теоретическое значение ℰ₀ = N·B·S·2πf и проверьте ответ.',
+              'При f = 1 Гц запишите ℰ₀, затем измените только частоту на 2 Гц и снова запишите ℰ₀.',
+              'Сравните отношение амплитуд с отношением частот: ℰ₀(2 Гц) / ℰ₀(1 Гц) ≈ 2.',
+              'Для проверки расчёта используйте ℰ₀ = N·B·S·2πf; площадь подставляйте в м².',
             ]}
             targetLabel="Амплитуда ЭДС ℰ₀"
             targetUnit="В"
             referenceValue={instant.peakEmfV}
             tolerancePercent={5}
-            hintText="Переведите S = 100 см² в м² (0.01 м²) и умножьте N·B·S·2πf."
+            hintText="При N=100, B=0,20 Тл и S=100 см² амплитуды должны быть примерно 1,26 В при 1 Гц и 2,51 В при 2 Гц."
           />
         )}
       </aside>

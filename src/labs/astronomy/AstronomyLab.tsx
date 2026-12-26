@@ -118,8 +118,6 @@ export const AstronomyLab: React.FC = () => {
       <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
-            gradeLabel="11 класс • Астрономия"
-            title="5. Законы Кеплера (движение небесных тел)"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
@@ -260,10 +258,10 @@ export const AstronomyLab: React.FC = () => {
               <input
                 type="range"
                 min={0.2}
-                max={2.5}
+                max={3.0}
                 step={0.1}
                 disabled={isRadialFall}
-                value={Math.min(semiMajorAu, 2.5)}
+                value={semiMajorAu}
                 onChange={(e) => setSemiMajorAu(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-sky-600"
               />
@@ -289,10 +287,10 @@ export const AstronomyLab: React.FC = () => {
               <input
                 type="range"
                 min={0}
-                max={0.85}
+                max={0.9}
                 step={0.05}
                 disabled={isRadialFall}
-                value={Math.min(eccentricity, 0.85)}
+                value={eccentricity}
                 onChange={(e) => setEccentricity(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-emerald-600"
               />

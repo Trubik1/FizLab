@@ -38,6 +38,7 @@ export const PhotoelectricLab: React.FC = () => {
   const [intensityPct, setIntensityPct] = useState<number>(70);
   const [voltageV, setVoltageV] = useState<number>(1.5);
 
+  const [lampOn,setLampOn] = useState(false);
   const [showVectors, setShowVectors] = useState<boolean>(true);
   const [timeScale, setTimeScale] = useState<number>(1);
   const [isPaused, setIsPaused] = useState<boolean>(false);
@@ -47,7 +48,7 @@ export const PhotoelectricLab: React.FC = () => {
   const params = {
     wavelengthNm,
     workFunctionEv: effectiveWork,
-    intensityPct,
+    intensityPct: lampOn ? intensityPct : 0,
     voltageV,
   };
   const res = computePhotoelectric(params);
@@ -57,7 +58,7 @@ export const PhotoelectricLab: React.FC = () => {
     setMode('free');
     setWorkFunctionEv(2.3);
     setVoltageV(1.5);
-    setIntensityPct(80);
+    setIntensityPct(80); setLampOn(true);
     if (presetId === 'red-no') setWavelengthNm(650);
     else if (presetId === 'violet-yes') setWavelengthNm(400);
   };
@@ -77,18 +78,30 @@ export const PhotoelectricLab: React.FC = () => {
   };
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+    <div className="photo-layout">
       <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+
+
+          <div>
+            <PhotoelectricCanvas lampOn={lampOn} toggleLamp={()=>setLampOn(v=>!v)} selectColor={setWavelengthNm} setVoltage={setVoltageV} showOverlay={showVectors}
+              params={params}
+              result={res}
+              timeScale={timeScale}
+              isPaused={isPaused}
+            />
+          </div>
+
+        </section>
+        <details className="photo-drawer"><summary>Режим опыта и воспроизведение</summary>
           <LabWorkspaceToolbar
-            gradeLabel="11 класс • Квантовая физика"
-            title="10. Внешний фотоэффект (уравнение Эйнштейна)"
+            overlayLabel="Подписи в колбе"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
               setMode(m);
               if (m === 'labwork') {
-                setWavelengthNm(360);
+                setWavelengthNm(360); setLampOn(true);
                 setVoltageV(-1.0);
               }
             }}
@@ -113,65 +126,15 @@ export const PhotoelectricLab: React.FC = () => {
               labAudio.playClick();
               setWavelengthNm(400);
               setWorkFunctionEv(2.3);
-              setIntensityPct(70);
+              setIntensityPct(70); setLampOn(false);
               setVoltageV(1.5);
+              setIsPaused(false);
+              setTimeScale(1);
             }}
           />
+        </details>
 
-          <div className="min-h-[380px] flex-1 lg:min-h-[430px]">
-            <PhotoelectricCanvas
-              params={params}
-              result={res}
-              timeScale={timeScale}
-              isPaused={isPaused}
-            />
-          </div>
 
-          <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">Энергия фотона Eγ</div>
-              <div className="font-mono-tech text-sm font-bold text-sky-700">
-                {res.photonEnergyEv.toFixed(2)} эВ
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">Kmax электронов</div>
-              <div className="font-mono-tech text-sm font-bold text-emerald-600">
-                {res.maxKineticEv.toFixed(2)} эВ
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">Запирающее Uст</div>
-              <div className="font-mono-tech text-sm font-bold text-red-600">
-                {res.stoppingVoltageV.toFixed(2)} В
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">Фототок I</div>
-              <div className="font-mono-tech text-sm font-bold text-slate-800">
-                {res.currentMa.toFixed(2)} мА
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="mb-2 flex items-center gap-2">
-            <Activity className="h-4 w-4 text-sky-600" />
-            <h3 className="text-xs font-bold tracking-wide text-slate-900">
-              Зависимость |Uст| от частоты света ν (ТГц)
-            </h3>
-          </div>
-          <LiveChartCanvas
-            mode="scatter-line"
-            points={records.map((r) => ({ x: r.freqThz, y: r.uStopV }))}
-            slope={0}
-            maxX={1600}
-            maxY={5}
-            xLabel="ν, ТГц"
-            yLabel="Uст, В"
-          />
-        </section>
       </div>
 
       <aside className="flex flex-col gap-4 lg:col-span-5 xl:col-span-4">
@@ -193,7 +156,7 @@ export const PhotoelectricLab: React.FC = () => {
                   value={wavelengthNm}
                   onChange={(e) => {
                     const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 180) setWavelengthNm(Math.min(v, 800));
+                    if (Number.isFinite(v) && v >= 200) setWavelengthNm(Math.min(v, 750));
                   }}
                   className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
                 />
@@ -203,7 +166,7 @@ export const PhotoelectricLab: React.FC = () => {
                 min={200}
                 max={750}
                 step={10}
-                value={Math.min(wavelengthNm, 750)}
+                value={wavelengthNm}
                 onChange={(e) => setWavelengthNm(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-sky-600"
               />
@@ -265,6 +228,35 @@ export const PhotoelectricLab: React.FC = () => {
           </div>
         </div>
 
+      </aside>
+      <details className="photo-drawer photo-results" open={mode==="labwork" || undefined} key={mode}>
+        <summary>{mode==="labwork" ? "Лабораторная работа и измерения" : "Расчёты и замеры"}</summary>
+        <div className="photo-notebook">          <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Энергия фотона Eγ</div>
+              <div className="font-mono-tech text-sm font-bold text-sky-700">
+                {res.photonEnergyEv.toFixed(2)} эВ
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Kmax электронов</div>
+              <div className="font-mono-tech text-sm font-bold text-emerald-600">
+                {res.hasEmission ? `${res.maxKineticEv.toFixed(2)} эВ` : 'Нет эмиссии'}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Запирающее Uст</div>
+              <div className="font-mono-tech text-sm font-bold text-red-600">
+                {res.hasEmission ? `${res.stoppingVoltageV.toFixed(2)} В` : '—'}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Фототок I</div>
+              <div className="font-mono-tech text-sm font-bold text-slate-800">
+                {res.currentMa.toFixed(2)} мА
+              </div>
+            </div>
+          </div>
         {mode === 'free' ? (
           <LiveFormulaCard
             items={[
@@ -276,10 +268,10 @@ export const PhotoelectricLab: React.FC = () => {
                 accentClass: 'text-sky-700',
               },
               {
-                label: '2. Уравнение Эйнштейна',
-                symbolic: 'Kmax = Eγ − A',
+                label: res.hasEmission ? '2. Уравнение Эйнштейна' : params.intensityPct === 0 ? '2. Свет выключен' : '2. Энергии фотона недостаточно',
+                symbolic: res.hasEmission ? 'Kmax = Eγ − A' : 'ΔE = Eγ − A',
                 substituted: `${res.photonEnergyEv.toFixed(2)} − ${effectiveWork.toFixed(2)}`,
-                result: `${res.maxKineticEv.toFixed(2)} эВ`,
+                result: `${(res.photonEnergyEv-effectiveWork).toFixed(2)} эВ`,
                 accentClass: 'text-emerald-600',
               },
             ]}
@@ -296,7 +288,7 @@ export const PhotoelectricLab: React.FC = () => {
             targetUnit="эВ"
             referenceValue={HIDDEN_WORK_EV}
             tolerancePercent={6}
-            hintText="При токе I=0 энергия Kmax = |Uст| (в эВ), поэтому A = Eγ − |Uст|."
+            hintText="Сначала добейтесь ненулевого тока. Найдите первое напряжение, при котором ток исчезает. Тогда A = Eγ − |Uст| в эВ."
           />
         )}
 
@@ -307,7 +299,8 @@ export const PhotoelectricLab: React.FC = () => {
               <button
                 type="button"
                 onClick={handleAddRecord}
-                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+                disabled={!res.hasEmission}
+                className="disabled:cursor-not-allowed disabled:opacity-50 inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
               >
                 <Plus className="h-3.5 w-3.5" />
                 В таблицу
@@ -326,6 +319,7 @@ export const PhotoelectricLab: React.FC = () => {
               )}
             </div>
           </div>
+          {!res.hasEmission && <p className="mb-2 text-xs text-slate-600">Для замера включите свет и выберите длину волны ниже красной границы катода.</p>}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs tabular-nums">
               <thead>
@@ -360,7 +354,25 @@ export const PhotoelectricLab: React.FC = () => {
             </table>
           </div>
         </div>
-      </aside>
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-2 flex items-center gap-2">
+            <Activity className="h-4 w-4 text-sky-600" />
+            <h3 className="text-xs font-bold tracking-wide text-slate-900">
+              Зависимость |Uст| от частоты света ν (ТГц)
+            </h3>
+          </div>
+          <LiveChartCanvas
+            mode="scatter-line"
+            points={records.map((r) => ({ x: r.freqThz, y: r.uStopV }))}
+            slope={0}
+            maxX={1600}
+            maxY={5}
+            xLabel="ν, ТГц"
+            yLabel="Uст, В"
+          />
+        </section>
+        </div>
+      </details>
     </div>
   );
 };

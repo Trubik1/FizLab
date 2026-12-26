@@ -20,12 +20,12 @@ interface CollisionRecord {
 const COLLISION_PRESETS: LabPreset[] = [
   {
     id: 'elastic',
-    label: 'Упругий обмен (e=1)',
-    description: '1 кг + 1 кг, u₁=2, u₂=0 → обмен скоростями: 0 и 2 м/с',
+    label: 'Упругое столкновение (e=1)',
+    description: 'Две встречные тележки одинаковой массы обмениваются скоростями',
   },
   {
     id: 'inelastic',
-    label: 'Сцепка (e=0)',
+    label: 'Неупругое столкновение (e=0)',
     description: '1 кг + 1 кг, u₁=2, u₂=-1 → общая скорость 0.5 м/с, Q=2.25 Дж',
   },
 ];
@@ -64,7 +64,7 @@ export const CollisionsLab: React.FC = () => {
     setM2Kg(1.0);
     if (presetId === 'elastic') {
       setU1Ms(2.0);
-      setU2Ms(0.0);
+      setU2Ms(-1.0);
       setRestitution(1.0);
     } else if (presetId === 'inelastic') {
       setU1Ms(2.0);
@@ -82,8 +82,6 @@ export const CollisionsLab: React.FC = () => {
       <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
-            gradeLabel="9 класс • Законы сохранения"
-            title="9. Закон сохранения импульса (соударение тележек)"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();

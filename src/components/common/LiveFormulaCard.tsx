@@ -15,7 +15,7 @@ interface LiveFormulaCardProps {
 }
 
 export const LiveFormulaCard: React.FC<LiveFormulaCardProps> = ({
-  title = 'Расчёт по формулам (онлайн)',
+  title = 'Расчёт по формулам',
   items,
 }) => {
   return (

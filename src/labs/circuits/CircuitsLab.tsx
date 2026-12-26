@@ -80,13 +80,17 @@ export const CircuitsLab: React.FC = () => {
   };
 
   return (
+    <>
+    <section className="mb-4 rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm leading-relaxed text-slate-800">
+      <h2 className="mb-1 font-bold">Почему ток меняется</h2>
+      <p>Батарея создаёт напряжение, а сопротивление мешает движению зарядов. В полной цепи ток I = ε / (R + r), где R — сопротивление нагрузки, r — сопротивление внутри батареи, ε — её ЭДС.</p>
+      <p className="mt-2">Увеличьте сопротивление нагрузки. Сравните показание тока до и после и понаблюдайте за движением зарядов.</p>
+    </section>
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
       {/* Left: Canvas + U(I) Chart */}
       <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
-            gradeLabel="10 класс • Постоянный ток"
-            title="6. Закон Ома для полной цепи"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
@@ -224,7 +228,7 @@ export const CircuitsLab: React.FC = () => {
                       value={emfV}
                       onChange={(e) => {
                         const v = Number(e.target.value);
-                        if (Number.isFinite(v) && v >= 0.5) setEmfV(Math.min(v, 24));
+                        if (Number.isFinite(v) && v >= 1) setEmfV(Math.min(v, 12));
                       }}
                       className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
                     />
@@ -234,7 +238,7 @@ export const CircuitsLab: React.FC = () => {
                     min={1}
                     max={12}
                     step={0.5}
-                    value={Math.min(emfV, 12)}
+                    value={emfV}
                     onChange={(e) => setEmfV(Number(e.target.value))}
                     className="h-2 w-full cursor-pointer accent-sky-600"
                   />
@@ -251,7 +255,7 @@ export const CircuitsLab: React.FC = () => {
                       value={internalR}
                       onChange={(e) => {
                         const v = Number(e.target.value);
-                        if (Number.isFinite(v) && v >= 0.1) setInternalR(Math.min(v, 10));
+                        if (Number.isFinite(v) && v >= 0.1) setInternalR(Math.min(v, 5));
                       }}
                       className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-red-600"
                     />
@@ -261,7 +265,7 @@ export const CircuitsLab: React.FC = () => {
                     min={0.1}
                     max={5}
                     step={0.1}
-                    value={Math.min(internalR, 5)}
+                    value={internalR}
                     onChange={(e) => setInternalR(Number(e.target.value))}
                     className="h-2 w-full cursor-pointer accent-red-600"
                   />
@@ -280,17 +284,17 @@ export const CircuitsLab: React.FC = () => {
                   value={loadR}
                   onChange={(e) => {
                     const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 0) setLoadR(Math.min(v, 200));
+                    if (Number.isFinite(v) && v >= 0) setLoadR(Math.min(v, 100));
                   }}
                   className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700"
                 />
               </div>
               <input
                 type="range"
-                min={0.5}
-                max={30}
+                min={0}
+                max={100}
                 step={0.5}
-                value={Math.min(Math.max(loadR, 0.5), 30)}
+                value={loadR}
                 onChange={(e) => setLoadR(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-emerald-600"
               />
@@ -415,5 +419,6 @@ export const CircuitsLab: React.FC = () => {
         </div>
       </aside>
     </div>
+    </>
   );
 };

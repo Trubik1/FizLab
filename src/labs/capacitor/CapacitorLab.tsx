@@ -70,7 +70,7 @@ export const CapacitorLab: React.FC = () => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       // Background + grid
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = '#12161e';
       ctx.fillRect(0, 0, width, height);
       const gridStep = 24;
       ctx.lineWidth = 1;
@@ -98,7 +98,7 @@ export const CapacitorLab: React.FC = () => {
 
       // Left Circuit: Battery + Switch
       const batX = Math.max(46, cx - plateW / 2 - 86);
-      ctx.strokeStyle = '#334155';
+      ctx.strokeStyle = '#b9c5d7';
       ctx.lineWidth = 2.4;
       // Top wire (with switch)
       ctx.beginPath();
@@ -107,7 +107,7 @@ export const CapacitorLab: React.FC = () => {
       ctx.lineTo(batX + 26, topY + 7);
       ctx.stroke();
       // Switch blade
-      ctx.strokeStyle = isConnected ? '#059669' : '#DC2626';
+      ctx.strokeStyle = isConnected ? '#54d8af' : '#ff7277';
       ctx.lineWidth = 2.8;
       ctx.beginPath();
       ctx.moveTo(batX + 26, topY + 7);
@@ -119,7 +119,7 @@ export const CapacitorLab: React.FC = () => {
       ctx.stroke();
 
       // Bottom wire
-      ctx.strokeStyle = '#334155';
+      ctx.strokeStyle = '#b9c5d7';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.moveTo(batX, cy + 20);
@@ -128,26 +128,26 @@ export const CapacitorLab: React.FC = () => {
       ctx.stroke();
 
       // Battery symbol
-      ctx.strokeStyle = '#DC2626';
+      ctx.strokeStyle = '#ff7277';
       ctx.lineWidth = 3.5;
       ctx.beginPath();
       ctx.moveTo(batX - 14, cy - 10);
       ctx.lineTo(batX + 14, cy - 10);
       ctx.stroke();
-      ctx.strokeStyle = '#0F172A';
+      ctx.strokeStyle = '#ccd6e5';
       ctx.lineWidth = 5;
       ctx.beginPath();
       ctx.moveTo(batX - 8, cy + 10);
       ctx.lineTo(batX + 8, cy + 10);
       ctx.stroke();
-      ctx.fillStyle = '#0F172A';
+      ctx.fillStyle = '#ebeff7';
       ctx.font = '700 10.5px system-ui, sans-serif';
       ctx.textAlign = 'right';
       ctx.fillText(`${sourceVoltageV} В`, batX - 18, cy + 4);
 
       // Right Circuit: Voltmeter
       const voltX = Math.min(width - 48, cx + plateW / 2 + 78);
-      ctx.strokeStyle = '#64748B';
+      ctx.strokeStyle = '#a1aec1';
       ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.moveTo(cx + plateW / 2, topY + 7);
@@ -156,18 +156,18 @@ export const CapacitorLab: React.FC = () => {
       ctx.lineTo(cx + plateW / 2, botY + 7);
       ctx.stroke();
 
-      ctx.fillStyle = '#F8FAFC';
-      ctx.strokeStyle = '#059669';
+      ctx.fillStyle = '#222936';
+      ctx.strokeStyle = '#54d8af';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.arc(voltX, cy, 24, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#059669';
+      ctx.fillStyle = '#54d8af';
       ctx.font = '700 11px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('V', voltX, cy - 6);
-      ctx.fillStyle = '#0F172A';
+      ctx.fillStyle = '#ebeff7';
       ctx.font = '700 10.5px ui-monospace, Consolas, monospace';
       ctx.fillText(`${metrics.voltageV.toFixed(1)}В`, voltX, cy + 10);
 
@@ -185,8 +185,8 @@ export const CapacitorLab: React.FC = () => {
       // Electric field arrows E (+ -> -)
       if (showField) {
         const lines = Math.max(4, Math.min(10, Math.round(metrics.fieldStrengthVm / 2800)));
-        ctx.strokeStyle = '#059669';
-        ctx.fillStyle = '#059669';
+        ctx.strokeStyle = '#54d8af';
+        ctx.fillStyle = '#54d8af';
         ctx.lineWidth = 1.5;
         for (let i = 1; i <= lines; i++) {
           const lx = cx - plateW / 2 + (i / (lines + 1)) * plateW;
@@ -209,14 +209,14 @@ export const CapacitorLab: React.FC = () => {
         const dLabel = `Диэлектрик εᵣ = ${epsilonR.toFixed(1)}`;
         ctx.font = '700 11px system-ui, sans-serif';
         const dw = ctx.measureText(dLabel).width + 14;
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-        ctx.strokeStyle = '#0284C7';
+        ctx.fillStyle = '#202938';
+        ctx.strokeStyle = '#61bbff';
         ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.roundRect(cx - dw / 2, cy - 10, dw, 20, 5);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#0369A1';
+        ctx.fillStyle = '#83ccff';
         ctx.textAlign = 'center';
         ctx.fillText(dLabel, cx, cy + 4);
       }
@@ -224,7 +224,7 @@ export const CapacitorLab: React.FC = () => {
       // Metallic plates with bevel & +/- charges
       const drawPlate = (y: number, fill: string, sign: string): void => {
         ctx.fillStyle = fill;
-        ctx.strokeStyle = '#0F172A';
+        ctx.strokeStyle = '#ccd6e5';
         ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.roundRect(cx - plateW / 2, y, plateW, 14, 3);
@@ -241,18 +241,18 @@ export const CapacitorLab: React.FC = () => {
         }
       };
 
-      drawPlate(topY, '#DC2626', '+');
-      drawPlate(botY, '#0284C7', '−');
+      drawPlate(topY, '#ff7277', '+');
+      drawPlate(botY, '#61bbff', '−');
 
       // Charge & Gap labels
       ctx.font = '700 11px ui-monospace, Consolas, monospace';
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#DC2626';
+      ctx.fillStyle = '#ff7277';
       ctx.fillText(`+q = +${metrics.chargeNc.toFixed(2)} нКл`, cx, topY - 10);
-      ctx.fillStyle = '#0284C7';
+      ctx.fillStyle = '#61bbff';
       ctx.fillText(`−q = −${metrics.chargeNc.toFixed(2)} нКл`, cx, botY + 28);
 
-      ctx.fillStyle = isConnected ? '#059669' : '#D97706';
+      ctx.fillStyle = isConnected ? '#54d8af' : '#ffaf54';
       ctx.font = '700 11.5px system-ui, sans-serif';
       ctx.textAlign = 'left';
       ctx.fillText(
@@ -301,8 +301,7 @@ export const CapacitorLab: React.FC = () => {
       <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
-            gradeLabel="10 класс • Электростатика"
-            title="8. Плоский конденсатор (ёмкость, поле и энергия)"
+            overlayLabel="Электрическое поле"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();

@@ -58,7 +58,7 @@ export const LiveChartCanvas: React.FC<LiveChartProps> = (props) => {
     canvas.style.height = `${height}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = '#12161e';
     ctx.fillRect(0, 0, width, height);
 
     const padLeft = 40;
@@ -80,11 +80,11 @@ export const LiveChartCanvas: React.FC<LiveChartProps> = (props) => {
     }
 
     if (props.mode === 'waveform') {
-      const { samples, referenceLine, minVal, maxVal, color = '#0284C7' } = props;
+      const { samples, referenceLine, minVal, maxVal, color = '#61bbff' } = props;
       const span = Math.max(0.001, maxVal - minVal);
 
-      ctx.fillStyle = '#64748B';
-      ctx.font = '500 10px ui-monospace, Consolas, monospace';
+      ctx.fillStyle = '#a1aec1';
+      ctx.font = '500 12px ui-monospace, Consolas, monospace';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
       ctx.fillText(maxVal.toFixed(0), padLeft - 6, padTop);
@@ -95,7 +95,7 @@ export const LiveChartCanvas: React.FC<LiveChartProps> = (props) => {
         const refNorm = Math.min(1, Math.max(0, (referenceLine - minVal) / span));
         const refY = padTop + (1 - refNorm) * plotH;
         ctx.save();
-        ctx.strokeStyle = '#059669';
+        ctx.strokeStyle = '#54d8af';
         ctx.setLineDash([4, 3]);
         ctx.lineWidth = 1.3;
         ctx.beginPath();
@@ -135,8 +135,8 @@ export const LiveChartCanvas: React.FC<LiveChartProps> = (props) => {
       ctx.lineTo(width - padRight, padTop + plotH);
       ctx.stroke();
 
-      ctx.fillStyle = '#64748B';
-      ctx.font = '500 10px ui-monospace, Consolas, monospace';
+      ctx.fillStyle = '#a1aec1';
+      ctx.font = '500 12px ui-monospace, Consolas, monospace';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
       ctx.fillText(maxY.toFixed(1), padLeft - 6, padTop);
@@ -148,28 +148,30 @@ export const LiveChartCanvas: React.FC<LiveChartProps> = (props) => {
       ctx.textAlign = 'left';
       ctx.fillText(yLabel, padLeft + 4, padTop);
 
-      // Theoretical line F = k * dx
-      const endX = Math.min(maxX, maxY / Math.max(0.01, slope));
-      const x1 = padLeft;
-      const y1 = padTop + plotH;
-      const x2 = padLeft + (endX / maxX) * plotW;
-      const y2 = padTop + plotH - ((endX * slope) / maxY) * plotH;
+      if (slope > 0) {
+        // Theoretical line F = k * dx
+        const endX = Math.min(maxX, maxY / Math.max(0.01, slope));
+        const x1 = padLeft;
+        const y1 = padTop + plotH;
+        const x2 = padLeft + (endX / maxX) * plotW;
+        const y2 = padTop + plotH - ((endX * slope) / maxY) * plotH;
 
-      ctx.save();
-      ctx.strokeStyle = 'rgba(2, 132, 199, 0.5)';
-      ctx.setLineDash([5, 4]);
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
-      ctx.restore();
+        ctx.save();
+        ctx.strokeStyle = 'rgba(115, 193, 255, 0.8)';
+        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // Measured points
       points.forEach((pt) => {
         const px = padLeft + Math.min(1, Math.max(0, pt.x / maxX)) * plotW;
         const py = padTop + plotH - Math.min(1, Math.max(0, pt.y / maxY)) * plotH;
-        ctx.fillStyle = '#DC2626';
+        ctx.fillStyle = '#ff7277';
         ctx.beginPath();
         ctx.arc(px, py, 4, 0, Math.PI * 2);
         ctx.fill();
@@ -184,9 +186,9 @@ export const LiveChartCanvas: React.FC<LiveChartProps> = (props) => {
       const { potentialJ, kineticJ, totalJ, labels, unit = 'Дж' } = props;
       const scaleMax = Math.max(0.01, totalJ);
       const bars = [
-        { label: labels?.[0] ?? 'Eп (потенц.)', val: potentialJ, color: '#0284C7' },
-        { label: labels?.[1] ?? 'Eк (кинет.)', val: kineticJ, color: '#059669' },
-        { label: labels?.[2] ?? 'Eполн', val: totalJ, color: '#334155' },
+        { label: labels?.[0] ?? 'Eп (потенц.)', val: potentialJ, color: '#61bbff' },
+        { label: labels?.[1] ?? 'Eк (кинет.)', val: kineticJ, color: '#54d8af' },
+        { label: labels?.[2] ?? 'Eполн', val: totalJ, color: '#b9c5d7' },
       ];
       const barH = 20;
       const gap = 14;
@@ -196,13 +198,13 @@ export const LiveChartCanvas: React.FC<LiveChartProps> = (props) => {
         const y = padTop + idx * (barH + gap);
         const w = Math.min(1, Math.max(0, b.val / scaleMax)) * barMaxW;
 
-        ctx.fillStyle = '#475569';
+        ctx.fillStyle = '#b4c2d6';
         ctx.font = '600 11px system-ui, sans-serif';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillText(b.label, 8, y + barH / 2);
 
-        ctx.fillStyle = '#F1F5F9';
+        ctx.fillStyle = '#2a3240';
         ctx.beginPath();
         ctx.roundRect(barStartX, y, barMaxW, barH, 5);
         ctx.fill();
@@ -214,8 +216,8 @@ export const LiveChartCanvas: React.FC<LiveChartProps> = (props) => {
           ctx.fill();
         }
 
-        ctx.fillStyle = '#0F172A';
-        ctx.font = '600 10.5px ui-monospace, Consolas, monospace';
+        ctx.fillStyle = '#ebeff7';
+        ctx.font = '600 12px ui-monospace, Consolas, monospace';
         ctx.textAlign = 'right';
         ctx.fillText(`${b.val.toFixed(2)} ${unit}`, width - 6, y + barH / 2);
       });

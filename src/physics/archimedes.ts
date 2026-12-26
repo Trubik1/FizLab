@@ -173,6 +173,12 @@ export function computeLiquidSurfaceYNorm(submergedVolumeCm3: number): number {
   return Math.max(0.2, LIQUID_SURFACE_Y_NORM_BASE - rise);
 }
 
+export function suspendedBodyY(params: ArchimedesParams): number {
+  const fraction = Math.min(1, Math.max(0, params.targetSubmergedFraction));
+  const surface = computeLiquidSurfaceYNorm(params.bodyVolumeCm3 * fraction);
+  return Math.min(0.92 - BODY_HEIGHT_NORM / 2, Math.max(0.14, surface + (fraction - 0.5) * BODY_HEIGHT_NORM));
+}
+
 /**
  * Advances free-floating or suspended body in the vessel.
  */
@@ -191,8 +197,7 @@ export function stepArchimedes(
 
   if (params.isSuspended) {
     // Smoothly approach target immersion position
-    const targetTopY = surfaceY - (1 - params.targetSubmergedFraction) * BODY_HEIGHT_NORM;
-    const targetY = Math.min(0.92 - BODY_HEIGHT_NORM / 2, Math.max(0.14, targetTopY + BODY_HEIGHT_NORM / 2));
+    const targetY = suspendedBodyY(params);
     const nextY = state.yNorm + (targetY - state.yNorm) * Math.min(1, clampedDt * 10);
     const nextSurface = computeLiquidSurfaceYNorm(
       params.bodyVolumeCm3 * computeSubmergedFraction(nextY, surfaceY)

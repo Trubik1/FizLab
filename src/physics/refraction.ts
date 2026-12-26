@@ -30,7 +30,7 @@ export function computeRefraction(params: RefractionParams): RefractionResult {
   const criticalAngleDeg = n1 > n2 ? (Math.asin(n2 / n1) * 180) / Math.PI : null;
   const sinBeta = (n1 / n2) * Math.sin(alphaRad);
 
-  if (sinBeta >= 1) {
+  if (sinBeta > 1 + 1e-12) {
     return {
       incidentDeg: alphaDeg,
       reflectionDeg: alphaDeg,
@@ -42,7 +42,7 @@ export function computeRefraction(params: RefractionParams): RefractionResult {
     };
   }
 
-  const refractedDeg = (Math.asin(sinBeta) * 180) / Math.PI;
+  const refractedDeg = (Math.asin(Math.min(1,sinBeta)) * 180) / Math.PI;
   return {
     incidentDeg: alphaDeg,
     reflectionDeg: alphaDeg,
@@ -52,4 +52,11 @@ export function computeRefraction(params: RefractionParams): RefractionResult {
     speed1Kms: C_LIGHT_KMS / n1,
     speed2Kms: C_LIGHT_KMS / n2,
   };
+}
+
+export function medium(n:number) {
+  if (n === 1) return 'Воздух';
+  if (n === 1.33) return 'Вода';
+  if (n === 1.5) return 'Стекло';
+  return 'Материал';
 }

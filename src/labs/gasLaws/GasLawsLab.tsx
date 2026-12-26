@@ -86,8 +86,7 @@ export const GasLawsLab: React.FC = () => {
       <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
-            gradeLabel="10 класс • МКТ"
-            title="7. Изопроцессы идеального газа (pV = νRT)"
+            overlayLabel="Направления движения"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
@@ -118,14 +117,17 @@ export const GasLawsLab: React.FC = () => {
             onReset={() => {
               labAudio.playClick();
               setMoles(0.04);
+              setProcess('isothermal');
               setVolumeL(1.0);
               setTemperatureK(300);
+              setFixedPressureKpa(100);
               setIsPaused(false);
+              setTimeScale(1);
             }}
           />
 
           <div className="min-h-[380px] flex-1 lg:min-h-[430px]">
-            <GasLawsCanvas metrics={metrics} timeScale={timeScale} isPaused={isPaused} />
+            <GasLawsCanvas showOverlay={showVectors} metrics={metrics} timeScale={timeScale} isPaused={isPaused} />
           </div>
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
@@ -183,31 +185,37 @@ export const GasLawsLab: React.FC = () => {
             <h3 className="text-sm font-bold text-slate-900">Выбор изопроцесса</h3>
           </div>
 
-          <div className="mb-3 grid grid-cols-3 gap-1.5 text-[11px] font-semibold">
+          <div className="mb-3 grid gap-1.5 text-xs font-semibold">
             {(
               [
-                { id: 'isothermal', label: 'T = const' },
-                { id: 'isobaric', label: 'p = const' },
-                { id: 'isochoric', label: 'V = const' },
+                { id: 'isothermal', label: 'Изотермический · T = const' },
+                { id: 'isobaric', label: 'Изобарный · P = const' },
+                { id: 'isochoric', label: 'Изохорный · V = const' },
               ] as const
             ).map((item) => (
               <button
                 key={item.id}
+                aria-pressed={process === item.id}
                 type="button"
                 onClick={() => {
                   labAudio.playClick();
                   setProcess(item.id);
                 }}
-                className={`rounded-lg border py-1.5 transition ${
+                className={`flex cursor-pointer justify-between rounded-lg border px-3 py-2 transition ${
                   process === item.id
                     ? 'border-sky-600 bg-sky-50 text-sky-800'
                     : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                 }`}
               >
-                {item.label}
+                <span>{item.label.split(' · ')[0]}</span><span>{item.label.split(' · ')[1]}</span>
               </button>
             ))}
           </div>
+          <p className="mb-3 text-[11px] leading-relaxed text-slate-500">
+            {process === 'isothermal' ? 'Задайте температуру и меняйте объём. Чем меньше объём, тем больше давление.' :
+              process === 'isobaric' ? 'Задайте давление и нагревайте газ. Следите за подъёмом поршня.' :
+              'Задайте объём и нагревайте газ. Поршень останется на месте, давление вырастет.'} Для сравнения оставьте количество газа прежним.
+          </p>
 
           <div className="space-y-3 text-xs">
             <div>
@@ -229,16 +237,16 @@ export const GasLawsLab: React.FC = () => {
             {process !== 'isobaric' && (
               <div>
                 <div className="mb-1 flex justify-between">
-                  <span className="font-semibold text-slate-700">Объём V (л)</span>
+                  <span className="font-semibold text-slate-700">{process === 'isochoric' ? 'Заданный объём V (л)' : 'Объём V (л)'}</span>
                   <input
                     type="number"
                     min={0.25}
-                    max={3.0}
+                    max={3}
                     step={0.05}
                     value={volumeL}
                     onChange={(e) => {
                       const v = Number(e.target.value);
-                      if (Number.isFinite(v) && v >= 0.2) setVolumeL(Math.min(v, 3.0));
+                      if (Number.isFinite(v) && v >= 0.25) setVolumeL(Math.min(v, 3));
                     }}
                     className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700"
                   />
@@ -246,7 +254,7 @@ export const GasLawsLab: React.FC = () => {
                 <input
                   type="range"
                   min={0.25}
-                  max={3.0}
+                  max={3}
                   step={0.05}
                   value={volumeL}
                   onChange={(e) => setVolumeL(Number(e.target.value))}
@@ -258,7 +266,7 @@ export const GasLawsLab: React.FC = () => {
             {process === 'isobaric' && (
               <div>
                 <div className="mb-1 flex justify-between">
-                  <span className="font-semibold text-slate-700">Давление p (кПа)</span>
+                  <span className="font-semibold text-slate-700">Заданное p (кПа)</span>
                   <span className="font-mono-tech font-bold text-sky-700">
                     {fixedPressureKpa} кПа
                   </span>
@@ -277,7 +285,7 @@ export const GasLawsLab: React.FC = () => {
 
             <div>
               <div className="mb-1 flex justify-between">
-                <span className="font-semibold text-slate-700">Температура T (K)</span>
+                <span className="font-semibold text-slate-700">{process === 'isothermal' ? 'Заданная T (К)' : 'Температура T (К)'}</span>
                 <input
                   type="number"
                   min={250}
@@ -286,7 +294,7 @@ export const GasLawsLab: React.FC = () => {
                   value={temperatureK}
                   onChange={(e) => {
                     const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 200) setTemperatureK(Math.min(v, 800));
+                    if (Number.isFinite(v) && v >= 250) setTemperatureK(Math.min(v, 600));
                   }}
                   className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-red-600"
                 />
@@ -296,7 +304,7 @@ export const GasLawsLab: React.FC = () => {
                 min={250}
                 max={600}
                 step={10}
-                value={Math.min(temperatureK, 600)}
+                value={temperatureK}
                 onChange={(e) => setTemperatureK(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-red-600"
               />

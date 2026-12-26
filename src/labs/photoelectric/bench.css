@@ -1,0 +1,37 @@
+.photo-bench{background:#24221f;color:#fff}.bench-photo{position:relative}.bench-photo img{display:block;width:100%}.bench-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.bench-bulb{position:absolute;left:39%;top:20%;width:25%;height:45%;display:flex;align-items:end;justify-content:center;cursor:zoom-in}.bench-bulb span,.bench-controls button{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:8px;font-weight:600}.bench-bulb span{background:#171917ed;padding:8px 11px;white-space:nowrap;font-size:12px;border:1px solid #ada99d}.bench-controls{display:flex;flex-wrap:wrap;gap:7px;align-items:center;padding:12px}.bench-controls button{cursor:pointer;background:#3a3834;border:1px solid #615d55;padding:8px;font-size:13px}.bench-controls button[aria-pressed=true]{border-color:#ebddbc}.bench-controls i{width:9px;height:9px;border-radius:50%}.bench-controls output{margin-left:auto;font-variant-numeric:tabular-nums;color:#f5f7fb}.bench-status{padding:12px 16px;background:#f6f2e9;color:#423d32;font-size:14px}.bench-detail{padding:14px;background:#131e2d}.bench-detail header,.bench-detail label{display:flex;align-items:center;justify-content:space-between}.bench-detail label{flex-wrap:wrap;gap:6px;font-size:13px}.bench-detail input{width:100%}.bench-detail svg{width:100%}.bench-detail header button{cursor:pointer}.bench-electron{animation:electron-flight linear infinite}.bench-electron.returns{animation-name:electron-return}@keyframes electron-flight{to{transform:translateX(var(--travel))}}@keyframes electron-return{0%,100%{transform:translateX(0)}50%{transform:translateX(var(--travel))}}@media(max-width:480px){.bench-bulb span{font-size:11px;padding:6px}.bench-controls{gap:5px}.bench-controls button{font-size:12px}}.photo-bench button:focus-visible{outline:3px solid #f5d182}
+
+.photo-layout {display:grid;grid-template-columns:minmax(0,2.5fr) minmax(220px,1fr);gap:20px 26px;align-items:start}
+.photo-layout>div,.photo-layout>aside {grid-column:auto;min-width:0}
+.photo-layout>div>section {border:0;border-radius:12px;box-shadow:none}
+.workspace-main .photo-layout>aside>div {padding:15px 0;background:transparent;border:0;border-top:1px solid #3b404a;border-radius:0;box-shadow:none}
+.photo-layout>aside h3,.photo-layout>aside span {color:#e6e9ee}
+.photo-layout>aside h3 {font-size:17px;margin-bottom:24px}
+.photo-layout>aside .space-y-3>div {margin-bottom:21px}
+.photo-layout>aside input[type=range] {accent-color:#a9c9ff}
+.photo-layout>aside svg {color:#a9c9ff}
+.photo-drawer {border-block-start:1px solid #363a43;color:#e6e9ee}
+.photo-drawer summary {cursor:pointer;padding:14px 2px;font-weight:600}
+.photo-drawer>section,.photo-notebook {color:#eef1f6;border-radius:10px}
+.photo-results {grid-column:1/-1}
+.photo-notebook {background:#191b20;padding:14px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+.photo-notebook>div:first-child {grid-column:1/-1}
+.bench-status {background:#232730;color:#e1e6ef}
+.bench-controls {padding:14px;background:#191b20}
+@media(max-width:1050px){.photo-layout{grid-template-columns:minmax(0,1fr)}.photo-layout>aside .space-y-3{display:grid;grid-template-columns:1fr 1fr;gap:16px}.photo-layout>aside .space-y-3>div{margin:0}}
+@media(max-width:600px){.photo-notebook{grid-template-columns:1fr}.photo-layout{gap:14px}.workspace-title{margin-bottom:16px}.photo-layout>aside .space-y-3{grid-template-columns:1fr}}
+
+.photo-layout { max-width: 1120px; margin: auto; grid-template-columns: minmax(0, 1fr) minmax(245px, 29%); }
+.photo-layout>aside .space-y-3 { font-size: 14px; }
+.photo-layout>aside .space-y-3>div { margin-bottom: 27px; }
+.photo-layout>aside input[type=range] { margin-top: 8px; }
+.photo-notebook { padding: 0; background: transparent; }
+.photo-notebook>div:first-child { padding: 16px; background: var(--surface); }
+.photo-notebook>section { grid-column: 1/-1; }
+.photo-drawer>section { border: 1px solid var(--border); }
+.bench-controls button { background: #252932; border-color: #414652; }
+.bench-controls button[aria-pressed=true] { border-color: #9cbcff; }
+.bench-controls .bench-power { background: #305384; border-color: #5d80ac; }
+@media(max-width: 1050px) {
+  .photo-layout { grid-template-columns: minmax(0,1fr); }
+  .photo-layout>aside .space-y-3>div { margin-bottom: 0; }
+}

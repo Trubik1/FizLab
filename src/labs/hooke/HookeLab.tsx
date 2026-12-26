@@ -117,8 +117,7 @@ export const HookeLab: React.FC = () => {
       <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
-            gradeLabel="9 класс • Механика"
-            title="2. Проверка закона Гука (упругая деформация пружины)"
+            overlayLabel="Силы"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
@@ -320,17 +319,17 @@ export const HookeLab: React.FC = () => {
                   value={massGrams}
                   onChange={(e) => {
                     const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v > 0) setMassGrams(Math.min(v, 5000));
+                    if (Number.isFinite(v) && v >= 10) setMassGrams(Math.min(v, 5000));
                   }}
                   className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
                 />
               </div>
               <input
                 type="range"
-                min={50}
-                max={1200}
-                step={25}
-                value={Math.min(massGrams, 1200)}
+                min={10}
+                max={5000}
+                step={10}
+                value={massGrams}
                 onChange={(e) => setMassGrams(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-sky-600"
               />
@@ -354,10 +353,10 @@ export const HookeLab: React.FC = () => {
               </div>
               <input
                 type="range"
-                min={10}
-                max={120}
-                step={5}
-                value={Math.min(stiffnessNm, 120)}
+                min={1}
+                max={500}
+                step={1}
+                value={stiffnessNm}
                 onChange={(e) => setStiffnessNm(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-sky-600"
               />
@@ -374,7 +373,7 @@ export const HookeLab: React.FC = () => {
                   value={amplitudeCm}
                   onChange={(e) => {
                     const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 0) setAmplitudeCm(Math.min(v, 25));
+                    if (Number.isFinite(v) && v >= 1) setAmplitudeCm(Math.min(v, 25));
                   }}
                   className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700"
                 />
@@ -382,9 +381,9 @@ export const HookeLab: React.FC = () => {
               <input
                 type="range"
                 min={1}
-                max={20}
+                max={25}
                 step={0.5}
-                value={Math.min(amplitudeCm, 20)}
+                value={amplitudeCm}
                 onChange={(e) => setAmplitudeCm(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-emerald-600"
               />

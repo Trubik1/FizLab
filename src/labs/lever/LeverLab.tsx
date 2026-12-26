@@ -68,7 +68,7 @@ export const LeverLab: React.FC = () => {
       const cur = targetRef.current;
       tiltRef.current += (cur.metrics.targetTiltDeg - tiltRef.current) * 0.12;
 
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = '#12161e';
       ctx.fillRect(0, 0, width, height);
 
       const gridStep = 24;
@@ -95,9 +95,9 @@ export const LeverLab: React.FC = () => {
 
       // Table base + tall fulcrum stand (keeps hanging weights well clear of base)
       ctx.save();
-      ctx.fillStyle = '#CBD5E1';
+      ctx.fillStyle = '#64748b';
       ctx.fillRect(24, tableY, width - 48, 10);
-      ctx.fillStyle = '#334155';
+      ctx.fillStyle = '#b9c5d7';
       ctx.beginPath();
       ctx.moveTo(cx, cy);
       ctx.lineTo(cx - 20, tableY);
@@ -112,8 +112,8 @@ export const LeverLab: React.FC = () => {
       ctx.rotate((tiltRef.current * Math.PI) / 180);
 
       // Beam
-      ctx.fillStyle = '#E2E8F0';
-      ctx.strokeStyle = '#334155';
+      ctx.fillStyle = '#3d4759';
+      ctx.strokeStyle = '#b9c5d7';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.roundRect(-armPx - 14, -9, (armPx + 14) * 2, 18, 4);
@@ -121,7 +121,7 @@ export const LeverLab: React.FC = () => {
       ctx.stroke();
 
       // Scale ticks every 0.2 m
-      ctx.strokeStyle = '#64748B';
+      ctx.strokeStyle = '#a1aec1';
       ctx.lineWidth = 1.2;
       for (let f = -1.0; f <= 1.01; f += 0.2) {
         const tx = f * armPx;
@@ -132,7 +132,7 @@ export const LeverLab: React.FC = () => {
       }
 
       // Pivot pin
-      ctx.fillStyle = '#0284C7';
+      ctx.fillStyle = '#61bbff';
       ctx.beginPath();
       ctx.arc(0, 0, 5, 0, Math.PI * 2);
       ctx.fill();
@@ -141,30 +141,35 @@ export const LeverLab: React.FC = () => {
       const x1 = -Math.max(0.18, cur.l1M) * armPx;
       const x2 = Math.max(0.18, cur.l2M) * armPx;
 
-      ctx.strokeStyle = '#0284C7';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(0, -24);
-      ctx.lineTo(x1, -24);
-      ctx.stroke();
-      ctx.fillStyle = '#0369A1';
-      ctx.font = '700 10.5px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(`l₁ = ${cur.l1M.toFixed(1)} м`, x1 / 2, -30);
+      if (cur.showVectors) {
+        ctx.strokeStyle = '#61bbff';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(0, -24);
+        ctx.lineTo(x1, -24);
+        ctx.stroke();
+        ctx.fillStyle = '#83ccff';
+        ctx.font = '700 10.5px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`l₁ = ${cur.l1M.toFixed(1)} м`, Math.min(-34,x1 / 2), -30);
 
-      ctx.strokeStyle = '#059669';
-      ctx.beginPath();
-      ctx.moveTo(0, -24);
-      ctx.lineTo(x2, -24);
-      ctx.stroke();
-      ctx.fillStyle = '#059669';
-      ctx.fillText(`l₂ = ${cur.l2M.toFixed(1)} м`, x2 / 2, -30);
+        ctx.strokeStyle = '#54d8af';
+        ctx.beginPath();
+        ctx.moveTo(0, -24);
+        ctx.lineTo(x2, -24);
+        ctx.stroke();
+        ctx.fillStyle = '#54d8af';
+        ctx.fillText(`l₂ = ${cur.l2M.toFixed(1)} м`, Math.max(34,x2 / 2), -30);
+      }
 
       const drawHangingWeight = (x: number, m: number, color: string): void => {
         const hookLen = 28;
-        const size = 28 + m * 4.5;
-        // String/hook hanging straight down in beam frame
-        ctx.strokeStyle = '#475569';
+        const size = Math.min(40 + m * 1.4, Math.abs(x) * 1.7);
+        ctx.save();
+        ctx.translate(x,9);
+        ctx.rotate(-tiltRef.current * Math.PI / 180);
+        ctx.translate(-x,-9);
+        ctx.strokeStyle = '#b4c2d6';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(x, 9);
@@ -182,14 +187,15 @@ export const LeverLab: React.FC = () => {
         ctx.fillStyle = '#FFFFFF';
         ctx.font = '700 10.5px system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(`${m.toFixed(1)}кг`, x, 9 + hookLen + size * 0.48);
+        ctx.fillText(`${m.toFixed(1)} кг`, x, 9 + hookLen + size * 0.48, size - 4);
+        ctx.restore();
       };
 
-      drawHangingWeight(x1, cur.m1Kg, '#0284C7');
-      drawHangingWeight(x2, cur.m2Kg, '#059669');
+      drawHangingWeight(x1, cur.m1Kg, '#61bbff');
+      drawHangingWeight(x2, cur.m2Kg, '#54d8af');
       ctx.restore();
 
-      ctx.fillStyle = cur.metrics.isBalanced ? '#059669' : '#DC2626';
+      ctx.fillStyle = cur.metrics.isBalanced ? '#54d8af' : '#ff7277';
       ctx.font = '700 12px system-ui, sans-serif';
       ctx.textAlign = 'left';
       ctx.fillText(
@@ -230,8 +236,7 @@ export const LeverLab: React.FC = () => {
       <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
-            gradeLabel="9 класс • Статика"
-            title="6. Равновесие рычага (правило моментов)"
+            overlayLabel="Длины плеч"
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
@@ -305,19 +310,21 @@ export const LeverLab: React.FC = () => {
           </h3>
           <div className="space-y-3 text-xs">
             <div>
-              <div className="mb-1 flex justify-between font-semibold text-sky-700">
-                <span>Слева: m₁ ({m1Kg.toFixed(1)} кг), l₁ ({l1M.toFixed(2)} м)</span>
-              </div>
+
+              <label className="mb-1 flex justify-between font-semibold text-sky-700" htmlFor="m1">Масса слева<span>{m1Kg.toFixed(1)} кг</span></label>
               <input
+                id="m1"
                 type="range"
                 min={0.5}
-                max={5.0}
+                max={20}
                 step={0.5}
                 value={m1Kg}
                 onChange={(e) => setM1Kg(Number(e.target.value))}
                 className="w-full accent-sky-600"
               />
+              <label className="mb-1 flex justify-between font-semibold text-sky-700" htmlFor="l1">Плечо слева<span>{l1M.toFixed(1)} м</span></label>
               <input
+                id="l1"
                 type="range"
                 min={0.2}
                 max={1.0}
@@ -329,19 +336,21 @@ export const LeverLab: React.FC = () => {
             </div>
 
             <div>
-              <div className="mb-1 flex justify-between font-semibold text-emerald-700">
-                <span>Справа: m₂ ({m2Kg.toFixed(1)} кг), l₂ ({l2M.toFixed(2)} м)</span>
-              </div>
+
+              <label className="mb-1 flex justify-between font-semibold text-emerald-700" htmlFor="m2">Масса справа<span>{m2Kg.toFixed(1)} кг</span></label>
               <input
+                id="m2"
                 type="range"
                 min={0.5}
-                max={5.0}
+                max={20}
                 step={0.5}
                 value={m2Kg}
                 onChange={(e) => setM2Kg(Number(e.target.value))}
                 className="w-full accent-emerald-600"
               />
+              <label className="mb-1 flex justify-between font-semibold text-emerald-700" htmlFor="l2">Плечо справа<span>{l2M.toFixed(1)} м</span></label>
               <input
+                id="l2"
                 type="range"
                 min={0.2}
                 max={1.0}

@@ -80,6 +80,7 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
     onTelRef.current = onTelemetry;
   }, [params, showVectors, timeScale, isPaused, onTelemetry]);
 
+  const elapsedAfter = useRef(0);
   const simRef = useRef({
     x1M: -1.4,
     x2M: 0.8,
@@ -89,6 +90,7 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
   });
 
   useEffect(() => {
+    elapsedAfter.current = 0;
     simRef.current = {
       x1M: -1.4,
       x2M: 0.8,
@@ -136,8 +138,10 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
       const s = simRef.current;
       const cartGapM = 0.52;
 
-      if (!isPausedRef.current) {
+      const separatesFromStart = cur.u1Ms <= cur.u2Ms;
+      if (!isPausedRef.current && elapsedAfter.current < .7) {
         const dt = realDt * timeScaleRef.current;
+        if (s.collided || separatesFromStart) elapsedAfter.current += dt;
         s.x1M += s.v1Ms * dt;
         s.x2M += s.v2Ms * dt;
 
@@ -156,7 +160,7 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
         onTelRef.current({ ...s });
       }
 
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = '#12161e';
       ctx.fillRect(0, 0, width, height);
 
       const gridStep = 24;
@@ -177,12 +181,14 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
       }
 
       const railY = Math.round(height * 0.65);
-      const pxPerM = Math.max(60, (width - 80) / 6.0);
-      const originX = Math.round(width * 0.5);
+      const leftEdge = Math.min(-3, s.x1M - .55, s.x2M - .55);
+      const rightEdge = Math.max(3, s.x1M + .55, s.x2M + .55);
+      const pxPerM = (width - 48) / (rightEdge - leftEdge);
+      const originX = 24 - leftEdge * pxPerM;
       const mToX = (m: number): number => originX + m * pxPerM;
 
       // Rail
-      ctx.fillStyle = '#334155';
+      ctx.fillStyle = '#b9c5d7';
       ctx.fillRect(20, railY, width - 40, 8);
 
       // Draw carts
@@ -195,7 +201,7 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
         label: string
       ): void => {
         const cx = mToX(xM);
-        const w = 52 + Math.round(massKg * 10);
+        const w = cartGapM * pxPerM;
         const h = 38;
         const left = cx - w / 2;
         const top = railY - h - 8;
@@ -210,18 +216,18 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
         ctx.stroke();
 
         // Wheels
-        ctx.fillStyle = '#1E293B';
+        ctx.fillStyle = '#798699';
         ctx.beginPath();
-        ctx.arc(left + 12, railY - 4, 5, 0, Math.PI * 2);
-        ctx.arc(left + w - 12, railY - 4, 5, 0, Math.PI * 2);
+        ctx.arc(left + w * .22, railY - 4, 5, 0, Math.PI * 2);
+        ctx.arc(left + w * .78, railY - 4, 5, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.fillStyle = '#0F172A';
         ctx.font = '700 11px system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(`${label}: ${massKg.toFixed(1)}кг`, cx, top + 16);
+        ctx.fillText(`${label}: ${massKg.toFixed(1)}кг`, cx, top + 16, Math.max(10, w - 4));
         ctx.font = '600 10.5px ui-monospace, Consolas, monospace';
-        ctx.fillText(`v=${velMs.toFixed(2)}м/с`, cx, top + 30);
+        ctx.fillText(`v=${velMs.toFixed(2)}м/с`, cx, top + 30, Math.max(10, w - 4));
 
         if (showVecRef.current) {
           drawMomentumArrow(
@@ -236,15 +242,17 @@ export const CollisionsCanvas: React.FC<CollisionsCanvasProps> = ({
         ctx.restore();
       };
 
-      drawCart(s.x1M, cur.m1Kg, s.v1Ms, '#E0F2FE', '#0284C7', 'Т1');
-      drawCart(s.x2M, cur.m2Kg, s.v2Ms, '#D1FAE5', '#059669', 'Т2');
+      drawCart(s.x1M, cur.m1Kg, s.v1Ms, '#E0F2FE', '#61bbff', 'Т1');
+      drawCart(s.x2M, cur.m2Kg, s.v2Ms, '#D1FAE5', '#54d8af', 'Т2');
 
       ctx.save();
-      ctx.fillStyle = s.collided ? '#059669' : '#475569';
+      ctx.fillStyle = s.collided ? '#54d8af' : '#b4c2d6';
       ctx.font = '700 12px system-ui, sans-serif';
       ctx.textAlign = 'left';
       ctx.fillText(
-        s.collided ? 'Соударение произошло (после)' : 'Движение до столкновения (до)',
+        s.collided
+          ? cur.restitution === 0 ? 'После удара: тележки сцепились' : 'После удара: тележки разошлись'
+          : separatesFromStart ? 'Тележки не сближаются' : 'Тележки сближаются',
         16,
         24
       );

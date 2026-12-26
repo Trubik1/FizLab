@@ -67,7 +67,7 @@ function drawArrow(
   const pillW = tw + padX * 2;
   const pillH = 21;
 
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = '#202938';
   ctx.strokeStyle = color;
   ctx.lineWidth = 1.4;
   ctx.beginPath();
@@ -75,7 +75,7 @@ function drawArrow(
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = '#0F172A';
+  ctx.fillStyle = '#ebeff7';
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   ctx.fillText(label, pillX + padX, pillY + pillH / 2 + 0.5);
@@ -307,7 +307,7 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
         );
       }
 
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = '#12161e';
       ctx.fillRect(0, 0, width, height);
 
       const gridStep = 24;
@@ -345,7 +345,7 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
       ctx.roundRect(standRodX - 36, baseY + 4, 170, 12, 5);
       ctx.fill();
 
-      ctx.fillStyle = '#334155';
+      ctx.fillStyle = '#b9c5d7';
       ctx.beginPath();
       ctx.roundRect(standRodX - 36, baseY, 166, 12, 4);
       ctx.fill();
@@ -363,7 +363,7 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
       const maxCm = Math.floor((rulerHeight - 22) / (PIXELS_PER_METER / 100));
 
       ctx.save();
-      ctx.fillStyle = '#F8FAFC';
+      ctx.fillStyle = '#222936';
       ctx.strokeStyle = '#94A3B8';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
@@ -371,7 +371,7 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
       ctx.fill();
       ctx.stroke();
 
-      ctx.strokeStyle = '#64748B';
+      ctx.strokeStyle = '#a1aec1';
       ctx.setLineDash([4, 3]);
       ctx.beginPath();
       ctx.moveTo(rulerX, zeroExtensionY);
@@ -379,7 +379,7 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.font = '600 10px system-ui, sans-serif';
-      ctx.fillStyle = '#475569';
+      ctx.fillStyle = '#b4c2d6';
       ctx.textAlign = 'left';
       ctx.fillText('0 (без груза)', centerX + 32, zeroExtensionY - 6);
 
@@ -408,7 +408,7 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
       if (!state.isBroken && springBottomY - zeroExtensionY > 8) {
         const bx = centerX + 110;
         ctx.save();
-        ctx.strokeStyle = state.isDeformed ? '#DC2626' : '#0284C7';
+        ctx.strokeStyle = state.isDeformed ? '#ff7277' : '#61bbff';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(bx, zeroExtensionY);
@@ -424,12 +424,12 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
         const tw = ctx.measureText(label).width;
         if (bx + tw + 20 < width) {
           const ly = (zeroExtensionY + springBottomY) / 2 - 11;
-          ctx.fillStyle = '#FFFFFF';
+          ctx.fillStyle = '#202938';
           ctx.beginPath();
           ctx.roundRect(bx + 8, ly, tw + 12, 22, 5);
           ctx.fill();
           ctx.stroke();
-          ctx.fillStyle = state.isDeformed ? '#DC2626' : '#0284C7';
+          ctx.fillStyle = state.isDeformed ? '#ff7277' : '#61bbff';
           ctx.textBaseline = 'middle';
           ctx.fillText(label, bx + 14, ly + 11);
         }
@@ -438,9 +438,9 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
 
       // Spring color reflects stress
       const springColor = state.isBroken || state.isDeformed || (curParams.extremeEnabled && forces.stressRatio > 0.85)
-        ? '#DC2626'
-        : '#0284C7';
-      const springHighlight = springColor === '#DC2626' ? '#FCA5A5' : '#7DD3FC';
+        ? '#ff7277'
+        : '#61bbff';
+      const springHighlight = springColor === '#ff7277' ? '#FCA5A5' : '#7DD3FC';
 
       drawSpring(ctx, centerX, springTopY, springBottomY, springColor, springHighlight, state.isBroken);
 
@@ -455,7 +455,7 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
 
       ctx.save();
       if (!state.isBroken) {
-        ctx.strokeStyle = '#64748B';
+        ctx.strokeStyle = '#a1aec1';
         ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.moveTo(centerX, springBottomY);
@@ -463,15 +463,15 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
         ctx.stroke();
       }
 
-      ctx.fillStyle = '#E2E8F0';
-      ctx.strokeStyle = state.isBroken ? '#DC2626' : '#0369A1';
+      ctx.fillStyle = '#34455a';
+      ctx.strokeStyle = state.isBroken ? '#ff7277' : '#83ccff';
       ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.roundRect(massX, massY, massW, massH, 8);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#0F172A';
+      ctx.fillStyle = '#f2f5fb';
       ctx.font = '700 12.5px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -490,7 +490,7 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
           fgStart,
           centerX,
           fgEnd,
-          '#DC2626',
+          '#ff7277',
           `Fтяж = ${forces.gravityN.toFixed(2)} Н`,
           centerX + massW / 2 + 12,
           Math.min(baseY - 26, fgStart + 8)
@@ -508,7 +508,7 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
             feStart,
             centerX - 10,
             feEnd,
-            '#059669',
+            '#54d8af',
             feLabel,
             Math.max(10, rulerX - 46 - feW),
             Math.max(springTopY + 20, massY - 26)

@@ -73,7 +73,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       const res = computeOptics(cur);
 
       // 1. Background + Grid
-      ctx.fillStyle = '#FFFFFF';
+      ctx.fillStyle = '#12161e';
       ctx.fillRect(0, 0, width, height);
 
       const gridStep = 24;
@@ -95,8 +95,8 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
 
       const lensX = Math.round(width * 0.5);
       const axisY = Math.round(height * 0.52);
-      const maxSpanCm = 110; // -110 cm to +110 cm visible
-      const pxPerCm = (width * 0.45) / maxSpanCm;
+      const maxSpanCm = 150;
+      const pxPerCm = (width / 2 - 28) / maxSpanCm;
       const pxPerCmY = Math.min(12, (height * 0.34) / 12);
 
       dragRef.current.lensX = lensX;
@@ -105,7 +105,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       // 2. Optical Bench & Ruler
       const benchY = height - 34;
       ctx.save();
-      ctx.fillStyle = '#F8FAFC';
+      ctx.fillStyle = '#222936';
       ctx.strokeStyle = '#94A3B8';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
@@ -114,14 +114,14 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       ctx.stroke();
 
       ctx.font = '500 9.5px ui-monospace, Consolas, monospace';
-      ctx.fillStyle = '#475569';
+      ctx.fillStyle = '#b4c2d6';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       for (let cm = -100; cm <= 100; cm += 10) {
         const x = lensX + cm * pxPerCm;
         if (x < 22 || x > width - 22) continue;
         const isMajor = cm % 20 === 0;
-        ctx.strokeStyle = '#64748B';
+        ctx.strokeStyle = '#a1aec1';
         ctx.lineWidth = isMajor ? 1.4 : 0.9;
         ctx.beginPath();
         ctx.moveTo(x, benchY);
@@ -135,7 +135,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
 
       // 3. Principal Optical Axis
       ctx.save();
-      ctx.strokeStyle = '#64748B';
+      ctx.strokeStyle = '#a1aec1';
       ctx.setLineDash([6, 4]);
       ctx.lineWidth = 1.3;
       ctx.beginPath();
@@ -156,7 +156,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
         ].forEach((pt) => {
           const x = lensX + pt.cm * pxPerCm;
           if (x > 20 && x < width - 20) {
-            ctx.fillStyle = '#0284C7';
+            ctx.fillStyle = '#61bbff';
             ctx.beginPath();
             ctx.arc(x, axisY, 3.5, 0, Math.PI * 2);
             ctx.fill();
@@ -170,7 +170,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       // 5. Thin Lens Symbol
       const lensHalfH = Math.min(130, height * 0.36);
       ctx.save();
-      ctx.strokeStyle = '#0284C7';
+      ctx.strokeStyle = '#61bbff';
       ctx.fillStyle = 'rgba(14, 165, 233, 0.14)';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
@@ -197,8 +197,8 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       dragRef.current.objX = objX;
 
       ctx.save();
-      ctx.strokeStyle = '#DC2626';
-      ctx.fillStyle = '#DC2626';
+      ctx.strokeStyle = '#ff7277';
+      ctx.fillStyle = '#ff7277';
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.moveTo(objX, axisY);
@@ -219,13 +219,13 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       const screenX = Math.min(width - 22, lensX + cur.screenDistanceCm * pxPerCm);
       dragRef.current.screenX = screenX;
       ctx.save();
-      ctx.strokeStyle = res.isFocusedOnScreen ? '#059669' : '#475569';
+      ctx.strokeStyle = res.isFocusedOnScreen ? '#54d8af' : '#b4c2d6';
       ctx.lineWidth = res.isFocusedOnScreen ? 4 : 3;
       ctx.beginPath();
       ctx.moveTo(screenX, axisY - lensHalfH * 0.88);
       ctx.lineTo(screenX, axisY + lensHalfH * 0.88);
       ctx.stroke();
-      ctx.fillStyle = res.isFocusedOnScreen ? '#059669' : '#475569';
+      ctx.fillStyle = res.isFocusedOnScreen ? '#54d8af' : '#b4c2d6';
       ctx.font = '700 10.5px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(
@@ -239,7 +239,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       if (res.isAtFocus) {
         if (showRaysRef.current) {
           ctx.save();
-          ctx.strokeStyle = '#D97706';
+          ctx.strokeStyle = '#ffaf54';
           ctx.lineWidth = 1.6;
           // Ray 1: parallel -> through right F
           const fX = lensX + cur.focalLengthAbsCm * pxPerCm;
@@ -251,6 +251,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
           ctx.stroke();
 
           // Ray 2: through optical center
+          ctx.strokeStyle = '#61bbff';
           const slope2 = (axisY - objTipY) / (lensX - objX);
           ctx.beginPath();
           ctx.moveTo(objX, objTipY);
@@ -259,7 +260,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
           ctx.restore();
         }
         ctx.save();
-        ctx.fillStyle = '#B45309';
+        ctx.fillStyle = '#ffbd67';
         ctx.font = '700 12px system-ui, sans-serif';
         ctx.textAlign = 'right';
         ctx.fillText('d = F → лучи параллельны, изображения нет', width - 20, 26);
@@ -275,7 +276,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
           ctx.lineWidth = 1.5;
 
           // Ray 1: Parallel to axis, then through F (or away from left F)
-          ctx.strokeStyle = '#D97706';
+          ctx.strokeStyle = '#ffaf54';
           ctx.beginPath();
           ctx.moveTo(objX, objTipY);
           ctx.lineTo(lensX, objTipY);
@@ -290,7 +291,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
           ctx.stroke();
 
           // Ray 2: Through optical center
-          ctx.strokeStyle = '#0284C7';
+          ctx.strokeStyle = '#61bbff';
           const slopeCenter = (axisY - objTipY) / (lensX - objX);
           ctx.beginPath();
           ctx.moveTo(objX, objTipY);
@@ -300,7 +301,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
           // Virtual dashed extensions if virtual image (b < 0)
           if (!res.isReal && !isOffScreen) {
             ctx.setLineDash([4, 4]);
-            ctx.strokeStyle = '#059669';
+            ctx.strokeStyle = '#54d8af';
             ctx.beginPath();
             ctx.moveTo(lensX, objTipY);
             ctx.lineTo(imgX, imgTipY);
@@ -314,7 +315,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
 
         if (isOffScreen) {
           ctx.save();
-          ctx.fillStyle = '#0369A1';
+          ctx.fillStyle = '#83ccff';
           ctx.font = '700 11.5px system-ui, sans-serif';
           ctx.textAlign = bCm > 0 ? 'right' : 'left';
           ctx.fillText(
@@ -328,7 +329,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
         } else {
           // Draw image arrow
           ctx.save();
-          const imgColor = res.isReal ? '#059669' : '#0284C7';
+          const imgColor = res.isReal ? '#54d8af' : '#61bbff';
           ctx.strokeStyle = imgColor;
           ctx.fillStyle = imgColor;
           ctx.lineWidth = res.isReal ? 3 : 2.2;
@@ -350,7 +351,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
           ctx.font = '700 10.5px system-ui, sans-serif';
           ctx.textAlign = 'center';
           ctx.fillText(
-            res.isReal ? `Действ. (b=${bCm.toFixed(0)} см)` : `Мнимое (b=${bCm.toFixed(0)} см)`,
+            res.isReal ? `Действительное (b=${bCm.toFixed(0)} см)` : `Мнимое (b=${bCm.toFixed(0)} см)`,
             imgX,
             res.isInverted ? imgTipY + 16 : imgTipY - 14
           );
@@ -359,7 +360,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       }
 
       ctx.save();
-      ctx.fillStyle = '#475569';
+      ctx.fillStyle = '#b4c2d6';
       ctx.font = '500 11px system-ui, sans-serif';
       ctx.textAlign = 'left';
       ctx.fillText('Перетащите предмет или экран вдоль скамьи', 14, 22);
