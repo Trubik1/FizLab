@@ -90,7 +90,7 @@ body:has(.workspace-sidebar[open]) { overflow: hidden; }
 .workspace-main .bg-amber-50 { background: #362c1f; }
 .workspace-main :is(.text-slate-950,.text-slate-900,.text-slate-800,.text-slate-700) { color: #e7eaf0; }
 .workspace-main :is(.text-slate-600,.text-slate-500,.text-slate-400) { color: var(--muted); }
-.workspace-main :is(.text-indigo-950,.text-indigo-800,.text-indigo-700,.text-indigo-600,.text-sky-950,.text-sky-800,.text-sky-700,.text-sky-600) { color: var(--accent); }
+.workspace-main :is(.text-indigo-950,.text-indigo-800,.text-indigo-700,.text-indigo-600,.text-sky-950,.text-sky-900,.text-sky-800,.text-sky-700,.text-sky-600) { color: var(--accent); }
 .workspace-main :is(.text-red-600,.text-red-700,.text-red-800,.text-red-900) { color: #ff9b9e; }
 .workspace-main :is(.text-emerald-600,.text-emerald-700,.text-emerald-800,.text-emerald-900) { color: #80debf; }
 .workspace-main :is(.text-amber-600,.text-amber-800,.text-amber-900) { color: #f9cd84; }
