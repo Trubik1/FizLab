@@ -1,3 +1,6 @@
+import { PolarizationLab } from './polarization/PolarizationLab';
+import { YoungLab } from './young/YoungLab';
+import { DispersionLab } from './dispersion/DispersionLab';
 import { ArchimedesLab } from './archimedes/ArchimedesLab';
 import { AstronomyLab } from './astronomy/AstronomyLab';
 import { CapacitorLab } from './capacitor/CapacitorLab';
@@ -185,6 +188,39 @@ export const LAB_REGISTRY: LabModuleMeta[] = [
     subtitle: 'Волновая оптика, порядки максимумов и спектр белого света',
     status: 'ready',
     component: DiffractionLab,
+  },
+  {
+    id: 'polarization',
+    number: 21,
+    grade: '11 класс',
+    category: 'Оптика и волны',
+    title: 'Поляризация света',
+    shortTitle: '21. Поляризация',
+    subtitle: 'Два поляризационных фильтра, поворот анализатора и закон Малюса',
+    status: 'ready',
+    component: PolarizationLab,
+  },
+  {
+    id: 'young',
+    number: 22,
+    grade: '11 класс',
+    category: 'Оптика и волны',
+    title: 'Интерференция света (опыт Юнга)',
+    shortTitle: '22. Опыт Юнга',
+    subtitle: 'Двойная щель, максимум и минимум освещённости, измерение длины волны',
+    status: 'ready',
+    component: YoungLab,
+  },
+  {
+    id: 'dispersion',
+    number: 23,
+    grade: '11 класс',
+    category: 'Оптика и волны',
+    title: 'Дисперсия света в призме',
+    shortTitle: '23. Дисперсия',
+    subtitle: 'Преломление в призме, разложение белого света и зависимость показателя преломления от длины волны',
+    status: 'ready',
+    component: DispersionLab,
   },
   {
     id: 'photoelectric',

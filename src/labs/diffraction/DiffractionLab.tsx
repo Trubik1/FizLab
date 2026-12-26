@@ -1,451 +1,264 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles } from 'lucide-react';
-import { LabWorkPanel } from '../../components/common/LabWorkPanel';
+import React, { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, ClipboardCheck, Eye, Plus, Ruler, Trash2, X } from 'lucide-react';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
-import { computeDiffraction } from '../../physics/diffraction';
+import { evaluateAnswer, type AnswerEvaluation } from '../../physics/answerValidation';
+import {
+  apparentSpectralPositionCm, completedSchoolDistances, meanBilateralDisplacementCm,
+  measuredSchoolWavelengthNm, schoolGratingPeriodNm, SCHOOL_PLATE_HALF_CM,
+  SCHOOL_RED_NM, SCHOOL_VIOLET_NM, type SchoolSpectralEdge, type SchoolSpectralMeasurement,
+} from '../../physics/diffraction';
 import { labAudio } from '../../utils/sound';
-import { drawDiffractionScene } from './DiffractionScene';
 import type { LabMode, LabPreset } from '../types';
+import { drawEyeView, drawSchoolBench, type EyeGeometry, type Reticles } from './DiffractionScene';
 
-const DIFF_PRESETS: LabPreset[] = [
-  {
-    id: 'red-650',
-    label: 'Красный (650 нм, 500 штр/мм)',
-    description: 'λ=650 нм, N=500 штр/мм, L=0.5 м → ±17.2 см для 1-го порядка',
-  },
-  {
-    id: 'white',
-    label: 'Белый свет (радуга)',
-    description: 'Центральный белый максимум и симметричные спектры первого порядка',
-  },
+const HALF=SCHOOL_PLATE_HALF_CM;
+const PRESETS:LabPreset[]=[
+  {id:'school',label:'Школьный прибор · 50 см',description:'Белый свет, N=100 штр/мм, L=50 см'},
+  {id:'closer',label:'Повторный замер · 40 см',description:'Сдвинуть пластинку к решётке на 10 см'},
 ];
-
-const HIDDEN_WAVELENGTH_NM = 550;
-const SCREEN_HALF_WIDTH_CM = 40;
-const VIOLET_NM = 380;
-const RED_NM = 760;
-
-// Interpolate an illustrative visible-light palette instead of abrupt switches.
-function nmToCss(nm: number): string {
-  const anchors = [
-    [380, 126, 70, 255], [440, 67, 106, 255], [490, 40, 207, 234],
-    [530, 54, 230, 130], [570, 244, 230, 62], [590, 255, 172, 34],
-    [650, 255, 67, 52], [760, 170, 35, 38],
-  ];
-  const i = Math.max(1, anchors.findIndex((a) => nm <= a[0]));
-  const a = anchors[i - 1], b = anchors[i];
-  const t = Math.max(0, Math.min(1, (nm - a[0]) / (b[0] - a[0])));
-  return `rgb(${[1, 2, 3].map((k) => Math.round(a[k] + t * (b[k] - a[k]))).join(',')})`;
-}
-
-export const DiffractionLab: React.FC = () => {
-  const [mode, setMode] = useState<LabMode>('free');
-  const [wavelengthNm, setWavelengthNm] = useState<number>(650);
-  const [linesPerMm, setLinesPerMm] = useState<number>(500);
-  const [screenDistanceM, setScreenDistanceM] = useState<number>(0.5);
-  const [isWhiteLight, setIsWhiteLight] = useState<boolean>(false);
-  const [showRays, setShowRays] = useState<boolean>(true);
-  const [spatial,setSpatial]=useState(true);
-  const [measurementCm, setMeasurementCm] = useState<number | null>(null);
-
-  const working = mode === 'labwork';
-  const wavelength = working ? HIDDEN_WAVELENGTH_NM : wavelengthNm;
-  const density = working ? 500 : linesPerMm;
-  const distance = working ? 0.5 : screenDistanceM;
-  const white = !working && isWhiteLight;
-  const res = useMemo(() => computeDiffraction({ wavelengthNm: wavelength, linesPerMm: density, screenDistanceM: distance }), [wavelength, density, distance]);
-  const firstOrder = res.orders.find((o) => o.order === 1);
-  const violet = useMemo(() => computeDiffraction({ wavelengthNm: VIOLET_NM, linesPerMm: density, screenDistanceM: distance }), [density, distance]);
-  const red = useMemo(() => computeDiffraction({ wavelengthNm: RED_NM, linesPerMm: density, screenDistanceM: distance }), [density, distance]);
-  const violetFirst = violet.orders.find((o) => o.order === 1)!;
-  const redFirst = red.orders.find((o) => o.order === 1)!;
-
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const draw = (): void => {
-      const rect = container.getBoundingClientRect();
-      const width = Math.max(256, Math.floor(rect.width));
-      const height = Math.max(350, Math.floor(rect.height));
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if(spatial) {
-        drawDiffractionScene(ctx,width,height,{wavelength,density,distance,white,showRays,result:res,color:nmToCss});
-        return;
-      }
-
-      const backdrop=ctx.createLinearGradient(0,0,0,height);
-      backdrop.addColorStop(0,'#253743');backdrop.addColorStop(.6,'#142831');backdrop.addColorStop(1,'#12212A');
-      ctx.fillStyle=backdrop;ctx.fillRect(0,0,width,height);
-      for(let x=14;x<width-10;x+=24) for(let y=55;y<height-40;y+=24){
-        ctx.fillStyle='rgba(6,16,22,.19)';ctx.beginPath();ctx.arc(x,y,1.3,0,2*Math.PI);ctx.fill();
-      }
-
-      // Two independent views: correct ray angles (left); a calibrated screen
-      // plane (right). The left is angular, not a scale drawing of L.
-      const dividerX = Math.round(width * 0.58);
-      const cy = Math.round((height - 15) * 0.52);
-      const panelTop = 55, panelBottom = height - 43;
-      const gratingX = Math.round(dividerX * 0.4);
-      const sourceX = 12;
-      const beamColor = white ? '#F8FAFC' : nmToCss(wavelength);
-      const angularWidth = Math.max(0, dividerX - gratingX - 12);
-      const rulerX = width - 18;
-      const screenX = Math.round((dividerX + rulerX) / 2) - 8;
-      const frameHalf=Math.max(18, Math.min(54, Math.round((width-dividerX)*.14)));
-      const activeHalf=frameHalf-6;
-      const halfScreenHeight = Math.min(cy - panelTop, panelBottom - cy);
-      const pxPerCm = halfScreenHeight / SCREEN_HALF_WIDTH_CM;
-
-      ctx.save();
-      ctx.font = '700 11px system-ui, sans-serif';
-      ctx.fillStyle = '#CBD5E1';
-      ctx.textAlign = 'center';
-      ctx.fillText('Ход лучей', dividerX / 2, 23);
-      ctx.fillText('Экран • x, см', (dividerX + width) / 2, 23);
-      ctx.font = '500 10px system-ui, sans-serif';
-      ctx.fillStyle = '#94A3B8';
-      ctx.fillText('Угловая схема', dividerX / 2, 38);
-      ctx.fillText(`L = ${distance.toFixed(2)} м`, (dividerX + width) / 2, 38);
-      ctx.strokeStyle = '#334155';
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(dividerX, 13);
-      ctx.lineTo(dividerX, height - 13);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
-
-      // Angular schematic drawn over the actual emitter / grating
-      // hardware, not a fictitious perspective ray path.
-      const sourceWidth = Math.max(24, Math.min(78, gratingX - sourceX - 11));
-      const railY=height-48;
-      const rail=ctx.createLinearGradient(0,railY,0,railY+10);
-      rail.addColorStop(0,'#7D929B');rail.addColorStop(.3,'#ADBBC0');rail.addColorStop(.5,'#586E79');rail.addColorStop(1,'#213A47');
-      ctx.fillStyle=rail;ctx.beginPath();ctx.roundRect(9,railY,dividerX-18,10,2);ctx.fill();
-      ctx.strokeStyle='#7E929B';ctx.lineWidth=.8;ctx.stroke();
-      const base=(x:number,y:number,half:number)=>{
-        const steel=ctx.createLinearGradient(x-2,0,x+2,0);
-        steel.addColorStop(0,'#526D7A');steel.addColorStop(.4,'#B6C5CB');steel.addColorStop(1,'#546E7C');
-        ctx.fillStyle=steel; if(y<railY-4)ctx.fillRect(x-2,y,4,railY-4-y);
-        ctx.fillStyle='#304A57';ctx.beginPath();ctx.roundRect(x-half,railY-4,half*2,8,2);ctx.fill();
-        ctx.strokeStyle='#6F8590';ctx.lineWidth=1;ctx.stroke();
-      };
-      base(sourceX+sourceWidth*.45,cy+14,Math.min(14,sourceWidth*.3));
-      base(gratingX,cy+77,7);
-      const emitter=ctx.createLinearGradient(0,cy-15,0,cy+15);
-      emitter.addColorStop(0,'#A7B7BE');emitter.addColorStop(.12,'#627A87');emitter.addColorStop(.55,'#273E4B');emitter.addColorStop(1,'#142A37');
-      ctx.fillStyle=emitter;ctx.strokeStyle='#7C939E';ctx.lineWidth=1;
-      ctx.beginPath();ctx.roundRect(sourceX,cy-14,sourceWidth,28,3);ctx.fill();ctx.stroke();
-      ctx.fillStyle='#253D48';ctx.fillRect(sourceX,cy-12,5,24);
-      ctx.fillStyle='#172A35';ctx.fillRect(sourceX+sourceWidth-8,cy-12,8,24);
-      ctx.fillStyle='#66828F';ctx.fillRect(sourceX+sourceWidth-8,cy-13,2,26);
-      ctx.fillStyle=beamColor;
-      ctx.shadowColor=beamColor;ctx.shadowBlur=5;
-      ctx.fillRect(sourceX+sourceWidth-1,cy-3,2,6);
-      ctx.shadowBlur=0;
-      if(sourceWidth>=43){
-        ctx.fillStyle='#DAE9EF';ctx.font='600 9px system-ui,sans-serif';ctx.textAlign='center';
-        ctx.fillText(white?'БЕЛЫЙ':'ЛАЗЕР',sourceX+sourceWidth*.5-2,cy+3,sourceWidth-16);
-      }else{
-        ctx.fillStyle='#CBD5E1';ctx.font='600 10px system-ui,sans-serif';ctx.textAlign='center';
-        ctx.fillText(white?'Белый':'Лазер',sourceX+sourceWidth/2,cy-22);
-      }
-      const gratingBody=ctx.createLinearGradient(gratingX-6,0,gratingX+6,0);
-      gratingBody.addColorStop(0,'#344C58');gratingBody.addColorStop(.25,'#A1B6BE');gratingBody.addColorStop(.6,'#4F6975');gratingBody.addColorStop(1,'#1A303A');
-      ctx.fillStyle=gratingBody;ctx.beginPath();ctx.roundRect(gratingX-6,cy-76,12,152,3);ctx.fill();
-      ctx.strokeStyle='#A7B8C1';ctx.lineWidth=.9;ctx.stroke();
-      const ruled=ctx.createLinearGradient(gratingX-2,0,gratingX+2,0);
-      ruled.addColorStop(0,'rgba(197,233,241,.72)');ruled.addColorStop(1,'rgba(89,137,162,.68)');
-      ctx.fillStyle=ruled;ctx.fillRect(gratingX-2,cy-70,4,140);
-      ctx.strokeStyle='#254854';ctx.lineWidth=.7;
-      for(let y=cy-68;y<cy+70;y+=4){ctx.beginPath();ctx.moveTo(gratingX-2,y);ctx.lineTo(gratingX+2,y);ctx.stroke();}
-      ctx.strokeStyle=beamColor;ctx.lineWidth=2.5;ctx.shadowColor=beamColor;ctx.shadowBlur=7;
-      ctx.beginPath();ctx.moveTo(sourceX+sourceWidth,cy);ctx.lineTo(gratingX,cy);ctx.stroke();ctx.shadowBlur=0;
-      ctx.fillStyle='#B5CAD2';ctx.font='600 10px system-ui,sans-serif';ctx.textAlign='center';
-      const gratingLabelX=width>520?gratingX-32:gratingX;
-      ctx.fillText('Решётка',gratingLabelX,cy-85);
-
-      const drawRay = (thetaDeg: number, color: string, weight: number) => {
-        const theta = thetaDeg * Math.PI / 180;
-        const tan = Math.tan(theta);
-        const visibleX = Math.min(angularWidth, (halfScreenHeight - 4) / Math.max(Math.abs(tan), 1e-12));
-        ctx.strokeStyle = color;
-        ctx.lineWidth = weight;
-        ctx.shadowColor=color;ctx.shadowBlur=weight>1.5?5:1.5;
-        ctx.beginPath();
-        ctx.moveTo(gratingX, cy);
-        ctx.lineTo(gratingX + visibleX, cy - visibleX * tan);
-        ctx.stroke();ctx.shadowBlur=0;
-      };
-      if (showRays) {
-        if (white) {
-          drawRay(0, '#F8FAFC', 2.2);
-          ctx.globalAlpha = .7;
-          for (const sign of [-1, 1]) {
-            for (let nm = VIOLET_NM; nm <= RED_NM; nm += 20) {
-              const theta = Math.asin(nm * density * 1e-6) * 180 / Math.PI;
-              drawRay(theta * sign, nmToCss(nm), 1.2);
-            }
-          }
-          ctx.globalAlpha = 1;
-        } else {
-          for (const order of res.orders) drawRay(order.thetaDeg, beamColor, order.order === 0 ? 2.5 : 1.15);
-        }
-      }
-
-      // Matte screen in a slim anodized frame; the calibrated active surface
-      // spans exactly ±40 cm. Bright marks below remain at true positions.
-      const screenTop=cy-halfScreenHeight, screenBottom=cy+halfScreenHeight;
-      const frame=ctx.createLinearGradient(screenX-frameHalf,0,screenX+frameHalf,0);
-      frame.addColorStop(0,'#203845');frame.addColorStop(.12,'#A4B4BC');frame.addColorStop(.26,'#59717D');frame.addColorStop(.82,'#97AAB2');frame.addColorStop(1,'#304954');
-      ctx.fillStyle=frame;ctx.beginPath();ctx.roundRect(screenX-frameHalf,screenTop-3,frameHalf*2,2*halfScreenHeight+6,3);ctx.fill();
-      ctx.strokeStyle='#8CA1AC';ctx.lineWidth=.8;ctx.stroke();
-      const matte=ctx.createLinearGradient(screenX-frameHalf+4,0,screenX+frameHalf-4,0);
-      matte.addColorStop(0,'#334C59');matte.addColorStop(.48,'#192D3A');matte.addColorStop(1,'#293F4B');
-      ctx.fillStyle=matte;ctx.fillRect(screenX-frameHalf+4,screenTop,frameHalf*2-8,2*halfScreenHeight);
-      const screenBaseY=screenBottom+5;
-      ctx.fillStyle='#6E838E';
-      ctx.beginPath();ctx.moveTo(screenX-6,screenBottom+2);ctx.lineTo(screenX+6,screenBottom+2);ctx.lineTo(screenX+11,screenBaseY+6);ctx.lineTo(screenX-11,screenBaseY+6);ctx.closePath();ctx.fill();
-
-      ctx.font = '500 9px ui-monospace, Consolas, monospace';
-      ctx.fillStyle = '#CBD5E1';
-      ctx.textAlign = 'right';
-      for (let cm = -SCREEN_HALF_WIDTH_CM; cm <= SCREEN_HALF_WIDTH_CM; cm += 10) {
-        const y = cy - cm * pxPerCm;
-        ctx.strokeStyle = '#64748B';
-        ctx.beginPath();
-        ctx.moveTo(screenX + frameHalf, y);
-        ctx.lineTo(rulerX - 23, y);
-        ctx.stroke();
-        ctx.fillText(cm > 0 ? `+${cm}` : String(cm), rulerX, y + 3);
-      }
-
-      if (white) {
-        ctx.fillStyle = '#FFFFFF';ctx.shadowColor='#FFF';ctx.shadowBlur=4;
-        ctx.fillRect(screenX-activeHalf,cy-2,activeHalf*2, 4);ctx.shadowBlur=0;
-        // Continuous first-order spectra; map wavelength through tan(theta).
-        for (const sign of [-1, 1]) {
-          for (let nm = VIOLET_NM; nm < RED_NM; nm += 2) {
-            const a = Math.asin(nm * density * 1e-6);
-            const b = Math.asin((nm + 2) * density * 1e-6);
-            const yA = Math.max(cy - halfScreenHeight, Math.min(cy + halfScreenHeight, cy - sign * distance * Math.tan(a) * 100 * pxPerCm));
-            const yB = Math.max(cy - halfScreenHeight, Math.min(cy + halfScreenHeight, cy - sign * distance * Math.tan(b) * 100 * pxPerCm));
-            if (Math.abs(yB - yA) < 1e-6) continue;
-            ctx.fillStyle = nmToCss(nm);
-            ctx.fillRect(screenX-activeHalf,Math.min(yA,yB),activeHalf*2, Math.max(1, Math.abs(yB - yA)));
-          }
-        }
-      } else {
-        const visible = res.orders.filter((o) => Math.abs(o.positionCm) <= SCREEN_HALF_WIDTH_CM + 1e-9);
-        for (const ord of visible) {
-          const sy = cy - ord.positionCm * pxPerCm;
-          ctx.fillStyle = beamColor;ctx.shadowColor=beamColor;ctx.shadowBlur=ord.order===0?5:2;
-          ctx.fillRect(screenX-activeHalf,sy-1,activeHalf*2, ord.order === 0 ? 3 : 2);ctx.shadowBlur=0;
-        }
-        // All resolvable lines remain visible; only labels that fit are drawn.
-        let lastY = -Infinity;
-        const ordered = [...visible].sort((a, b) => b.positionCm - a.positionCm);
-        for (const ord of ordered) {
-          const sy = cy - ord.positionCm * pxPerCm;
-          if (sy - lastY < 15) continue;
-          ctx.font = '600 9px ui-monospace, Consolas, monospace';
-          ctx.fillStyle = '#E2E8F0';
-          ctx.textAlign = 'right';
-          ctx.fillText(String(ord.order), screenX-frameHalf-3,sy+3);
-          lastY = sy;
-        }
-        ctx.font = '500 10px system-ui, sans-serif';
-        ctx.fillStyle = '#94A3B8';
-        ctx.textAlign = 'center';
-        ctx.fillText(`Линий на экране: ${visible.length}`, (dividerX + width) / 2, height - 18);
-      }
-
-      ctx.font = '600 10px system-ui, sans-serif';
-      ctx.fillStyle = '#94A3B8';
-      ctx.textAlign = 'center';
-      ctx.fillText(`N = ${density} мм⁻¹`, dividerX / 2, height - 18);
-      if (white) {
-        ctx.fillText('Спектр 1-го порядка', (dividerX + width) / 2, height - 18);
-      }
-    };
-
-    draw();
-    const obs = new ResizeObserver(draw);
-    obs.observe(container);
-    return () => obs.disconnect();
-  }, [wavelength, density, distance, white, showRays, res, spatial]);
-
-  const handleApplyPreset = (presetId: string): void => {
-    labAudio.playClick();
-    setIsWhiteLight(presetId === 'white');
-    if (presetId !== 'white') setWavelengthNm(650);
-    setLinesPerMm(500);
-    setScreenDistanceM(0.5);
-  };
-
-  const positionText = white
-    ? `${violetFirst.positionCm.toFixed(1)}–${redFirst.positionCm.toFixed(1)} см`
-    : firstOrder ? `±${firstOrder.positionCm.toFixed(1)} см` : '—';
-  const angleText = white
-    ? `${violetFirst.thetaDeg.toFixed(1)}–${redFirst.thetaDeg.toFixed(1)}°`
-    : firstOrder ? `${firstOrder.thetaDeg.toFixed(1)}°` : '—';
-  const measure = () => {
-    if (!firstOrder || firstOrder.positionCm > SCREEN_HALF_WIDTH_CM) return;
-    labAudio.playRecord();
-    setMeasurementCm(Number(firstOrder.positionCm.toFixed(1)));
-  };
-
-  return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-      <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
-        <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <LabWorkspaceToolbar
-            gradeLabel="11 класс • Волновая оптика"
-            title="15. Дифракционная решётка (d sin θ = mλ)"
-            mode={mode}
-            onChangeMode={(m) => { labAudio.playClick(); setMode(m); }}
-            presets={working ? [] : DIFF_PRESETS}
-            onApplyPreset={handleApplyPreset}
-            showVectors={showRays}
-            vectorLabel="Ход лучей"
-            onToggleVectors={() => setShowRays((v) => !v)}
-            onReset={() => { setShowRays(true); if (working) setMeasurementCm(null); else handleApplyPreset('red-650'); }}
-          />
-
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-3 py-2">
-            <div className="inline-flex gap-1 rounded-lg border border-slate-200 bg-white p-0.5" role="group" aria-label="Режим изображения">
-              <button type="button" aria-pressed={spatial} onClick={()=>setSpatial(true)} className={`rounded-md px-3 py-1.5 text-xs font-semibold ${spatial?'bg-sky-700 text-white':'text-slate-600'}`}>3D-стенд</button>
-              <button type="button" aria-pressed={!spatial} onClick={()=>setSpatial(false)} className={`rounded-md px-3 py-1.5 text-xs font-semibold ${!spatial?'bg-sky-700 text-white':'text-slate-600'}`}>Схема</button>
-            </div>
-            <span className="text-xs text-slate-600">На схеме — отдельная шкала экрана для точного замера.</span>
-          </div>
-          <div ref={containerRef} className="min-h-[370px] flex-1 lg:min-h-[430px]">
-            <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label={spatial?'3D-оптическая скамья: источник, дифракционная решётка, подвижный экран с максимумами и физической шкалой.':'Слева угловая схема дифракции. Справа экран с физической шкалой от минус 40 до плюс 40 сантиметров.'} />
-          </div>
-          <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-600">
-            {white ? 'Белый свет: центральная полоса и спектры ±1 порядка; на рисунке не показаны более высокие спектры.' : 'Все попадающие на экран максимумы показаны линиями; номера подписаны там, где помещаются.'}
-            {' '}Яркость условная; {spatial?'3D-стенд показывает расположение приборов и лучей в перспективе. Точную шкалу откройте в режиме «Схема».':'слева показаны углы, справа — расстояния.'} При θ = 90° максимум не попадает на конечный экран.
-          </p>
-
-          <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">Период d</div>
-              <div className="font-mono-tech text-sm font-bold text-sky-700">{res.periodUm.toFixed(2)} мкм</div>
-            </div>
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">Макс. порядок (угол)</div>
-              <div className="font-mono-tech text-sm font-bold text-emerald-600">
-                {working ? '—' : white ? `m = ${red.maxOrder}–${violet.maxOrder}` : `m = ${res.maxOrder}`}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">{white ? 'Спектр |x₁|' : '1-й максимум x₁'}</div>
-              <div className="font-mono-tech text-sm font-bold text-red-600">
-                {working ? measurementCm === null ? 'Измерьте' : `±${measurementCm.toFixed(1)} см` : positionText}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] font-medium text-slate-500">Угол |θ₁|</div>
-              <div className="font-mono-tech text-sm font-bold text-slate-800">{working ? '—' : angleText}</div>
-            </div>
-          </div>
-        </section>
-      </div>
-
-      <aside className="flex flex-col gap-4 lg:col-span-5 xl:col-span-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-              <Sparkles className="h-4 w-4 text-sky-600" />
-              Параметры решётки
-            </h3>
-            {!working && <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-slate-700">
-              <input type="checkbox" checked={isWhiteLight} onChange={(e) => setIsWhiteLight(e.target.checked)} className="accent-sky-600" />
-              Белый свет
-            </label>}
-          </div>
-
-          {working ? <div className="space-y-2 text-xs text-slate-700">
-            <div>Источник: монохроматический, λ неизвестна.</div>
-            <div>N = 500 штр/мм, L = 0.50 м.</div>
-            <button type="button" onClick={measure} className="w-full rounded-lg bg-sky-600 px-3 py-2 font-semibold text-white hover:bg-sky-700">Снять замер x₁</button>
-            {measurementCm !== null && <p role="status" className="rounded-md bg-sky-50 p-2 font-semibold text-sky-800">Измерено: |x₁| = {measurementCm.toFixed(1)} см. Переведите в метры перед расчётом.</p>}
-          </div> : <div className="space-y-3 text-xs">
-            {!white && (
-              <div>
-                <div className="mb-1 flex justify-between font-semibold">
-                  <span>Длина волны λ (нм)</span>
-                  <span className="font-mono-tech text-red-600">{wavelengthNm} нм</span>
-                </div>
-                <input type="range" aria-label="Длина волны λ (нм)" min={380} max={760} step={10} value={wavelengthNm} onChange={(e) => setWavelengthNm(Number(e.target.value))} className="w-full accent-red-600" />
-              </div>
-            )}
-            {white && <p className="rounded-md bg-slate-50 p-2 text-slate-600">Видимый спектр: 380–760 нм; значения относятся к его краям.</p>}
-            <div>
-              <div className="mb-1 flex justify-between font-semibold">
-                <span>Штрихов на мм (N)</span>
-                <span className="font-mono-tech text-sky-700">{linesPerMm} мм⁻¹</span>
-              </div>
-              <input type="range" aria-label="Штрихов на мм (N)" min={100} max={1000} step={50} value={linesPerMm} onChange={(e) => setLinesPerMm(Number(e.target.value))} className="w-full accent-sky-600" />
-            </div>
-            <div>
-              <div className="mb-1 flex justify-between font-semibold">
-                <span>Расстояние до экрана L (м)</span>
-                <span className="font-mono-tech text-emerald-700">{screenDistanceM.toFixed(2)} м</span>
-              </div>
-              <input type="range" aria-label="Расстояние до экрана L (м)" min={0.2} max={1.5} step={0.05} value={screenDistanceM} onChange={(e) => setScreenDistanceM(Number(e.target.value))} className="w-full accent-emerald-600" />
-            </div>
-          </div>}
-        </div>
-
-        {!working ? (
-          <LiveFormulaCard items={[
-            {
-              label: '1. Период решётки',
-              symbolic: 'd = 1000 / N (мкм)',
-              substituted: `1000 / ${linesPerMm}`,
-              result: `${res.periodUm.toFixed(2)} мкм`,
-              accentClass: 'text-sky-700',
-            },
-            {
-              label: white ? '2. Спектр первого порядка' : '2. Условие максимума',
-              symbolic: 'd · sin θ₁ = λ',
-              substituted: white ? 'λ = 380–760 нм → |θ₁|' : firstOrder ? `${(res.periodUm * 1000).toFixed(0)} нм · sin(${firstOrder.thetaDeg.toFixed(2)}°) ≈ λ` : 'нет',
-              result: white ? angleText : `${wavelengthNm} нм`,
-              accentClass: 'text-emerald-600',
-            },
-            { label: '3. Положение на экране', symbolic: '|x₁| = L · tan |θ₁|', substituted: white ? 'Диапазон от фиолетового до красного' : `100 · ${distance.toFixed(2)} · tan(${firstOrder?.thetaDeg.toFixed(2)}°)`, result: positionText, accentClass: 'text-red-600' },
-          ]} />
-        ) : (
-          <LabWorkPanel
-            goal="Определить неизвестную длину волны света λ с помощью дифракционной решётки."
-            steps={[
-              'Используйте решётку N = 500 штр/мм (d = 2000 нм) и L = 0.50 м.',
-              'Снимите положение 1-го максимума x₁ на экране. Переведите x₁ из сантиметров в метры.',
-              'Вычислите λ = d·|x₁| / √(L² + x₁²), где x₁ и L в метрах, d в нм.',
-            ]}
-            targetLabel="Длина волны λ"
-            targetUnit="нм"
-            referenceValue={HIDDEN_WAVELENGTH_NM}
-            tolerancePercent={5}
-            disabledReason={measurementCm === null ? 'Сначала снимите показание экрана.' : undefined}
-            hintText="Умножьте d (2000 нм) на |x₁| / √(L² + x₁²)."
-          />
-        )}
-      </aside>
+type View='eye'|'bench';
+type Side='left'|'right';
+type MoveFlags=Record<SchoolSpectralEdge,Record<Side,boolean>>;
+type MarkerState=Record<SchoolSpectralEdge,Reticles>;
+const initialMarkers=():MarkerState=>({violet:{left:1,right:1},red:{left:1,right:1}});
+const initialFlags=():MoveFlags=>({violet:{left:false,right:false},red:{left:false,right:false}});
+const edgeLabel=(e:SchoolSpectralEdge)=>e==='violet'?'Фиолетовый':'Красный';
+const edgeNm=(e:SchoolSpectralEdge)=>e==='violet'?SCHOOL_VIOLET_NM:SCHOOL_RED_NM;
+const fmt=(n:number,d=1)=>n.toFixed(d).replace('.',',');
+interface WorkResult {violet:AnswerEvaluation;red:AnswerEvaluation;measurementsGood:boolean}
+interface ReticleSliderProps {side:Side; value:number; onChange:(v:number)=>void;}
+const ReticleSlider:React.FC<ReticleSliderProps>=({side,value,onChange})=>{
+  const name=side==='left'?'Левый визир x₋, см':'Правый визир x₊, см';
+  const sign=side==='left'?'−':'+';
+  return <div className="min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-2">
+    <div className="flex items-center justify-between gap-1.5 text-xs font-semibold text-slate-700">
+      <label>{side==='left'?'Левый визир':'Правый визир'}</label><span className="font-mono-tech text-sky-800">{sign}{fmt(value)} см</span>
     </div>
-  );
+    <div className="mt-1 flex items-center gap-2">
+      <button type="button" onClick={()=>onChange(value-.1)} aria-label={side==='left'?'Левый визир: уменьшить отсчёт':'Правый визир: уменьшить отсчёт'} className="grid size-8 shrink-0 place-items-center rounded border border-slate-300 text-base font-bold text-slate-700">−</button>
+      <input type="range" min={0} max={HALF} step={.1} aria-label={name} aria-valuetext={sign+fmt(value)+' см'} value={value} onChange={e=>onChange(Number(e.target.value))} className="min-w-0 flex-1 accent-sky-700"/>
+      <button type="button" onClick={()=>onChange(value+.1)} aria-label={side==='left'?'Левый визир: увеличить отсчёт':'Правый визир: увеличить отсчёт'} className="grid size-8 shrink-0 place-items-center rounded border border-slate-300 text-base font-bold text-slate-700">+</button>
+    </div>
+  </div>;
+};
+
+export const DiffractionLab:React.FC=()=>{
+  const [mode,setMode]=useState<LabMode>('free'),working=mode==='labwork';
+  const [view,setView]=useState<View>('eye');
+  const [freeL,setFreeL]=useState(50),[labL,setLabL]=useState(50);
+  const [freeN,setFreeN]=useState(100),[freeM,setFreeM]=useState(1);
+  const L=working?labL:freeL,N=working?100:freeN,m=working?1:freeM;
+  const [showMarkers,setShowMarkers]=useState(true),[showLight,setShowLight]=useState(false);
+  const [edge,setEdge]=useState<SchoolSpectralEdge>('violet');
+  const [markers,setMarkers]=useState<MarkerState>(initialMarkers);
+  const [moved,setMoved]=useState<MoveFlags>(initialFlags);
+  const [recordsByMode,setRecordsByMode]=useState<Record<LabMode,SchoolSpectralMeasurement[]>>({free:[],labwork:[]});
+  const records=recordsByMode[mode].filter(r=>r.linesPerMm===N);
+  const [violetAnswer,setVioletAnswer]=useState(''),[redAnswer,setRedAnswer]=useState('');
+  const [checked,setChecked]=useState<WorkResult|null>(null);
+  const completeDistances=completedSchoolDistances(records);
+  const ready=completeDistances.length>=2;
+  const pairReady=moved[edge].left&&moved[edge].right&&markers[edge].left>0&&markers[edge].right>0;
+  const periodNm=schoolGratingPeriodNm(N);
+  const firstV=apparentSpectralPositionCm(SCHOOL_VIOLET_NM,N,L,1);
+  const firstR=apparentSpectralPositionCm(SCHOOL_RED_NM,N,L,1);
+  const centerMarker=meanBilateralDisplacementCm(-markers[edge].left,markers[edge].right);
+  const canvasRef=useRef<HTMLCanvasElement>(null),containerRef=useRef<HTMLDivElement>(null);
+  const geometry=useRef<EyeGeometry|null>(null),dragging=useRef<{id:number;side:Side}|null>(null);
+  const ensureEye=()=>{setView('eye');setShowMarkers(true);};
+  const clearMoves=()=>{setMoved(initialFlags());setChecked(null);};
+  const changeL=(d:number)=>{const value=Math.min(50,Math.max(20,d));(working?setLabL:setFreeL)(value);clearMoves();};
+  const moveMarker=(side:Side,value:number)=>{
+    const q=Math.max(0,Math.min(HALF,Math.round(value*10)/10));
+    setMarkers(prev=>({...prev,[edge]:{...prev[edge],[side]:q}}));
+    setMoved(prev=>({...prev,[edge]:{...prev[edge],[side]:true}}));setShowMarkers(true);
+  };
+  const changeMode=(next:LabMode)=>{
+    if(next===mode)return;
+    labAudio.playClick();setMode(next);ensureEye();setEdge('violet');setMarkers(initialMarkers());setMoved(initialFlags());
+  };
+  const applyPreset=(id:string)=>{
+    labAudio.playClick();if(!working){setFreeN(100);setFreeM(1);}
+    changeL(id==='closer'?40:50);ensureEye();
+  };
+  const reset=()=>{
+    (working?setLabL:setFreeL)(50);if(!working){setFreeN(100);setFreeM(1);}
+    setEdge('violet');setMarkers(initialMarkers());clearMoves();
+    setRecordsByMode(prev=>({...prev,[mode]:[]}));
+    if(working){setVioletAnswer('');setRedAnswer('');}
+    setShowLight(false);ensureEye();
+  };
+  useEffect(()=>{
+    const cv=canvasRef.current,host=containerRef.current;if(!cv||!host)return;
+    const ctx=cv.getContext('2d');if(!ctx)return;
+    const draw=()=>{
+      const width=Math.max(1,Math.floor(host.clientWidth)),height=Math.max(1,Math.floor(host.clientHeight));
+      if(width<120||height<160)return;const dpr=Math.min(window.devicePixelRatio||1,2);
+      cv.width=Math.floor(width*dpr);cv.height=Math.floor(height*dpr);cv.style.width=width+'px';cv.style.height=height+'px';ctx.setTransform(dpr,0,0,dpr,0,0);
+      geometry.current=view==='eye'?drawEyeView(ctx,width,height,L,N,markers[edge],showMarkers,m):null;
+      if(view==='bench')drawSchoolBench(ctx,width,height,L,N,showLight);
+    };
+    draw();const obs=new ResizeObserver(draw);obs.observe(host);return()=>obs.disconnect();
+  },[view,L,N,m,markers,edge,showMarkers,showLight]);
+
+  const moveFromPointer=(ev:React.PointerEvent<HTMLCanvasElement>,side:Side)=>{
+    const rect=ev.currentTarget.getBoundingClientRect(),g=geometry.current;if(!g)return;
+    const x=g.toCm(ev.clientX-rect.left);
+    moveMarker(side,side==='left'?Math.max(0,-x):Math.max(0,x));
+  };
+  const recordPair=()=>{
+    if(!pairReady)return;
+    const row:SchoolSpectralMeasurement={edge,distanceCm:L,linesPerMm:N,order:m,leftCm:-markers[edge].left,rightCm:markers[edge].right};
+    labAudio.playRecord();setRecordsByMode(prev=>({...prev,[mode]:[...prev[mode].filter(r=>!(r.edge===row.edge&&r.distanceCm===L&&r.linesPerMm===N&&r.order===m)),row]}));
+    setChecked(null);
+  };
+  const deletePair=(row:SchoolSpectralMeasurement)=>{
+    setRecordsByMode(prev=>({...prev,[mode]:prev[mode].filter(r=>r!==row)}));setChecked(null);
+  };
+  const verify=(event:React.FormEvent)=>{
+    event.preventDefault();if(!ready)return;
+    const use=records.filter(r=>completeDistances.includes(r.distanceCm)&&r.order===1);
+    const means=(e:SchoolSpectralEdge)=>{
+      const vals=use.filter(r=>r.edge===e).map(measuredSchoolWavelengthNm).filter((v):v is number=>v!==null);
+      return vals.reduce((sum,v)=>sum+v,0)/Math.max(1,vals.length);
+    };
+    // The learner enters their calculated mean; successful checking requires
+    // bilateral observations that match each actual chosen spectral edge.
+    const measurementsGood=use.every(r=>{
+      const correct=apparentSpectralPositionCm(edgeNm(r.edge),r.linesPerMm,r.distanceCm,r.order);
+      if(correct===null)return false;
+      const tol=Math.max(.12,correct*.065);
+      return Math.abs(Math.abs(r.leftCm)-correct)<=tol&&Math.abs(r.rightCm-correct)<=tol;
+    })&&evaluateAnswer(violetAnswer,means('violet'),{relativePercent:7}).status==='ok'
+      &&evaluateAnswer(redAnswer,means('red'),{relativePercent:7}).status==='ok';
+    const v=evaluateAnswer(violetAnswer,SCHOOL_VIOLET_NM,{relativePercent:7}),r=evaluateAnswer(redAnswer,SCHOOL_RED_NM,{relativePercent:7});
+    setChecked({violet:v,red:r,measurementsGood});
+    if(v.status==='ok'&&r.status==='ok'&&measurementsGood)labAudio.playSuccess();else labAudio.playClick();
+  };
+  const resultOk=checked?.violet.status==='ok'&&checked.red.status==='ok'&&checked.measurementsGood;
+
+  return <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+    <div className="flex min-w-0 flex-col gap-4 lg:col-span-7 xl:col-span-8">
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <LabWorkspaceToolbar gradeLabel="11 класс • Лабораторная работа № 4" title="15. Определение длины световой волны с помощью дифракционной решётки"
+          mode={mode} onChangeMode={changeMode} presets={PRESETS} onApplyPreset={applyPreset}
+          showVectors={view==='eye'?showMarkers:showLight} vectorLabel={view==='eye'?'Визиры':'Ход света'}
+          onToggleVectors={()=>view==='eye'?setShowMarkers(v=>!v):setShowLight(v=>!v)} onReset={reset}/>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-3 py-2">
+          <div className="inline-flex gap-1 rounded-lg border border-slate-200 bg-white p-0.5" role="group" aria-label="Точка наблюдения">
+            <button type="button" aria-pressed={view==='eye'} onClick={()=>setView('eye')} className={`inline-flex items-center gap-1 rounded-md px-3 py-2 text-xs font-semibold ${view==='eye'?'bg-sky-700 text-white':'text-slate-700'}`}><Eye className="h-4 w-4"/>Через решётку</button>
+            <button type="button" aria-pressed={view==='bench'} onClick={()=>setView('bench')} className={`rounded-md px-3 py-2 text-xs font-semibold ${view==='bench'?'bg-sky-700 text-white':'text-slate-700'}`}>3D-стенд</button>
+          </div>
+          <span className="text-xs text-slate-600">{view==='eye'?'Смотрите на щель через решётку. Перетащите визиры к краям полос.':'Решётка у глаза; пластинка скользит по линейке 0–50 см.'}</span>
+        </div>
+        <div ref={containerRef} className="h-[358px] lg:h-[420px]">
+          <canvas ref={canvasRef} className={`block h-full w-full ${view==='eye'?'cursor-crosshair touch-pan-y':''}`} role="img"
+            aria-label={view==='eye'?'Вид через решётку: белая центральная щель, слева и справа спектры первого и второго порядков, горизонтальная шкала в сантиметрах.':'Школьный трёхмерный прибор с линейкой длиной 50 см, решёткой у глаза, чёрной пластинкой со щелью и лампой за ней.'}
+            onPointerDown={e=>{
+              const g=geometry.current;if(view!=='eye'||!g)return;
+              const rect=e.currentTarget.getBoundingClientRect(),y=e.clientY-rect.top,x=e.clientX-rect.left;
+              if(x<g.left||x>g.right||y<g.top||y>g.bottom)return;
+              const side:Side=g.toCm(x)<0?'left':'right';
+              dragging.current={id:e.pointerId,side};e.currentTarget.setPointerCapture(e.pointerId);moveFromPointer(e,side);
+            }}
+            onPointerMove={e=>{const d=dragging.current;if(d?.id===e.pointerId)moveFromPointer(e,d.side);}}
+            onPointerUp={()=>{dragging.current=null;}} onPointerCancel={()=>{dragging.current=null;}}/>
+        </div>
+        <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-600">
+          Цветные полосы — кажущиеся изображения щели, которые видит наблюдатель через решётку. На самой пластинке они не проецируются. Показаны центральный максимум и спектры ±1 и ±2; фиолетовый ближе к центру, красный дальше.
+        </p>
+        <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50 px-3 py-2.5 text-center tabular-nums sm:grid-cols-4">
+          {[['Расстояние L',fmt(L,0)+' см'],['Период d',fmt(periodNm/1000,2)+' мкм'],['Порядок измерения','m = '+m],['Среднее |x| визиров',fmt(centerMarker,2)+' см']].map(([k,v])=><div key={k}><div className="text-xs text-slate-500">{k}</div><div className="font-mono-tech text-sm font-bold text-sky-800">{v}</div></div>)}
+        </div>
+      </section>
+      <section className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900"><Ruler className="h-4 w-4 text-sky-700"/>Измерение границ спектра</h3>
+          <div className="inline-flex gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5" role="group" aria-label="Граница спектра">
+            {(['violet','red'] as const).map(e=><button key={e} type="button" aria-pressed={edge===e} onClick={()=>{setEdge(e);ensureEye();}} className={`rounded-md px-2.5 py-2 text-xs font-semibold ${edge===e?'bg-white text-slate-900 shadow-xs':'text-slate-600'}`}><span className={e==='violet'?'mr-1.5 inline-block size-2 rounded-full bg-violet-600':'mr-1.5 inline-block size-2 rounded-full bg-red-600'}/>{edgeLabel(e)}</button>)}
+          </div>
+        </div>
+        <p className="mb-2.5 text-xs text-slate-600">{edge==='violet'?'Совместите оба визира с внутренними фиолетовыми краями полос':'Совместите оба визира с внешними красными краями полос'} порядка {m}. Слева и справа отсчёты снимаются независимо.</p>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <ReticleSlider side="left" value={markers[edge].left} onChange={v=>{ensureEye();moveMarker('left',v);}}/>
+          <ReticleSlider side="right" value={markers[edge].right} onChange={v=>{ensureEye();moveMarker('right',v);}}/>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-slate-600">{pairReady?'Оба отсчёта готовы.':'Установите левый и правый визиры.'}</span>
+          <button type="button" disabled={!pairReady} onClick={recordPair} className="inline-flex items-center gap-1 rounded-lg bg-sky-700 px-3 py-2 text-xs font-semibold text-white disabled:bg-slate-200 disabled:text-slate-600"><Plus className="h-4 w-4"/>Записать пару</button>
+        </div>
+      </section>
+    </div>
+    <aside className="flex min-w-0 flex-col gap-4 lg:col-span-5 xl:col-span-4">
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <h3 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-900"><Ruler className="h-4 w-4 text-sky-600"/>Параметры прибора</h3>
+        <div className="space-y-3 text-xs">
+          <div>
+            <label className="mb-1 flex justify-between font-semibold"><span>Расстояние по линейке L (см)</span><span className="font-mono-tech text-sky-700">{L} см</span></label>
+            <input type="range" aria-label="Расстояние по линейке L, см" min={20} max={50} step={1} value={L} onChange={e=>changeL(Number(e.target.value))} className="w-full accent-sky-700"/>
+            <div className="flex justify-between text-slate-500"><span>20 см</span><span>50 см — конец линейки</span></div>
+          </div>
+          {working?<p className="rounded-lg bg-slate-50 p-2.5 text-slate-700">Известная решётка: 100 штр/мм, d = 0,01 мм. Измеряйте первый порядок (m = 1).</p>:<>
+            <div><label className="mb-1 flex justify-between font-semibold"><span>Штрихов на мм (N)</span><span className="font-mono-tech text-sky-700">{N} мм⁻¹</span></label><input type="range" aria-label="Штрихов на мм N" min={50} max={150} step={10} value={N} onChange={e=>{setFreeN(Number(e.target.value));clearMoves();}} className="w-full accent-sky-700"/></div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold">Порядок спектра для замера</span><div className="inline-flex gap-1 rounded border border-slate-200 bg-slate-50 p-0.5" role="group" aria-label="Порядок спектра">
+              {[1,2].map(k=><button key={k} type="button" aria-pressed={m===k} onClick={()=>{setFreeM(k);clearMoves();}} className={`rounded px-2.5 py-1.5 text-xs ${m===k?'bg-sky-700 text-white':'text-slate-700'}`}>{k}</button>)}
+            </div></div>
+          </>}
+        </div>
+      </div>
+      {working?<div className="rounded-2xl border border-sky-200 bg-white p-4 shadow-sm">
+        <h3 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-900"><ClipboardCheck className="h-4 w-4 text-sky-700"/>Лабораторная работа № 4</h3>
+        <p className="mb-2 rounded-lg bg-sky-50 p-2 text-xs text-slate-800"><strong>Цель:</strong> определить длины волн фиолетовой и красной границ видимого спектра.</p>
+        <ol className="mb-3 list-decimal space-y-2 pl-5 text-xs leading-relaxed text-slate-700">
+          <li>Поставьте пластинку со щелью на расстоянии 50 см. Рассмотрите спектр первого порядка через решётку.</li>
+          <li>Снимите два отсчёта внутренней фиолетовой границы: слева и справа. Запишите пару; затем так же измерьте внешнюю красную границу.</li>
+          <li>Передвиньте пластинку, например на 40 см, и повторите обе пары измерений.</li>
+          <li>Для каждой строки вычислите среднее расстояние x = (|x₋| + |x₊|)/2 и длину волны, затем усредните два результата для каждого цвета.</li>
+        </ol>
+        <div className="rounded border border-slate-200 bg-slate-50 p-2 text-xs text-slate-700">
+          <p className="font-semibold">λ = d·x / (m·√(L² + x²))</p>
+          <p className="mt-1">При малых углах можно использовать школьное приближение λ ≈ d·x/(m·L). x и L берите в одинаковых единицах, d = 10 000 нм.</p>
+        </div>
+        <p className="mt-2 text-xs font-medium text-slate-700">Дистанций с обеими границами: {Math.min(completeDistances.length,2)}/2</p>
+        <form onSubmit={verify} className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+          <label className="block text-xs font-semibold text-violet-800">Средняя длина волны фиолетового света λ, нм
+            <input type="text" inputMode="decimal" value={violetAnswer} onChange={e=>{setVioletAnswer(e.target.value);setChecked(null);}} placeholder="Введите результат" className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm text-slate-900"/>
+          </label>
+          <label className="block text-xs font-semibold text-red-800">Средняя длина волны красного света λ, нм
+            <input type="text" inputMode="decimal" value={redAnswer} onChange={e=>{setRedAnswer(e.target.value);setChecked(null);}} placeholder="Введите результат" className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm text-slate-900"/>
+          </label>
+          <button type="submit" disabled={!ready} className="w-full rounded-lg bg-sky-700 px-3 py-2 text-sm font-semibold text-white disabled:bg-slate-200 disabled:text-slate-600">Проверить оба результата</button>
+          {!ready&&<p className="text-xs text-slate-600">Сначала снимите обе границы на двух разных расстояниях.</p>}
+          {checked&&<div role="status" className={`rounded-lg p-2.5 text-xs leading-relaxed ${resultOk?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-900'}`}>
+            {resultOk?<><CheckCircle2 className="mr-1 inline h-4 w-4"/>Отлично! Обе длины волн и снятые отсчёты согласуются.</>:<>
+              {checked.violet.status==='ok'?'Фиолетовая граница: верно. ':'Проверьте расчёт фиолетовой границы. '}
+              {checked.red.status==='ok'?'Красная граница: верно. ':'Проверьте расчёт красной границы. '}
+              {!checked.measurementsGood?'Сравните вводимые ответы со своими замерами; уточните положение обоих визиров и переснимите пары при необходимости.':''}
+            </>}
+          </div>}
+        </form>
+      </div>:<LiveFormulaCard items={[
+        {label:'Период решётки',symbolic:'d = 1/N',substituted:`1 / ${N} мм`,result:fmt(periodNm/1e6,5)+' мм'},
+        {label:'Границы спектра первого порядка',symbolic:'x = L·tan(arcsin(λ/d))',substituted:'λ = 400…760 нм',result:firstV===null||firstR===null?'—':fmt(firstV,2)+'…'+fmt(firstR,2)+' см'},
+        {label:'Вычисление по визирам',symbolic:'λ = d·x/(m·√(L²+x²))',substituted:`${fmt(periodNm,0)}·${fmt(centerMarker,2)} / (${m}·√(${L}²+${fmt(centerMarker,2)}²))`,result:fmt(periodNm*centerMarker/(m*Math.hypot(L,centerMarker)),0)+' нм'},
+      ]}/>}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-slate-900">Таблица измерений</h3>
+          <button type="button" aria-label="Очистить текущие измерения" onClick={()=>{setRecordsByMode(prev=>({...prev,[mode]:prev[mode].filter(r=>r.linesPerMm!==N)}));setChecked(null);}} className="rounded border border-slate-200 p-1.5 text-slate-600"><Trash2 className="h-4 w-4"/></button>
+        </div>
+        {records.length===0?<p className="py-3 text-xs text-slate-500">Здесь появятся два отсчёта для каждой измеренной границы спектра.</p>:<div className="overflow-x-auto">
+          <table className="w-full text-left text-xs tabular-nums">
+            <thead><tr className="border-b border-slate-200 text-slate-500"><th className="py-2 pr-1">L, см</th><th className="pr-1">m / край</th><th className="pr-1">x₋, см</th><th className="pr-1">x₊, см</th><th className="pr-1">x̄, см</th><th><span className="sr-only">Удалить</span></th></tr></thead>
+            <tbody>{records.map(r=><tr key={r.distanceCm+':'+r.order+':'+r.edge} className="border-b border-slate-100">
+              <td className="py-2">{r.distanceCm}</td><td className={r.edge==='violet'?'text-violet-700':'text-red-700'}>{r.order} / {r.edge==='violet'?'ф.':'кр.'}</td>
+              <td>{fmt(r.leftCm)}</td><td>+{fmt(r.rightCm)}</td><td>{fmt(meanBilateralDisplacementCm(r.leftCm,r.rightCm),2)}</td>
+              <td><button type="button" aria-label={'Удалить замер '+edgeLabel(r.edge)+' '+r.distanceCm+' см'} onClick={()=>deletePair(r)} className="rounded p-1 text-slate-500"><X className="h-3.5 w-3.5"/></button></td>
+            </tr>)}</tbody>
+          </table>
+        </div>}
+      </div>
+    </aside>
+  </div>;
 };

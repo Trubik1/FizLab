@@ -50,7 +50,7 @@ const CATEGORIES: {
     icon: Eye,
     accentBg: 'bg-cyan-50 border-cyan-200',
     accentText: 'text-cyan-800',
-    description: 'Тонкие линзы, преломление, полное отражение и дифракция',
+    description: 'Линзы, преломление, дифракция, поляризация, интерференция и дисперсия',
   },
   {
     name: 'Кванты, ядро и астрономия',
@@ -67,6 +67,9 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
   const [gradeFilter, setGradeFilter] = useState<GradeFilter>('Все');
   const [search, setSearch] = useState<string>('');
 
+  const readyCount = LAB_REGISTRY.filter(lab => lab.status === 'ready').length;
+  const countForm = new Intl.PluralRules('ru').select(readyCount);
+  const label = countForm === 'one' ? 'опыт' : countForm === 'few' ? 'опыта' : 'опытов';
   const q = search.trim().toLowerCase();
   const filteredLabs = LAB_REGISTRY.filter((lab) => {
     const matchesGrade = gradeFilter === 'Все' || lab.grade === gradeFilter;
@@ -94,7 +97,7 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
             Виртуальные лабораторные работы по физике
           </h2>
           <p className="mt-2.5 text-sm leading-relaxed text-slate-700">
-            20 опытов для 9–11 классов: управляйте приборами, снимайте показания и проверяйте расчёты.
+            {readyCount} {label} для 9–11 классов: управляйте приборами, снимайте показания и проверяйте расчёты.
           </p>
         </div>
 

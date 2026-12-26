@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Sparkles, RotateCw } from 'lucide-react';
+import { Sparkles, RotateCw, BookOpen, FlaskConical } from 'lucide-react';
+import { GuidedSpectrum } from './GuidedSpectrum';
 import { drawHydrogenScene } from './HydrogenScene';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
@@ -32,11 +33,22 @@ export const SpectraLab: React.FC = () => {
   const [nTo, setNTo] = useState<number>(2);
   const [showLabels, setShowLabels] = useState<boolean>(true);
   const [viewAngle, setViewAngle] = useState(0);
+  const [view,setView]=useState<'guide'|'instrument'>('guide');
+  const [guideVersion,setGuideVersion]=useState(0);
+  const guided=mode==='free'&&view==='guide';
 
   const transition = computeHydrogenTransition(nFrom, nTo);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const instrumentIntroRef=useRef<HTMLDivElement|null>(null);
+  const pendingInstrumentScroll=useRef(false);
+  useEffect(()=>{
+    if(guided||!pendingInstrumentScroll.current)return;
+    pendingInstrumentScroll.current=false;
+    const frame=requestAnimationFrame(()=>instrumentIntroRef.current?.scrollIntoView({block:'start',behavior:'instant'}));
+    return ()=>cancelAnimationFrame(frame);
+  },[guided]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -63,7 +75,7 @@ export const SpectraLab: React.FC = () => {
     const obs = new ResizeObserver(draw);
     obs.observe(container);
     return () => obs.disconnect();
-  }, [nFrom, nTo, showLabels, transition, viewAngle]);
+  }, [nFrom, nTo, showLabels, transition, viewAngle, guided]);
 
   const handleApplyPreset = (presetId: string): void => {
     labAudio.playClick();
@@ -81,7 +93,7 @@ export const SpectraLab: React.FC = () => {
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-      <div className="flex flex-col gap-4 lg:col-span-7 xl:col-span-8">
+      <div className={`flex min-w-0 flex-col gap-4 ${guided?"lg:col-span-12":"lg:col-span-7 xl:col-span-8"}`}>
         <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <LabWorkspaceToolbar
             gradeLabel="11 класс • Атомная физика"
@@ -90,16 +102,29 @@ export const SpectraLab: React.FC = () => {
             onChangeMode={(m) => {
               labAudio.playClick();
               setMode(m);
-              if (m === 'labwork') handleApplyPreset('h-alpha');
+              if(m==='labwork'){ handleApplyPreset('h-alpha');setView('instrument'); }
             }}
-            presets={SPECTRA_PRESETS}
+            presets={guided?[]:SPECTRA_PRESETS}
             onApplyPreset={handleApplyPreset}
             vectorLabel="Подписи"
             showVectors={showLabels}
-            onToggleVectors={() => setShowLabels((v) => !v)}
-            onReset={() => handleApplyPreset('h-alpha')}
+            onToggleVectors={guided?undefined:()=>setShowLabels(v=>!v)}
+            onReset={()=>{handleApplyPreset('h-alpha'); if(guided)setGuideVersion(v=>v+1);}}
           />
 
+          {mode==='free'&&(
+            <div role="group" aria-label="Представление спектра водорода" className="grid min-w-0 grid-cols-2 gap-1.5 border-b border-slate-200 bg-slate-100 p-2 sm:flex sm:px-4">
+              <button type="button" aria-pressed={guided} onClick={()=>setView('guide')} className={`flex min-h-10 min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold sm:px-4 ${guided?'border border-sky-300 bg-white text-sky-800 shadow-sm':'border border-transparent text-slate-700 hover:bg-white/80'}`}><BookOpen className="h-4 w-4 shrink-0"/> Понятный опыт</button>
+              <button type="button" aria-pressed={!guided} onClick={()=>setView('instrument')} className={`flex min-h-10 min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold sm:px-4 ${!guided?'border border-sky-300 bg-white text-sky-800 shadow-sm':'border border-transparent text-slate-700 hover:bg-white/80'}`}><FlaskConical className="h-4 w-4 shrink-0"/> 3D и все уровни</button>
+            </div>
+          )}
+          {guided?(
+            <GuidedSpectrum key={guideVersion} onTransition={(from,to)=>{labAudio.playClick();setNFrom(from);setNTo(to);}} onInstrument={()=>{pendingInstrumentScroll.current=true;setView('instrument');}}/>
+          ):(
+            <>
+              <div ref={instrumentIntroRef} className="scroll-mt-16 border-b border-sky-100 bg-sky-50/60 px-3 py-2 text-xs leading-relaxed text-slate-700">
+                <strong>Как читать прибор:</strong> 1 — водород даёт свет (при поглощении освещён белым светом); 2 — направляет свет на решётку; 3 — разделяет его по длинам волн; 4 — приёмник фиксирует линию. Справа схема энергий, внизу спектр.
+              </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2">
             <span className="text-xs font-semibold text-slate-700">3D-спектроскоп · модель выбранной линии</span>
             <button type="button" aria-label="Повернуть 3D спектроскоп" onClick={()=>setViewAngle(a=>a===0?-.58:0)} className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700"><RotateCw className="h-3 w-3"/> Ракурс</button>
@@ -139,18 +164,21 @@ export const SpectraLab: React.FC = () => {
               <div className="text-xs font-bold text-slate-800">{transition.rangeLabel}</div>
             </div>
           </div>
+            </>
+          )}
         </section>
       </div>
 
-      <aside className="flex flex-col gap-4 lg:col-span-5 xl:col-span-4">
+      {!guided&&<aside className="flex min-w-0 flex-col gap-4 lg:col-span-5 xl:col-span-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <h3 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-900">
             <Sparkles className="h-4 w-4 text-sky-600" />
-            Выбор уровней энергии
+            Выбор уровней электрона
           </h3>
+          <p className="mb-3 text-xs leading-relaxed text-slate-600">Начальный выше конечного — излучение фотона; наоборот — поглощение. Выбери оба уровня, результат изменится сразу.</p>
           <div className="space-y-3 text-xs">
             <div>
-              <div className="mb-1 font-semibold text-slate-700">Начальный уровень (n₁):</div>
+              <div className="mb-1 font-semibold text-slate-700">Начальный уровень электрона (до):</div>
               <div className="grid grid-cols-6 gap-1">
                 {[1, 2, 3, 4, 5, 6].map((n) => (
                   <button
@@ -178,7 +206,7 @@ export const SpectraLab: React.FC = () => {
             </div>
 
             <div>
-              <div className="mb-1 font-semibold text-slate-700">Конечный уровень (n₂):</div>
+              <div className="mb-1 font-semibold text-slate-700">Конечный уровень электрона (после):</div>
               <div className="grid grid-cols-6 gap-1">
                 {[1, 2, 3, 4, 5, 6].map((n) => (
                   <button
@@ -241,7 +269,7 @@ export const SpectraLab: React.FC = () => {
             hintText="Используйте формулу λ (нм) = 1239.84 / ΔE (эВ)."
           />
         )}
-      </aside>
+      </aside>}
     </div>
   );
 };

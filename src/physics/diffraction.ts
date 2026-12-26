@@ -46,3 +46,46 @@ export function computeDiffraction(params: DiffractionParams): DiffractionResult
     orders,
   };
 }
+
+/** The school ruler gives apparent image displacement in a slit-plate plane,
+ * not a spot projected onto that plate. Geometry is x=L·tan(theta).
+ * Use centimetres for both x and L, and nanometres for wavelength/period. */
+export const SCHOOL_VIOLET_NM = 400;
+export const SCHOOL_RED_NM = 760;
+export const SCHOOL_PLATE_HALF_CM = 12;
+export type SchoolSpectralEdge = 'violet' | 'red';
+export function schoolGratingPeriodNm(linesPerMm:number):number {
+  return 1e6 / Math.max(1,linesPerMm);
+}
+export function apparentSpectralPositionCm(wavelengthNm:number, linesPerMm:number, distanceCm:number, order:number):number|null {
+  if(!(wavelengthNm>0)||!(linesPerMm>0)||!Number.isInteger(order))return null;
+  const s=order*wavelengthNm/schoolGratingPeriodNm(linesPerMm);
+  if(!Number.isFinite(s)||Math.abs(s)>=1||!(distanceCm>0)) return null;
+  return distanceCm*s/Math.sqrt(1-s*s);
+}
+export function wavelengthFromSchoolReadingNm(meanDisplacementCm:number, distanceCm:number, linesPerMm:number, order:number):number|null {
+  const m=Math.abs(order),x=Math.abs(meanDisplacementCm);
+  if(!Number.isFinite(x)||!Number.isFinite(distanceCm)||!(distanceCm>0)||!(m>=1)||!(linesPerMm>0))return null;
+  return schoolGratingPeriodNm(linesPerMm)*x/(m*Math.hypot(distanceCm,x));
+}
+export interface SchoolSpectralMeasurement {
+  edge:SchoolSpectralEdge;
+  distanceCm:number;
+  linesPerMm:number;
+  order:number;
+  /** Signed displacement on the left and right of the central slit. */
+  leftCm:number;
+  rightCm:number;
+}
+export function meanBilateralDisplacementCm(leftCm:number,rightCm:number):number {
+  return (Math.abs(leftCm)+Math.abs(rightCm))/2;
+}
+export function measuredSchoolWavelengthNm(record:SchoolSpectralMeasurement):number|null {
+  if(!(record.leftCm<0)||!(record.rightCm>0))return null;
+  return wavelengthFromSchoolReadingNm(meanBilateralDisplacementCm(record.leftCm,record.rightCm),record.distanceCm,record.linesPerMm,record.order);
+}
+/** Two distinct ruler settings with both boundaries measured bilaterally. */
+export function completedSchoolDistances(records:readonly SchoolSpectralMeasurement[]):number[] {
+  const valid=records.filter(r=>r.order===1&&measuredSchoolWavelengthNm(r)!==null);
+  return [...new Set(valid.filter(v=>v.edge==='violet'&&valid.some(r=>r.edge==='red'&&r.distanceCm===v.distanceCm&&r.linesPerMm===v.linesPerMm)).map(r=>r.distanceCm))];
+}
