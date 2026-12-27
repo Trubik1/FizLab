@@ -50,3 +50,9 @@ export function computeHydrogenTransition(nFrom: number, nTo: number): SpectrumT
     process,
   };
 }
+
+/** Four prominent Balmer lines in a school hydrogen discharge lamp. The
+ * rendered positions are calculated, not readings from a real instrument. */
+export function prominentBalmerLines(): SpectrumTransition[] {
+  return [6, 5, 4, 3].map(n => computeHydrogenTransition(n, 2));
+}

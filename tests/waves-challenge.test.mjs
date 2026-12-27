@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { measureInterference, classifyReading, challengeKey, recordFinding, completedFindings, moveProbe, START_PROBE } from '../src/labs/waves/waveChallenge.ts';
-import { basinLayout, nextSurfaceTier, surfaceResolution } from '../src/labs/waves/waveRenderer.ts';
+import { basinLayout, nextSurfaceTier, surfaceResolution, screenToProbe, worldToScreen } from '../src/labs/waves/waveRenderer.ts';
 const p={mode:'double',wavelength:18,sources:[{x:44,y:43},{x:44,y:97}],opening:20};
 test('near-node and antinode readings qualify from distinct points, intermediate guesses do not',()=>{
  const a=measureInterference(p,{x:44,y:70}),b=measureInterference(p,{x:44,y:74.5}),other=measureInterference(p,{x:44,y:72.25});
@@ -39,4 +39,14 @@ test('adaptive surface keeps desktop detail on fast frames and lowers sustained 
  assert.ok(surfaceResolution(p,mobile,1.5,false,0)<=460);
  assert.ok(surfaceResolution(p,l,2,false,2)<surfaceResolution(p,l,2,false,0)*.6);
  assert.ok(surfaceResolution({...p,wavelength:8},mobile,1.5,false,4)>=120);
+});
+
+test('captured probe drags follow both physical axes and remain inside basin at edges',()=>{
+ for(const portrait of [false,true]){
+  const l=basinLayout(portrait?320:820,portrait?365:480,portrait);
+  const point={x:82.37,y:111.26};
+  assert.deepEqual(screenToProbe(l,worldToScreen(l,point)),{x:82.4,y:111.3});
+  assert.deepEqual(screenToProbe(l,worldToScreen(l,{x:-20,y:190})),{x:0,y:140});
+  assert.deepEqual(screenToProbe(l,worldToScreen(l,{x:260,y:-10})),{x:240,y:0});
+ }
 });

@@ -15,6 +15,12 @@ export function screenToWorld(l:Layout,p:Point):Point{
   return l.portrait?{x:(p.y-l.y)/l.scale,y:(p.x-l.x)/l.scale}:{x:(p.x-l.x)/l.scale,y:(p.y-l.y)/l.scale};
 }
 const clamp=(v:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,v));
+/** A captured pointer may leave the tank; keep the exact probe within water. */
+export function screenToProbe(l:Layout,p:Point):Point{
+  const world=screenToWorld(l,p);
+  return {x:Math.round(clamp(world.x,0,TANK_WIDTH)*10)/10,y:Math.round(clamp(world.y,0,TANK_HEIGHT)*10)/10};
+}
+
 const pack=(r:number,g:number,b:number)=>255<<24|clamp(Math.round(b),0,255)<<16|clamp(Math.round(g),0,255)<<8|clamp(Math.round(r),0,255);
 const blend=(p:number,r:number,g:number,b:number,a:number):number=>
   pack((p&255)*(1-a)+r*a,((p>>>8)&255)*(1-a)+g*a,((p>>>16)&255)*(1-a)+b*a);

@@ -71,7 +71,10 @@ export function App() {
     if (!routeChanged.current && activeLabId === null) return;
     if (activeLabId !== null) {
       window.scrollTo(0,0);
-      mainRef.current?.querySelector<HTMLElement>('[data-lab][data-active="true"] [data-workspace-heading]')?.focus({preventScroll:true});
+      // A direct URL load does not need programmatic focus (which draws a
+      // keyboard outline over the heading on phones). Route changes still
+      // focus the new title for keyboard and assistive-technology navigation.
+      if(routeChanged.current)mainRef.current?.querySelector<HTMLElement>('[data-lab][data-active="true"] [data-workspace-heading]')?.focus({preventScroll:true});
     } else {
       window.scrollTo(0,catalogScroll.current);
       const card = mainRef.current?.querySelector<HTMLButtonElement>(`[data-catalog-card="${lastOpened.current ?? ''}"]`);

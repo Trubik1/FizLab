@@ -5,7 +5,7 @@ import { Focus, Move, Pause, Play, RotateCcw, Waves } from 'lucide-react';
 import { amplitudeAt,clampSource,combinedAmplitude,DEFAULT_SOURCES,periodSeconds,TAU,TANK_WIDTH,TANK_HEIGHT,WALL_X,type Point,type WaveMode,type WaveParams } from './wavePhysics';
 import { challengeKey, measureInterference, moveProbe, START_PROBE } from './waveChallenge';
 import { WaveChallenge } from './WaveChallenge';
-import { basinLayout,drawSource,drawWall,screenToWorld,Surface,nextSurfaceTier,tankFrame,tankOutline,worldToScreen,type Layout } from './waveRenderer';
+import { basinLayout,drawSource,drawWall,screenToProbe,screenToWorld,Surface,nextSurfaceTier,tankFrame,tankOutline,worldToScreen,type Layout } from './waveRenderer';
 
 const INITIAL:Record<WaveMode,readonly [Point,Point]>={
   single:[{x:44,y:70},DEFAULT_SOURCES[1]],
@@ -42,7 +42,7 @@ function drawProbe(ctx:CanvasRenderingContext2D,l:Layout,probe:Point,params:Wave
 export function WavesLab() {
   const box=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null);
   const phase=useRef(0), layout=useRef<Layout|null>(null);
-  const captured=useRef<{pointerId:number;index:number}|null>(null);
+  const captured=useRef<{pointerId:number;index:number|null}|null>(null);
   const [portrait,setPortrait]=useState(false);
   const [mode,setMode]=useSavedLabState<WaveMode>('wave-interference','mode','double',draftSchemas.mode);
   const [positions,setPositions]=useSavedLabState('wave-interference','positions',INITIAL,draftSchemas.positions);
@@ -142,8 +142,11 @@ export function WavesLab() {
   const local=(e:PointerEvent<HTMLCanvasElement>)=>{
     const rect=e.currentTarget.getBoundingClientRect();return {x:e.clientX-rect.left,y:e.clientY-rect.top};
   };
+  function setProbeAt(l:Layout,pos:Point){
+    setProbe(screenToProbe(l,pos));
+  }
   function pointerDown(e:PointerEvent<HTMLCanvasElement>){
-    const l=layout.current;if(!l)return;
+    const l=layout.current;if(!l||captured.current||e.button!==0)return;
     const pos=local(e),count=mode==='double'?2:1;
     let idx=-1,closest=26;
     for(let i=0;i<count;i++){
@@ -155,17 +158,23 @@ export function WavesLab() {
       captured.current={pointerId:e.pointerId,index:idx};setActive(idx);
       setNotice(`Перемещение источника S${idx+1}`);
     }else if(pos.x>=l.x&&pos.x<=l.x+l.w&&pos.y>=l.y&&pos.y<=l.y+l.h){
-      const p=screenToWorld(l,pos);setProbe({x:Math.round(p.x*10)/10,y:Math.round(p.y*10)/10});setNotice('Выбрана контрольная точка');
+      e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);
+      captured.current={pointerId:e.pointerId,index:null};
+      setProbeAt(l,pos);setNotice('Щуп: перемещайте по воде');
     }
   }
   function pointerMove(e:PointerEvent<HTMLCanvasElement>){
     if(captured.current?.pointerId!==e.pointerId||!layout.current)return;
-    e.preventDefault();updateSource(captured.current.index,screenToWorld(layout.current,local(e)));
+    e.preventDefault();
+    if(captured.current.index===null)setProbeAt(layout.current,local(e));
+    else updateSource(captured.current.index,screenToWorld(layout.current,local(e)));
   }
   function finish(e:PointerEvent<HTMLCanvasElement>){
     if(captured.current?.pointerId!==e.pointerId)return;
+    const wasProbe=captured.current.index===null;
+    captured.current=null;
     if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
-    captured.current=null;setActive(null);setNotice('Источник перемещён');
+    setActive(null);setNotice(wasProbe?'Контрольная точка выбрана':'Источник перемещён');
   }
   const reset=()=>{
     setAttempt(a=>a+1);setPositions(INITIAL);setMode('double');setWavelength(18);setSpeed(24);setOpening(20);setProbe(null);setOverlay(false);setPaused(false);phase.current=0;setNotice('Исходные параметры восстановлены');
@@ -189,30 +198,30 @@ export function WavesLab() {
     <section className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
       <div className="min-w-0 space-y-3">
         <figure className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-3 sm:px-4">
-            <div className="min-w-0">
+          <div className="wave-bench-toolbar border-b border-slate-200">
+            <div className="wave-bench-title min-w-0">
               <h2 className="flex items-center gap-2 text-sm font-bold text-slate-950"><Waves className="size-4 shrink-0 text-sky-700"/>Волновой бассейн</h2>
-              <p className="mt-1 text-[11px] text-slate-600">240 × 140 см · вид сверху</p>
+              <p className="wave-bench-size text-[11px] text-slate-600">240 × 140 см · вид сверху</p>
             </div>
-            <div className="flex flex-wrap gap-1">
-              <button type="button" onClick={()=>setPaused(v=>!v)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100">{paused?<Play className="size-3.5"/>:<Pause className="size-3.5"/>}{paused?'Продолжить':'Пауза'}</button>
-              <button type="button" onClick={reset} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"><RotateCcw className="size-3.5"/>Сбросить</button>
+            <div className="wave-bench-actions">
+              <button type="button" aria-label={paused?'Продолжить':'Пауза'} onClick={()=>setPaused(v=>!v)} className="wave-bench-action rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-100">{paused?<Play className="size-4"/>:<Pause className="size-4"/>}<span>{paused?'Продолжить':'Пауза'}</span></button>
+              <button type="button" aria-label="Сбросить" onClick={reset} className="wave-bench-action rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-100"><RotateCcw className="size-4"/><span>Сбросить</span></button>
             </div>
-            <div className="grid w-full grid-cols-3 gap-1" role="group" aria-label="Режим волнового бассейна">
-              {MODES.map(m=><button type="button" key={m.id} aria-pressed={mode===m.id} onClick={()=>switchMode(m.id)} className={`min-h-10 rounded-lg border px-1.5 py-2 text-[11px] font-semibold leading-tight sm:px-2.5 sm:text-xs ${mode===m.id?'border-sky-700 bg-sky-50 text-sky-900':'border-slate-200 text-slate-700 hover:bg-slate-50'}`}>{m.label}</button>)}
+            <div className="wave-bench-modes grid w-full grid-cols-3 gap-1" role="group" aria-label="Режим волнового бассейна">
+              {MODES.map(m=><button type="button" key={m.id} aria-pressed={mode===m.id} onClick={()=>switchMode(m.id)} className={`min-h-11 rounded-lg border px-1.5 py-1.5 text-[11px] font-semibold leading-tight sm:px-2.5 sm:text-xs ${mode===m.id?'border-sky-700 bg-sky-50 text-sky-900':'border-slate-200 text-slate-700 hover:bg-slate-50'}`}>{m.label}</button>)}
             </div>
-            {mode==='double'&&<label className="flex items-center gap-2 text-xs font-semibold text-slate-800">
-              <input type="checkbox" checked={overlay} onChange={e=>setOverlay(e.target.checked)} className="size-4 accent-amber-600"/>Показать узлы и пучности
-            </label>}
           </div>
-          {mode==='double'&&<p className="border-b border-slate-200 px-3 py-2 text-xs font-semibold leading-relaxed text-slate-700">Коснитесь воды: ищите амплитуду около 2 (усиление) и около 0 (гашение). Запишите две точки.</p>}
-          <div ref={box} className="relative w-full overflow-hidden bg-slate-900" style={{aspectRatio:portrait?'0.73':'1.72'}}>
-            <canvas ref={canvas} className="absolute inset-0 block h-full w-full select-none" style={{touchAction:'none',cursor:active===null?'grab':'grabbing'}} role="group" tabIndex={0} aria-describedby="wave-probe-help" onKeyDown={keyboardProbe} aria-label={`Волновой бассейн. ${mode==='double'?'Два когерентных источника S1 и S2, которые можно перемещать.':mode==='slit'?'Источник и стенка со щелью.':'Один круговой источник.'} Нажмите на воду для контрольной точки.`} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}/>
+          <div ref={box} data-portrait={portrait} className="wave-basin relative w-full overflow-hidden bg-slate-900">
+            <canvas ref={canvas} className="absolute inset-0 block h-full w-full select-none" style={{touchAction:'none',cursor:active===null?'grab':'grabbing'}} role="group" tabIndex={0} aria-describedby="wave-probe-help" onKeyDown={keyboardProbe} aria-label={`Волновой бассейн. ${mode==='double'?'Два когерентных источника S1 и S2, которые можно перемещать.':mode==='slit'?'Источник и стенка со щелью.':'Один круговой источник.'} Коснитесь воды и перетаскивайте щуп для измерения.`} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}/>
 
           </div>
+          {mode==='double'&&<div className="wave-overlay-controls flex min-h-11 flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-3 py-2 text-xs">
+            <label className="flex min-h-9 cursor-pointer items-center gap-2 font-semibold text-slate-800"><input type="checkbox" checked={overlay} onChange={e=>setOverlay(e.target.checked)} className="size-4 accent-amber-600"/>Показать узлы и пучности</label>
+            <span className="text-[11px] text-slate-600">AΣ/A: 0 — гашение, 2 — усиление</span>
+          </div>}
           {mode==='double'&&<WaveChallenge key={challengeKey(params,speed)+':'+attempt} contextKey={challengeKey(params,speed)+':'+attempt} params={params} reading={reading} onPlaceProbe={placeProbe}/>}
           <figcaption className="space-y-2 border-t border-slate-200 px-3 py-3 text-xs leading-relaxed text-slate-700 sm:px-4">
-            <p className="flex items-start gap-1.5"><Move className="mt-0.5 size-4 shrink-0 text-sky-700"/><span>Перетащите {mode==='double'?'S₁ или S₂':'S₁'} мышью или пальцем. Нажмите на воду, чтобы узнать расчётную амплитуду в точке.</span></p>
+            <p className="flex items-start gap-1.5"><Move className="mt-0.5 size-4 shrink-0 text-sky-700"/><span>Перетащите {mode==='double'?'S₁ или S₂':'S₁'} мышью или пальцем. Коснитесь воды и ведите щуп пальцем, чтобы измерить амплитуду в любой точке.</span></p>
             <p id="wave-probe-help" className="text-[11px] text-slate-600">Клавиатура: Enter — поставить щуп, стрелки — перемещать; Shift + стрелка — крупный шаг.</p>
             <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px]">
               <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm border border-slate-300 bg-cyan-100"/>Светлый гребень</span>

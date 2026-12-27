@@ -279,3 +279,27 @@ body:has(.workspace-sidebar[open]) { overflow: hidden; }
 .workspace-measure-notice{grid-column:1/-1;color:#c6e8d9;font-size:12px;line-height:1.35;min-height:0}
 
 .workspace-measure-notice:empty{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+/* Keep the ripple tank and its sources together on a mobile first screen. */
+.wave-bench-toolbar{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px;align-items:center;padding:10px 12px;}
+.wave-bench-size{margin-top:3px;white-space:nowrap;}
+.wave-bench-actions{display:flex;align-items:center;gap:5px;}
+.wave-bench-action{display:inline-flex;min-height:44px;align-items:center;justify-content:center;gap:6px;padding:7px 10px;}
+.wave-bench-modes{grid-column:1/-1;}
+.wave-basin{aspect-ratio:1.72;}
+@media (min-width:760px){.wave-basin[data-portrait=false]{max-height:max(288px,calc(100svh - 365px));}}
+.wave-basin[data-portrait=true]{aspect-ratio:.8;max-height:max(300px,calc(100svh - 345px));}
+@media (max-width:520px){
+ .wave-bench-toolbar{padding:5px 7px;gap:5px;}
+ .wave-bench-action{width:44px;padding:0;}
+ .wave-bench-action>span{display:none;}
+ .wave-bench-title h2{font-size:13px;gap:5px;}
+ .wave-bench-size{font-size:10px;margin-top:1px;}
+ .wave-overlay-controls{padding-block:3px;}
+}
+
+@media (max-width:350px){
+ .guided-spectrum{padding-top:9px;}
+ .guided-spectrum>div:first-child h3{font-size:18px;}
+ .guided-spectrum>div:first-child>p:last-child{font-size:13px;line-height:1.4;margin-top:5px;}
+}
