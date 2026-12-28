@@ -339,7 +339,7 @@ export const EclipsesLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[newMoon,contactValid,false]} automaticAnswerStep
             goal="Измерить угловой радиус Луны по границе солнечного затмения."
             steps={[
               'Установите фазу новолуния (0°). Известен только радиус Солнца: 0,266°.',

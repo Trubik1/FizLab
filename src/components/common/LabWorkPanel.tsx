@@ -10,6 +10,8 @@ interface LabWorkPanelProps {
   steps: string[];
   /** Optional live progress derived from the experiment, instead of manual ticks. */
   automaticSteps?: readonly boolean[];
+  /** Keep the final calculation step incomplete until a checked answer is correct. */
+  automaticAnswerStep?: boolean;
   targetLabel: string;
   targetUnit: string;
   /** Reference (true) value to compare student's answer against */
@@ -44,6 +46,7 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
   goal,
   steps,
   automaticSteps,
+  automaticAnswerStep = false,
   targetLabel,
   targetUnit,
   referenceValue,
@@ -61,7 +64,13 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
   const checkResult = !reason && checkedAnswer?.input === studentInput && checkedAnswer.reference === referenceValue
     ? evaluateAnswer(studentInput, referenceValue, { relativePercent: tolerancePercent, absolute: absoluteTolerance, zeroAbsolute: zeroAbsoluteTolerance }) : null;
   const isAutomatic = automaticSteps !== undefined;
-  const stepDone = (idx: number) => Boolean(isAutomatic ? automaticSteps[idx] : checkedSteps[idx]);
+  const stepDone = (idx: number) => {
+    if (!isAutomatic) return Boolean(checkedSteps[idx]);
+    if (automaticAnswerStep && idx === steps.length - 1) {
+      return checkResult?.status === 'ok' && steps.slice(0, -1).every((_, i) => automaticSteps[i]);
+    }
+    return Boolean(automaticSteps[idx]);
+  };
   const doneCount = steps.filter((_, idx) => stepDone(idx)).length;
   const nextStep=steps.findIndex((_,idx)=>!stepDone(idx));
   const nextInstruction=nextStep>=0?steps[nextStep]:isAutomatic&&checkResult?.status==='ok'?'Работа выполнена.':'Введите итоговый ответ.';
@@ -139,13 +148,14 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
       </div>
 
       {/* Answer & Error Verification */}
-      <form onSubmit={handleCheck} className="border-t border-slate-100 pt-3">
-        <label htmlFor={inputId} className="mb-1.5 block text-xs font-semibold text-slate-800">
+      <form onSubmit={handleCheck} data-report-answer-form data-report-verification={checkResult?.status ?? 'unchecked'} className="border-t border-slate-100 pt-3">
+        <label htmlFor={inputId} data-report-answer-label className="mb-1.5 block text-xs font-semibold text-slate-800">
           Итоговый ответ: {targetLabel} {targetUnit ? `(${targetUnit})` : ''}
         </label>
         <div className="flex gap-2">
           <input
             id={inputId}
+            data-report-student-answer
             type="text"
             inputMode="decimal"
             placeholder="Введите результат"
@@ -162,7 +172,7 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
           </button>
         </div>
 
-        {reason && <p id={`${inputId}-reason`} className="mt-2 text-xs leading-relaxed text-slate-700">{reason}</p>}
+        {reason && <p id={`${inputId}-reason`} data-report-missing className="mt-2 text-xs leading-relaxed text-slate-700">{reason}</p>}
 
         {checkResult && (
           <div

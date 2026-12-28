@@ -451,12 +451,11 @@ export const HeatEngineLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[measuredEfficiency!==null,false]} automaticAnswerStep
             goal="Вычислить работу цикла A и КПД η тепловой машины по площади p–V диаграммы."
             steps={[
               'Цикл задан. Остановите прибор в каждой точке 1–4 и запишите измеренные p и V.',
-              'По диаграмме и таблице найдите A = Δp·ΔV, затем Qподв = 3VₘᵢₙΔp/2 + 5pₘₐₓΔV/2.',
-              'Вычислите КПД η = (A / Qподв) · 100% и проверьте ответ.',
+              'По таблице найдите A = Δp·ΔV, Qподв = 3VₘᵢₙΔp/2 + 5pₘₐₓΔV/2 и КПД η = (A / Qподв) · 100%. Проверьте ответ.',
             ]}
             targetLabel="КПД цикла η"
             targetUnit="%"

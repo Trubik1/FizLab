@@ -302,7 +302,7 @@ export const GeneratorLab: React.FC = () => {
         {label:'2. Действующий ток',symbolic:'Iд = ℰ₀ / (R·√2)',substituted:`${inst.peakEmfV.toFixed(4)} / (${params.resistanceOhm}·1,4142)`,result:inst.rmsCurrentA.toFixed(4)+' А'},
         {label:'3. Закон Фарадея',symbolic:'ℰ = −N·dΦ/dt = NBSωsinθ',substituted:`${params.turns}·${params.magneticFieldT}·${(params.areaCm2*1e-4).toFixed(4)}·${(2*Math.PI*params.frequencyHz*params.direction).toFixed(3)}·${Math.sin(inst.angleRad).toFixed(3)}`,result:inst.emfV.toFixed(3)+' В'},
       ]}/>:<>
-        <LabWorkPanel goal="Проверить, во сколько раз изменится амплитуда ЭДС при удвоении частоты."
+        <LabWorkPanel automaticSteps={[!!one&&one.amplitude>0,measuredRatio!==null,false]} automaticAnswerStep goal="Проверить, во сколько раз изменится амплитуда ЭДС при удвоении частоты."
           steps={['N, B, S и R закреплены. Установите f=1 Гц, дождитесь полного оборота рамки и занесите измеренное пиковое напряжение в таблицу.',
             'Установите f=2 Гц, дождитесь нового оборота и запишите амплитуду ℰ₀.',
             'Рассчитайте отношение ℰ₀(2 Гц) / ℰ₀(1 Гц). Сравните с отношением частот.']}

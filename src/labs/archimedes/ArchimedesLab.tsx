@@ -184,6 +184,7 @@ export const ArchimedesLab: React.FC = () => {
             onReset={() => {
               labAudio.playClick();
               setIsPaused(false);
+              if(mode==='labwork')setRecords([]);
               setResetSignal((n) => n + 1);
             }}
           />
@@ -455,7 +456,7 @@ export const ArchimedesLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[effectiveDensity>=liquid.densityKgM3&&!!air,canCheck,false]} automaticAnswerStep
             goal="Определить выталкивающую силу (силу Архимеда), действующую на погружённое в жидкость тело, и проверить её зависимость от объёма."
             steps={[
               'Выберите тело плотнее жидкости (например, железо в воде). Поднимите его из жидкости (0%) и запишите вес Fтяж.',

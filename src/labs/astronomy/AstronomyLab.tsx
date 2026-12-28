@@ -170,6 +170,7 @@ export const AstronomyLab: React.FC = () => {
               labAudio.playClick();
               setIsPaused(working);
               setRequestedMeasurement('');
+              if(working)setRecords([]);
               setResetSignal((n) => n + 1);
             }}
           />
@@ -377,11 +378,11 @@ export const AstronomyLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[currentRecords.some(r=>[1,1.6,2].some(a=>Math.abs(r.aAu-a)<.001)),[1,1.6,2].every(a=>currentRecords.some(r=>Math.abs(r.aAu-a)<.001)),false]} automaticAnswerStep
             goal="Проверить третий закон Кеплера K = T² / a³ для звезды массы 1 M☉ на трёх орбитах (a = 1; 1.6; 2 а.е.)."
             steps={[
-              'Задайте a = 1.0, 1.6 и 2.0 а.е. при M = 1.0 M☉.',
-              'Нажмите «Начать замер оборота». Планета пройдёт полный оборот, и секундомер зафиксирует момент возвращения на метку. Запишите результат для каждой орбиты.',
+              'Задайте одну из орбит a = 1, 1,6 или 2 а.е. при M = 1 M☉. После полного оборота запишите период.',
+              'Повторите полный оборот и запись периода для двух остальных заданных орбит.',
               'Для каждого замера вычислите K = T² / a³ и найдите среднее; введите его для проверки.',
             ]}
             targetLabel="Постоянная Кеплера K = T² / a³"

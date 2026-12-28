@@ -38,7 +38,7 @@ export function MeasurementTable({ labId, mode, recordCount, omitLastColumn = tr
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   return <>
-    <table ref={ref} {...tableProps}>{children}</table>
+    <table ref={ref} {...tableProps} data-report-table="recorded" data-report-omit-last-column={omitLastColumn} data-report-context={contextLabel}>{children}</table>
     {allowExport && recordCount > 0 && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2">
       <span className="text-[11px] text-slate-600">Записано: {recordCount}. Виртуальные измерения.</span>
       <button type="button" onClick={download} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 text-xs font-semibold text-slate-800 hover:bg-sky-50 hover:text-sky-800">

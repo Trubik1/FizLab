@@ -366,7 +366,7 @@ export const RadioactiveDecayLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[halfTime!==null||halfObservation!==null,halfObservation!==null,false]} automaticAnswerStep
             goal="Оценить период полураспада по случайной серии и сравнить с теоретическим периодом ансамбля."
             steps={[
               'Нажмите «Продолжить» и следите за первым отсчётом N(t) ≤ 512 из 1024 ядер.',

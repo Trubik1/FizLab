@@ -68,10 +68,10 @@ export const CollisionsLab: React.FC = () => {
 
   const measured = tel.collided && tel.runId === collisionRunId(params, resetSignal);
   const recordReason = measured ? undefined : outcome.willCollide ? "Дождитесь столкновения, затем запишите замер." : "Тележки не столкнутся: задайте u₁ > u₂.";
-  const sample = records.find(r=>r.runId===tel.runId && r.series===series);
+  const sample = records.find(r=>r.series===series && r.e===restitution);
   const compared = [0,1].every(e=>records.some(r=>r.series===series && r.e===e));
   const workReference=sample?m1Kg*Number(sample.v1.toFixed(2))+m2Kg*Number(sample.v2.toFixed(2)):0;
-  const workReason=recordReason ?? (!sample ? 'Добавьте состоявшийся удар в таблицу.' : !compared ? 'Сравните e = 0 и e = 1 при одинаковых массах и начальных скоростях.' : undefined);
+  const workReason=!sample ? 'Добавьте состоявшийся удар в таблицу.' : !compared ? 'Сравните e = 0 и e = 1 при одинаковых массах и начальных скоростях.' : undefined;
   const handleTel = useCallback((d: CollisionTelemetry) => setTel(d), []);
 
   const handleApplyPreset = (presetId: string): void => {
@@ -129,6 +129,7 @@ export const CollisionsLab: React.FC = () => {
             onReset={() => {
               labAudio.playClick();
               setIsPaused(false);
+              if(mode==='labwork')setRecords([]);
               setResetSignal((n) => n + 1);
             }}
           />
@@ -299,11 +300,11 @@ export const CollisionsLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[records.some(r=>r.series===series&&r.e===1),!workReason,false]} automaticAnswerStep
             goal="Проверить закон сохранения импульса при упругом и неупругом соударении двух тележек."
             steps={[
-              'Задайте массы и начальные скорости u₁ > u₂. Установите e = 1.',
-              'Дождитесь удара и запишите скорости в таблицу. Затем повторите при e = 0, сохранив массы и начальные скорости.',
+              'Задайте массы и скорости u₁ > u₂. Установите e = 1, дождитесь удара и запишите скорости.',
+              'Повторите при e = 0, сохранив массы и начальные скорости. Запишите состоявшийся удар.',
               'По последнему удару вычислите Pпосле = m₁v₁ + m₂v₂. Сравните с Pдо.',
             ]}
             targetLabel="Суммарный импульс после удара Pпосле"

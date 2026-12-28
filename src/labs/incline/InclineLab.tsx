@@ -371,8 +371,8 @@ export const InclineLab: React.FC = () => {
               setTimeScale(s);
             }}
             onReset={() => {
-              labAudio.playClick();
-              setResetSignal((n) => n + 1);
+              if(mode==='labwork'){setRecords([]);handleApplyPreset('climb');}
+              else {labAudio.playClick();setResetSignal((n) => n + 1);}
             }}
           />
 
@@ -543,10 +543,10 @@ export const InclineLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[uniformUp||!!savedLift,!!savedLift,false]} automaticAnswerStep
             goal="Определить КПД наклонной плоскости η при равномерном подъёме груза."
             steps={[
-              'Выберите «Равномерный подъём (30°)». Брусок уже движется вверх с начальной скоростью 0,5 м/с.',
+              'Получите равномерный подъём. Удобно выбрать пример «Равномерный подъём (30°)».',
               'Пока брусок равномерно движется вверх, зафиксируйте замер («В таблицу»). Рассчитайте Aп = mgh и Aз = Fтяги · L.',
               'Вычислите КПД η = (Aп / Aз) · 100% и проверьте результат.',
             ]}

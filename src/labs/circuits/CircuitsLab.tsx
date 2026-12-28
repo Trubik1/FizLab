@@ -300,7 +300,7 @@ export const CircuitsLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[series.openMeasured,series.reference!==null,false]} automaticAnswerStep
             goal="Определить ЭДС (ℰ) и внутреннее сопротивление (r) источника тока по показаниям амперметра и вольтметра."
             steps={[
               'Разомкните ключ и снимите ЭДС источника ℰ по вольтметру.',

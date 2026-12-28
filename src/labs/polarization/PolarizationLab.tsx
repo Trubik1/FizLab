@@ -118,7 +118,7 @@ export const PolarizationLab:React.FC=()=>{
         {records.map(r=><tr data-measurement-row="true" key={r.id}><td className="py-1">{r.angleDeg}</td><td>{decimals(r.i0)}</td><td>{decimals(r.i1)}</td><td className="font-bold text-emerald-700">{decimals(r.i2)}</td><td className="text-right"><button type="button" aria-label={`Удалить замер ${r.angleDeg}°`} onClick={()=>updateRecords(old=>old.filter(v=>v.id!==r.id))} className="rounded p-1 text-slate-500 hover:bg-slate-100"><X size={14}/></button></td></tr>)}
         </tbody></MeasurementTable></div>
       </div>
-      {working&&<LabWorkPanel goal="Экспериментально проверить закон Малюса и определить пропускание анализатора при θ = 60°."
+      {working&&<LabWorkPanel automaticSteps={[!missing.includes(0),!missing.includes(60),ratio!==null,false]} automaticAnswerStep goal="Экспериментально проверить закон Малюса и определить пропускание анализатора при θ = 60°."
         steps={['Установите параллельные оси (θ = 0°) и запишите показания датчика I₂(0°).','Поверните анализатор на 60° и зафиксируйте I₂(60°).','При 90° проверьте минимум интенсивности. Добавьте и этот замер в таблицу.','Вычислите по собственным измерениям I₂(60°) / I₂(0°), затем проверьте ответ.']}
         targetLabel="I₂(60°) / I₂(0°), доля" targetUnit="" referenceValue={ratio??0}
         tolerancePercent={5} disabledReason={ratio===null?`Запишите измерения для углов: ${missing.map(a=>a+'°').join(', ')||'0°, 60°, 90°'}.`:undefined}

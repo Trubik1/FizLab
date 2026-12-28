@@ -19,6 +19,8 @@ export function WaveChallenge({ reading, onPlaceProbe, contextKey, params }: { r
   const [message,setMessage] = useState('');
   const [answer,setAnswer] = useScopedSavedLabState<number|null>('wave-interference','answer',contextKey,null,{anyOf:['null',{number:[0,2],integer:true}]});
   const completed = completedFindings(findings);
+  const progress=[Boolean(findings.enhancement),Boolean(findings.cancellation),completed&&answer===0];
+  const next=!reading&&!completed?'Поставьте щуп на воду.':!findings.enhancement?'Найдите и запишите точку усиления.':!findings.cancellation?'Найдите и запишите точку гашения.':answer===0?'Работа выполнена.':'Выберите объяснение различия амплитуд.';
   const record=()=>{
     if(!reading) return;
     const type=classifyReading(reading);
@@ -26,14 +28,15 @@ export function WaveChallenge({ reading, onPlaceProbe, contextKey, params }: { r
     setFindings(prev=>recordFinding(prev,reading));
     setMessage(type==='enhancement'?'Записана точка усиления.':'Записана точка гашения.');
   };
-  return <section data-workspace-task className="space-y-3 border-t border-slate-200 bg-white p-3 text-xs sm:p-4" aria-label="Мини-опыт: интерференция">
+  return <section data-workspace-task data-workspace-goal="Найдите места усиления и гашения волн." data-workspace-next={next} className="space-y-3 border-t border-slate-200 bg-white p-3 text-xs sm:p-4" aria-label="Мини-опыт: интерференция">
     <div className="flex items-start justify-between gap-2">
       <div>
         <h3 className="text-sm font-bold text-slate-950">Мини-опыт: где волны встречаются</h3>
         <p className="mt-1 leading-relaxed text-slate-600">Найдите места усиления и гашения. Не меняйте источники, длину и скорость волны между замерами.</p>
       </div>
-      <span className="shrink-0 rounded-full bg-sky-50 px-2.5 py-1 font-bold tabular-nums text-sky-800">{Number(!!findings.enhancement)+Number(!!findings.cancellation)}/2</span>
+      <span className="shrink-0 rounded-full bg-sky-50 px-2.5 py-1 font-bold tabular-nums text-sky-800">{progress.filter(Boolean).length}/3</span>
     </div>
+    <progress aria-label="Выполнение работы" value={progress.filter(Boolean).length} max={3} className="h-1.5 w-full accent-emerald-600"/>
     <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
       <div className="flex items-center gap-1.5 font-semibold text-slate-900"><Focus className="size-4 shrink-0 text-sky-700"/>Показания щупа</div>
       {reading?<div aria-live="polite" className="mt-2 grid grid-cols-2 gap-2 text-slate-700">
@@ -46,7 +49,7 @@ export function WaveChallenge({ reading, onPlaceProbe, contextKey, params }: { r
     <div className="space-y-1.5">
       {(['enhancement','cancellation'] as const).map(kind=>{
         const finding=findings[kind];
-        return <div key={kind} data-wave-finding={kind} className="flex items-start gap-2 rounded-lg border border-slate-200 p-2.5">
+        return <div key={kind} data-wave-finding={kind} data-automatic-step={kind==='enhancement'?1:2} data-completed={Boolean(finding)} className="flex items-start gap-2 rounded-lg border border-slate-200 p-2.5">
           {finding?<CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-700"/>:<Circle className="mt-0.5 size-4 shrink-0 text-slate-400"/>}
           <div className="min-w-0 flex-1"><p className="font-semibold text-slate-900">{names[kind]} <span className="font-normal text-slate-600">· {kind==='enhancement'?'AΣ/A ≥ 1,85':'AΣ/A ≤ 0,20'}</span></p>
             {finding&&<p className="mt-1 tabular-nums text-slate-700">AΣ/A = {fmt(finding.amplitude)}; Δr = {fmt(finding.delta)} см · Δr/λ = {fmt(finding.delta/finding.wavelength)}</p>}
@@ -54,6 +57,7 @@ export function WaveChallenge({ reading, onPlaceProbe, contextKey, params }: { r
         </div>;
       })}
     </div>
+    <div data-automatic-step={3} data-completed={progress[2]} className="flex items-center gap-2 rounded-lg border border-slate-200 p-2.5">{progress[2]?<CheckCircle2 className="size-4 shrink-0 text-emerald-700"/>:<Circle className="size-4 shrink-0 text-slate-400"/>}<span>Объяснение результата</span></div>
     <p role="status" className="min-h-4 leading-relaxed text-slate-600">{message}</p>
     {completed&&<fieldset className="space-y-2 border-t border-slate-200 pt-2">
       <legend className="font-bold text-slate-950">Почему амплитуды различаются?</legend>

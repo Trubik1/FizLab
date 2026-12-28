@@ -374,7 +374,7 @@ export const GasLawsLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[process==='isothermal'&&temperatureK===300&&moles===.04,measuredReference!==null,false]} automaticAnswerStep
             goal="Проверить закон Бойля–Мариотта: постоянство произведения p·V при изотермическом сжатии (T = const)."
             steps={[
               'Установите процесс T = const (300 K) и ν = 0.04 моль.',

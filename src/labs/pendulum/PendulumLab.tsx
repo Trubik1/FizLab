@@ -69,7 +69,12 @@ export const PendulumLab: React.FC = () => {
 
   const [samples, setSamples] = useState<{ angle: number; time: number }[]>([]);
   const lastSampleTime = useRef(-1);
-  const [records, setRecords] = useSavedLabState<PendulumRecord[]>('pendulum','records',[],draftSchemas.records);
+  const [freeRecords, setFreeRecords] = useSavedLabState<PendulumRecord[]>('pendulum','records',[],draftSchemas.records);
+  const [labRecords, setLabRecords] = useSavedLabState<PendulumRecord[]>('pendulum','labRecords',[],draftSchemas.records);
+  const records = mode==='labwork'?labRecords:freeRecords;
+  const setRecords = mode==='labwork'?setLabRecords:setFreeRecords;
+  const recordedPeriod = labRecords.find(r=>r.cycles===TARGET_CYCLES && r.lengthM===lengthM && r.massGrams===massGrams && Number.isFinite(r.elapsedS) && r.elapsedS>0);
+  const workPeriod = recordedPeriod ? recordedPeriod.elapsedS/TARGET_CYCLES : null;
 
   const resetMeasurement = useCallback(() => {
     setMeasurement(emptyMeasurement());
@@ -171,6 +176,7 @@ export const PendulumLab: React.FC = () => {
               labAudio.playClick();
               setIsPaused(false);
               resetMeasurement();
+              if(mode==='labwork')setLabRecords([]);
               setSamples([]);
               setResetSignal((n) => n + 1);
             }}
@@ -443,17 +449,17 @@ export const PendulumLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[lengthM>0,workPeriod!==null,false]} automaticAnswerStep
             goal="Измерить период колебаний нитяного маятника с помощью секундомера и проверить формулу T = 2π√(l/g)."
             steps={[
-              'Задайте длину нити l (например, 0.80 м) и отклоните маятник на небольшой угол (10–15°).',
-              'Нажмите «Старт» и дождитесь автоматического замера N = 10 полных колебаний.',
+              'Длина нити задана. Для точного сравнения с формулой рекомендуем небольшой угол (10–15°).',
+              'Нажмите «Старт», дождитесь автоматического замера N = 10 полных колебаний и добавьте его в таблицу.',
               'Вычислите период T = t / N и введите результат ниже для проверки погрешности.',
             ]}
             targetLabel="Период колебаний маятника T"
             targetUnit="с"
-            referenceValue={measuredT ?? m.periodTheoreticalS}
-            disabledReason={measuredT === null ? "Сначала измерьте 10 полных колебаний." : undefined}
+            referenceValue={workPeriod ?? 0}
+            disabledReason={workPeriod === null ? "Измерьте 10 полных колебаний и добавьте их в таблицу." : undefined}
             tolerancePercent={5}
             hintText="Разделите измеренное время t на число полных колебаний N. Формула 2π√(l/g) — приближение для малых углов."
           />
@@ -521,7 +527,7 @@ export const PendulumLab: React.FC = () => {
                   </tr>
                 ) : (
                   records.map((r) => (
-                    <tr key={r.id}>
+                    <tr data-measurement-row="true" key={r.id}>
                       <td className="py-1 pr-2">{r.lengthM.toFixed(2)}</td>
                       <td className="py-1 pr-2">{r.massGrams}</td>
                       <td className="py-1 pr-2">{r.cycles}</td>

@@ -8,6 +8,7 @@ import { HomeCatalog } from './components/HomeCatalog';
 import { WorkDraftProvider } from './components/common/LabWorkPanel';
 import { MobileWorkspaceNav } from './components/common/MobileWorkspaceNav';
 import { WorkspaceExperience } from './components/common/WorkspaceExperience';
+import { LabReportButton } from './components/common/LabReport';
 import { labStartTips } from './components/common/labStartTips';
 import { LAB_REGISTRY } from './labs/registry';
 import { labAudio } from './utils/sound';
@@ -117,6 +118,7 @@ export function App() {
         </button>
         <button type="button" className="workspace-catalog-link" aria-label="К списку опытов" onClick={openCatalog}><ArrowLeft size={17} aria-hidden="true"/> <span>Каталог</span></button>
         <button type="button" className="workspace-sound" aria-label={soundEnabled ? 'Выключить звук' : 'Включить звук'} onClick={toggleSound}>{soundEnabled ? <Volume2 size={20}/> : <VolumeX size={20}/>}</button>
+        <LabReportButton key={activeLab.id} meta={{id:activeLab.id,title:activeLab.title,grade:activeLab.grade,category:activeLab.category,subtitle:activeLab.subtitle}}/>
         <button type="button" className="workspace-menu-button" aria-haspopup="dialog" aria-controls="experiment-sidebar" onClick={()=>menu.current?.showModal()}><Menu size={18}/>Опыты</button>
       </header>}
       {activeLab && <dialog ref={menu} id="experiment-sidebar" className="workspace-sidebar" aria-labelledby="experiment-list-title" onClick={e=>{if(e.target===e.currentTarget) menu.current?.close()}} onClose={()=>setQuery('')}>

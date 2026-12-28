@@ -59,7 +59,7 @@ export const DiffractionLab:React.FC=()=>{
   const [recordsByMode,setRecordsByMode]=useSavedLabState<Record<LabMode,SchoolSpectralMeasurement[]>>('diffraction','recordsByMode',{free:[],labwork:[]},draftSchemas.recordsByMode);
   const records=recordsByMode[mode].filter(r=>r.linesPerMm===N);
   const [violetAnswer,setVioletAnswer]=useSavedLabState('diffraction','violetAnswer','',draftSchemas.violetAnswer),[redAnswer,setRedAnswer]=useSavedLabState('diffraction','redAnswer','',draftSchemas.redAnswer);
-  const [checked,setChecked]=useState<WorkResult|null>(null);
+  const [checkedAttempt,setCheckedAttempt]=useSavedLabState<string|null>('diffraction','checkedAttempt',null,{anyOf:['null','string']});
   const completeDistances=completedSchoolDistances(records);
   const ready=completeDistances.length>=2;
   const pairReady=moved[edge].left&&moved[edge].right&&markers[edge].left>0&&markers[edge].right>0;
@@ -70,7 +70,7 @@ export const DiffractionLab:React.FC=()=>{
   const canvasRef=useRef<HTMLCanvasElement>(null),containerRef=useRef<HTMLDivElement>(null);
   const geometry=useRef<EyeGeometry|null>(null),dragging=useRef<{id:number;side:Side}|null>(null);
   const ensureEye=()=>{setView('eye');setShowMarkers(true);};
-  const clearMoves=()=>{setMoved(initialFlags());setChecked(null);};
+  const clearMoves=()=>{setMoved(initialFlags());setCheckedAttempt(null);};
   const changeL=(d:number)=>{const value=Math.min(50,Math.max(20,d));(working?setLabL:setFreeL)(value);clearMoves();};
   const moveMarker=(side:Side,value:number)=>{
     const q=Math.max(0,Math.min(HALF,Math.round(value*10)/10));
@@ -79,7 +79,7 @@ export const DiffractionLab:React.FC=()=>{
   };
   const changeMode=(next:LabMode)=>{
     if(next===mode)return;
-    labAudio.playClick();setMode(next);ensureEye();setEdge('violet');setMarkers(initialMarkers());setMoved(initialFlags());
+    labAudio.playClick();setMode(next);setCheckedAttempt(null);ensureEye();setEdge('violet');setMarkers(initialMarkers());setMoved(initialFlags());
   };
   const applyPreset=(id:string)=>{
     labAudio.playClick();if(!working){setFreeN(100);setFreeM(1);}
@@ -114,32 +114,46 @@ export const DiffractionLab:React.FC=()=>{
     if(!pairReady)return;
     const row:SchoolSpectralMeasurement={edge,distanceCm:L,linesPerMm:N,order:m,leftCm:-markers[edge].left,rightCm:markers[edge].right};
     labAudio.playRecord();setRecordsByMode(prev=>({...prev,[mode]:[...prev[mode].filter(r=>!(r.edge===row.edge&&r.distanceCm===L&&r.linesPerMm===N&&r.order===m)),row]}));
-    setChecked(null);
+    setCheckedAttempt(null);
   };
   const deletePair=(row:SchoolSpectralMeasurement)=>{
-    setRecordsByMode(prev=>({...prev,[mode]:prev[mode].filter(r=>r!==row)}));setChecked(null);
+    setRecordsByMode(prev=>({...prev,[mode]:prev[mode].filter(r=>r!==row)}));setCheckedAttempt(null);
   };
-  const verify=(event:React.FormEvent)=>{
-    event.preventDefault();if(!ready)return;
+  const alignedRow=(r:SchoolSpectralMeasurement)=>{
+    const correct=apparentSpectralPositionCm(edgeNm(r.edge),r.linesPerMm,r.distanceCm,r.order);
+    if(correct===null)return false;
+    const tol=Math.max(.12,correct*.065);
+    return Math.abs(Math.abs(r.leftCm)-correct)<=tol&&Math.abs(r.rightCm-correct)<=tol;
+  };
+  const validDistances=completedSchoolDistances(records.filter(alignedRow));
+  const evaluateWork=():WorkResult=>{
     const use=records.filter(r=>completeDistances.includes(r.distanceCm)&&r.order===1);
     const means=(e:SchoolSpectralEdge)=>{
       const vals=use.filter(r=>r.edge===e).map(measuredSchoolWavelengthNm).filter((v):v is number=>v!==null);
       return vals.reduce((sum,v)=>sum+v,0)/Math.max(1,vals.length);
     };
-    // The learner enters their calculated mean; successful checking requires
-    // bilateral observations that match each actual chosen spectral edge.
-    const measurementsGood=use.every(r=>{
-      const correct=apparentSpectralPositionCm(edgeNm(r.edge),r.linesPerMm,r.distanceCm,r.order);
-      if(correct===null)return false;
-      const tol=Math.max(.12,correct*.065);
-      return Math.abs(Math.abs(r.leftCm)-correct)<=tol&&Math.abs(r.rightCm-correct)<=tol;
-    })&&evaluateAnswer(violetAnswer,means('violet'),{relativePercent:7}).status==='ok'
+    const measurementsGood=use.every(alignedRow)&&evaluateAnswer(violetAnswer,means('violet'),{relativePercent:7}).status==='ok'
       &&evaluateAnswer(redAnswer,means('red'),{relativePercent:7}).status==='ok';
-    const v=evaluateAnswer(violetAnswer,SCHOOL_VIOLET_NM,{relativePercent:7}),r=evaluateAnswer(redAnswer,SCHOOL_RED_NM,{relativePercent:7});
-    setChecked({violet:v,red:r,measurementsGood});
-    if(v.status==='ok'&&r.status==='ok'&&measurementsGood)labAudio.playSuccess();else labAudio.playClick();
+    const violet=evaluateAnswer(violetAnswer,SCHOOL_VIOLET_NM,{relativePercent:7}),red=evaluateAnswer(redAnswer,SCHOOL_RED_NM,{relativePercent:7});
+    return {violet,red,measurementsGood};
   };
+  const attempt=JSON.stringify([records,violetAnswer,redAnswer]);
+  const checked=working&&ready&&checkedAttempt===attempt?evaluateWork():null;
   const resultOk=checked?.violet.status==='ok'&&checked.red.status==='ok'&&checked.measurementsGood;
+  const verificationSteps=[
+    'Решётка с N = 100 штр/мм готова. Установите расстояние L (например, 50 см).',
+    'Снимите обе пары отсчётов первого порядка: внутреннюю фиолетовую и внешнюю красную границы слева и справа.',
+    'Передвиньте пластинку на другое расстояние (например, 40 см) и повторите обе пары измерений.',
+    'Для каждой строки вычислите x = (|x₋| + |x₊|)/2 и длину волны, усредните результаты и проверьте ответы.',
+  ];
+  const progress=[working&&N===100&&m===1&&L>=20&&L<=50,validDistances.length>=1,validDistances.length>=2,Boolean(resultOk)];
+  const next=progress.findIndex(done=>!done);
+  const nextInstruction=next<0?'Работа выполнена.':ready&&validDistances.length<2?'Уточните положение визиров на обеих границах и переснимите неточные пары.':verificationSteps[next];
+  const verify=(event:React.FormEvent)=>{
+    event.preventDefault();if(!ready)return;
+    const checked=evaluateWork();setCheckedAttempt(attempt);
+    if(checked.violet.status==='ok'&&checked.red.status==='ok'&&checked.measurementsGood)labAudio.playSuccess();else labAudio.playClick();
+  };
 
   return <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
     <div className="flex min-w-0 flex-col gap-4 lg:col-span-7 xl:col-span-8">
@@ -210,15 +224,17 @@ export const DiffractionLab:React.FC=()=>{
           </>}
         </div>
       </div>
-      {working?<div className="rounded-2xl border border-sky-200 bg-white p-4 shadow-sm">
+      {working?<div data-workspace-task data-workspace-goal="Определить длины волн фиолетовой и красной границ видимого спектра." data-workspace-next={nextInstruction} className="rounded-2xl border border-sky-200 bg-white p-4 shadow-sm">
         <h3 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-900"><ClipboardCheck className="h-4 w-4 text-sky-700"/>Лабораторная работа № 4</h3>
         <p className="mb-2 rounded-lg bg-sky-50 p-2 text-xs text-slate-800"><strong>Цель:</strong> определить длины волн фиолетовой и красной границ видимого спектра.</p>
-        <ol className="mb-3 list-decimal space-y-2 pl-5 text-xs leading-relaxed text-slate-700">
-          <li>Поставьте пластинку со щелью на расстоянии 50 см. Рассмотрите спектр первого порядка через решётку.</li>
-          <li>Снимите два отсчёта внутренней фиолетовой границы: слева и справа. Запишите пару; затем так же измерьте внешнюю красную границу.</li>
-          <li>Передвиньте пластинку, например на 40 см, и повторите обе пары измерений.</li>
-          <li>Для каждой строки вычислите среднее расстояние x = (|x₋| + |x₊|)/2 и длину волны, затем усредните два результата для каждого цвета.</li>
-        </ol>
+        <div className="mb-3 space-y-1.5">
+          <div className="flex justify-between text-[11px] font-bold text-slate-700"><span>Порядок выполнения</span><span>{progress.filter(Boolean).length} из {progress.length}</span></div>
+          <progress aria-label="Выполнение работы" value={progress.filter(Boolean).length} max={progress.length} className="h-1.5 w-full accent-emerald-600"/>
+          <p className="text-[11px] text-slate-600">Этапы отмечаются автоматически по действиям на стенде.</p>
+          {verificationSteps.map((step,i)=><div key={step} data-automatic-step={i+1} data-completed={progress[i]} className={`flex items-start gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${progress[i]?'border-emerald-200 bg-emerald-50/70 text-emerald-900':'border-slate-100 bg-slate-50/70 text-slate-700'}`}>
+            <span aria-hidden="true" className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] ${progress[i]?'border-emerald-600 bg-emerald-600 text-white':'border-slate-300 bg-white'}`}>{progress[i]?'✓':i+1}</span><span><span className="sr-only">{progress[i]?'Выполнено: ':'Не выполнено: '}</span>{step}</span>
+          </div>)}
+        </div>
         <div className="rounded border border-slate-200 bg-slate-50 p-2 text-xs text-slate-700">
           <p className="font-semibold">λ = d·x / (m·√(L² + x²))</p>
           <p className="mt-1">При малых углах можно использовать школьное приближение λ ≈ d·x/(m·L). x и L берите в одинаковых единицах, d = 10 000 нм.</p>
@@ -226,10 +242,10 @@ export const DiffractionLab:React.FC=()=>{
         <p className="mt-2 text-xs font-medium text-slate-700">Дистанций с обеими границами: {Math.min(completeDistances.length,2)}/2</p>
         <form onSubmit={verify} className="mt-3 space-y-2 border-t border-slate-100 pt-3">
           <label className="block text-xs font-semibold text-violet-800">Средняя длина волны фиолетового света λ, нм
-            <input type="text" inputMode="decimal" value={violetAnswer} onChange={e=>{setVioletAnswer(e.target.value);setChecked(null);}} placeholder="Введите результат" className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm text-slate-900"/>
+            <input type="text" inputMode="decimal" value={violetAnswer} onChange={e=>{setVioletAnswer(e.target.value);setCheckedAttempt(null);}} placeholder="Введите результат" className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm text-slate-900"/>
           </label>
           <label className="block text-xs font-semibold text-red-800">Средняя длина волны красного света λ, нм
-            <input type="text" inputMode="decimal" value={redAnswer} onChange={e=>{setRedAnswer(e.target.value);setChecked(null);}} placeholder="Введите результат" className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm text-slate-900"/>
+            <input type="text" inputMode="decimal" value={redAnswer} onChange={e=>{setRedAnswer(e.target.value);setCheckedAttempt(null);}} placeholder="Введите результат" className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm text-slate-900"/>
           </label>
           <button type="submit" disabled={!ready} className="w-full rounded-lg bg-sky-700 px-3 py-2 text-sm font-semibold text-white disabled:bg-slate-200 disabled:text-slate-600">Проверить оба результата</button>
           {!ready&&<p className="text-xs text-slate-600">Сначала снимите обе границы на двух разных расстояниях.</p>}
@@ -249,7 +265,7 @@ export const DiffractionLab:React.FC=()=>{
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-slate-900">Таблица измерений</h3>
-          <button type="button" aria-label="Очистить текущие измерения" onClick={()=>{setRecordsByMode(prev=>({...prev,[mode]:prev[mode].filter(r=>r.linesPerMm!==N)}));setChecked(null);}} className="rounded border border-slate-200 p-1.5 text-slate-600"><Trash2 className="h-4 w-4"/></button>
+          <button type="button" aria-label="Очистить текущие измерения" onClick={()=>{setRecordsByMode(prev=>({...prev,[mode]:prev[mode].filter(r=>r.linesPerMm!==N)}));setCheckedAttempt(null);}} className="rounded border border-slate-200 p-1.5 text-slate-600"><Trash2 className="h-4 w-4"/></button>
         </div>
         {records.length===0?<p className="py-3 text-xs text-slate-500">Здесь появятся два отсчёта для каждой измеренной границы спектра.</p>:<div className="overflow-x-auto">
           <MeasurementTable labId="diffraction" mode={mode} recordCount={records.length} contextLabel={`N = ${N} штр/мм; d = ${fmt(periodNm,0)} нм`} className="w-full text-left text-xs tabular-nums">

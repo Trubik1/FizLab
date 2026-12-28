@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { REPORT_FORMULAS, recordedReportTable, suggestedCalculation, suggestedConclusion, specificReportReadings } from '../src/components/common/labReport.ts';
+const row=(values,span=1)=>({cells:values.map(textContent=>({textContent,colSpan:span}))});
+function table({headers,rows,omit=true,context}){
+  return {dataset:{reportOmitLastColumn:String(omit),reportContext:context},tHead:{rows:[row(headers)]},parentElement:{querySelector:()=>({textContent:'Таблица замеров'})},querySelectorAll:selector=>{assert.equal(selector,'tbody tr[data-measurement-row="true"]');return rows;}};
+}
+test('report copies only recorded table rows, excludes action cells and placeholders',()=>{
+  const t=table({headers:['m, кг','l, м','×'],rows:[row(['3','0,4','Удалить']),row(['Нет замеров'],3),row(['','',''])],context:'m₁ = 2 кг'});
+  assert.deepEqual(recordedReportTable(t),{title:'Таблица замеров',headers:['m, кг','l, м'],rows:[['3','0,4']],context:'m₁ = 2 кг'});
+  assert.equal(recordedReportTable(table({headers:['x','×'],rows:[row(['—','Удалить']),row(['Нет замеров'],2)]})),null);
+});
+test('report retains final data column if it is not a delete control',()=>{
+  const t=table({headers:['Цвет','δ, °'],rows:[row(['Красный','38,4'])],omit:false});
+  assert.deepEqual(recordedReportTable(t)?.rows,[['Красный','38,4']]);
+});
+test('report conclusion requires recorded observations and verified student answers',()=>{
+  assert.equal(Object.keys(REPORT_FORMULAS).length,24);
+  const answers=[{label:'Момент',value:'11,77 Н·м',verification:'accepted'}];
+  assert.equal(suggestedConclusion({recordedCount:0,accepted:true,answers}),'');
+  assert.equal(suggestedConclusion({recordedCount:3,accepted:false,answers}),'');
+  const conclusion=suggestedConclusion({recordedCount:3,accepted:true,answers});
+  assert.match(conclusion,/11,77 Н·м/);assert.match(conclusion,/модели, а не к физической установке/);
+});
+test('special readings omit placeholders and never copy the theoretical half-life',()=>{
+  const match=(content)=>({textContent:content,getClientRects:()=>[{}],closest:()=>null});
+  const root={querySelectorAll:()=>[match('Перекрываются: 0.544° · разошлись: —'),match('Зафиксированный отсчёт этой случайной серии: 5.2 с. Теоретический период множества одинаковых образцов: 6.0 с; относительное отклонение серии 13%.')]};
+  assert.deepEqual(specificReportReadings(root,'eclipses','labwork'),[{label:'Диски перекрываются',value:'0.544°'}]);
+  assert.deepEqual(specificReportReadings(root,'radioactive-decay','labwork'),[{label:'Зафиксированный отсчёт полураспада',value:'5.2 с'}]);
+  assert.deepEqual(specificReportReadings(root,'radioactive-decay','free'),[]);
+});
+
+test('worked example is enabled only after validation and uses the recorded arm, not a reference',()=>{
+ const s={meta:{id:'lever'},accepted:true,recordedCount:1,tables:[{rows:[['2','0,75','Равновесие']]}],readings:[]};
+ assert.match(suggestedCalculation(s),/2 · 9,81 · 0,75 ≈ 14,72/);
+ assert.equal(suggestedCalculation({...s,accepted:false}),'');
+ assert.equal(suggestedCalculation({...s,tables:[]}),'');
+});
+test('diffraction worked example uses d from saved table context, not a hardcoded model wavelength',()=>{
+ const s={meta:{id:'diffraction'},accepted:true,recordedCount:1,tables:[{context:'N = 100 штр/мм; d = 10000 нм',rows:[['50','1 / ф.','-2','+2','2']]}],readings:[]};
+ assert.match(suggestedCalculation(s),/399,7 нм/);
+ assert.equal(suggestedCalculation({...s,tables:[{rows:s.tables[0].rows}]}),'');
+});

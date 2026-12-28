@@ -211,8 +211,8 @@ export const YoungLab:React.FC=()=>{
         {label:'1. Период светлых полос (малые углы)',symbolic:'Δx ≈ λL / d',substituted:`(${free.wavelengthNm}·10⁻⁹ · ${fmt(free.distanceM)}) / (${fmt(free.separationMm)}·10⁻³)`,result:`${fmt(model.spacingMm,3)} мм`},
         {label:'2. Фазовый максимум m = 1 (точный угол)',symbolic:'x₁ = L·tan(arcsin(λ/d))',substituted:`1000 · ${fmt(free.distanceM)} · tan(arcsin(${free.wavelengthNm}·10⁻⁶ / ${fmt(free.separationMm)}))`,result:`${fmt(model.firstMaximumMm,3)} мм`},
         {label:'3. Первая нулевая огибающей',symbolic:'a·sinθ = λ',substituted:`θ = arcsin(λ/a), a = ${YOUNG_SLIT_WIDTH_UM} мкм; x = L·tanθ`,result:`${fmt(model.envelopeFirstMinimumMm)} мм`},
-      ]}/>:<LabWorkPanel goal="Измерить пространственный период интерференционных полос и определить длину волны неизвестного света."
-        steps={['Найдите центральную светлую полосу (m = 0). От неё считайте полосы вправо и влево.','Передвигайте визир по экрану и запишите минимум 3 светлые полосы, например m = −2, 0 и +2. Между крайними полосами — не менее 4 интервалов.','Вычислите средний период Δx = (x₂−x₁)/(m₂−m₁), затем λ ≈ Δx·d/L. Если Δx и d в мм, L в м: λ (нм) = 1000·Δx·d/L.']}
+      ]}/>:<LabWorkPanel automaticSteps={[records.length>0,!reason,false]} automaticAnswerStep goal="Измерить пространственный период интерференционных полос и определить длину волны неизвестного света."
+        steps={['Найдите и запишите первую светлую полосу. От центральной полосы (m = 0) считайте порядки вправо и влево.','Передвигайте визир по экрану и запишите минимум 3 светлые полосы, например m = −2, 0 и +2. Между крайними полосами — не менее 4 интервалов.','Вычислите средний период Δx = (x₂−x₁)/(m₂−m₁), затем λ ≈ Δx·d/L. Если Δx и d в мм, L в м: λ (нм) = 1000·Δx·d/L.']}
         targetLabel="Длина волны λ" targetUnit="нм" referenceValue={measuredLambda??0} tolerancePercent={2}
         disabledReason={reason} hintText="Используйте крайние строки измерений, учитывайте количество промежутков и переведите единицы."/>}
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">

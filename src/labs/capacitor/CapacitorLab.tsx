@@ -418,7 +418,7 @@ export const CapacitorLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[isConnected&&sourceVoltageV===12&&areaCm2===200&&epsilonR===1,labReference!==null,false]} automaticAnswerStep
             goal="Измерить электроёмкость плоского конденсатора C = q / U при разных зазорах d."
             steps={[
               'В работе заранее установлены U=12 В, S=200 см², εᵣ=1.',
