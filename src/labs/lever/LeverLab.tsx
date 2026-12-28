@@ -7,7 +7,7 @@ import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
-import { computeLever, LEVER_LAB_SETUP, leverLabReference, type LeverObservation } from '../../physics/lever';
+import { computeLever, LEVER_LAB_SETUP, leverLabProgress, leverLabReference, type LeverObservation } from '../../physics/lever';
 import { labAudio } from '../../utils/sound';
 import { laboratoryBench, contactShadow, finishPlate, screwHead, engravedWeight, darkFinish, brassFinish, physicalExtrusion, physicalCylinder, spatialLever } from '../mechanicsScene';
 import type { LabMode, LabPreset } from '../types';
@@ -38,7 +38,9 @@ export const LeverLab: React.FC = () => {
   const [records,setRecords] = useSavedLabState<LeverObservation[]>('lever','records',[],draftSchemas.records);
   const [freeSetup,setFreeSetup]=useSavedLabState('lever','freeSetup',{m1Kg,l1M,m2Kg,l2M},draftSchemas.freeSetup);
   const inWork = mode === 'labwork';
-  const labReference = leverLabReference(records,{m1Kg,l1M,m2Kg,l2M});
+  const currentSetup = {m1Kg,l1M,m2Kg,l2M};
+  const labProgress = leverLabProgress(records,currentSetup);
+  const labReference = leverLabReference(records,currentSetup);
 
   const metrics = computeLever({ m1Kg, l1M, m2Kg, l2M });
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -465,10 +467,11 @@ export const LeverLab: React.FC = () => {
           <LabWorkPanel
             goal="Уравновесить рычаг при разных массах и проверить правило моментов M₁ = M₂."
             steps={[
-              'Слева закреплены m₁ = 2,0 кг и l₁ = 0,6 м; справа m₂ = 3,0 кг.',
+              'Установка готова: слева m₁ = 2,0 кг и l₁ = 0,6 м; справа m₂ = 3,0 кг.',
               'Запишите три наблюдения: l₂ = 0,3 м, 0,4 м и 0,5 м. Сравните, куда наклоняется рычаг.',
-              'Верните рычаг в найденное равновесие. По записанному плечу вычислите M₂ = m₂gl₂.',
+              'Верните рычаг в найденное равновесие. Затем вычислите M₂ = m₂gl₂.',
             ]}
+            automaticSteps={labProgress}
             targetLabel="Момент силы M₁ = M₂"
             targetUnit="Н·м"
             referenceValue={labReference ?? 0}

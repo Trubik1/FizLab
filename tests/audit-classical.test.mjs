@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { archimedesVectorLengths, computeArchimedesForces } from '../src/physics/archimedes.ts';
-import { LEVER_LAB_SETUP, leverLabReference } from '../src/physics/lever.ts';
+import { LEVER_LAB_SETUP, leverLabProgress, leverLabReference } from '../src/physics/lever.ts';
 import { snapHookeMass, measuredHookeStiffness, hookeSnapshotStable } from '../src/physics/hooke.ts';
 import { completeLabPeriod, startMeasurement, registerCrossing, stopMeasurement } from '../src/physics/pendulumMeasurement.ts';
 
@@ -22,6 +22,17 @@ test('lever work rejects untouched baseline, duplicate or wrong observations and
   assert.equal(leverLabReference(records,{...equilibrium,m1Kg:1}),null);
   assert.equal(leverLabReference(records,start),null);
   assert.ok(Math.abs(leverLabReference(records,equilibrium)-11.772)<1e-9);
+});
+test('lever step progress follows valid recorded observations and live balance',()=>{
+  const start={...LEVER_LAB_SETUP}, equilibrium={...start,l2M:.4}, right={...start,l2M:.5};
+  const records=[{...start,state:'left'},{...equilibrium,state:'balance'},{...right,state:'right'}];
+  assert.deepEqual(leverLabProgress([],start),[true,false,false]);
+  assert.deepEqual(leverLabProgress(records.slice(0,2),equilibrium),[true,false,false]);
+  assert.deepEqual(leverLabProgress(records,right),[true,true,false]);
+  assert.deepEqual(leverLabProgress(records,equilibrium),[true,true,true]);
+  assert.deepEqual(leverLabProgress([records[0],records[1],{...records[2],state:'left'}],equilibrium),[true,false,false]);
+  assert.deepEqual(leverLabProgress(records,{...equilibrium,m1Kg:1}),[false,false,false]);
+  assert.deepEqual(leverLabProgress([],equilibrium),[true,false,false]);
 });
 test('Hooke mass controls agree, stiffness comes from three distinct visible readings',()=>{
   assert.equal(snapHookeMass(1),50);assert.equal(snapHookeMass(76),75);assert.equal(snapHookeMass(3000),1200);
