@@ -176,10 +176,12 @@ export function WavesLab() {
     if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
     setActive(null);setNotice(wasProbe?'Контрольная точка выбрана':'Источник перемещён');
   }
+  const protectRecorded=()=>!box.current?.closest('[data-lab]')?.querySelector('[data-wave-finding][data-completed="true"]')||window.confirm('Сбросить записанные точки мини-опыта?');
   const reset=()=>{
+    if(!protectRecorded())return;
     setAttempt(a=>a+1);setPositions(INITIAL);setMode('double');setWavelength(18);setSpeed(24);setOpening(20);setProbe(null);setOverlay(false);setPaused(false);phase.current=0;setNotice('Исходные параметры восстановлены');
   };
-  const switchMode=(m:WaveMode)=>{if(m===mode)return;setMode(m);setProbe(null);setAttempt(v=>v+1);setNotice(MODES.find(x=>x.id===m)!.label);};
+  const switchMode=(m:WaveMode)=>{if(m===mode||!protectRecorded())return;setMode(m);setProbe(null);setAttempt(v=>v+1);setNotice(MODES.find(x=>x.id===m)!.label);};
   function placeProbe(){
     setProbe({...START_PROBE});
     canvas.current?.focus();

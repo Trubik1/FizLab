@@ -361,12 +361,12 @@ export const CollisionsLab: React.FC = () => {
           </div>
           {recordReason && <p className="mb-2 text-xs text-slate-600">{recordReason}</p>}
           <div className="overflow-x-auto">
-            <MeasurementTable labId="collisions" mode={mode} recordCount={(mode==='labwork'?records.filter(r=>r.series===series):records).length} className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="collisions" mode={mode} recordCount={(mode==='labwork'?records.filter(r=>r.series===series):records).length} contextLabel={mode==='labwork'?`m₁ = ${m1Kg} кг; m₂ = ${m2Kg} кг; u₁ = ${u1Ms} м/с; u₂ = ${u2Ms} м/с`:undefined} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">e</th>
-                  <th className="py-1 pr-2">Pдо</th>
-                  {mode==='labwork'?<><th className="py-1 pr-2">v₁, м/с</th><th className="py-1 pr-2">v₂, м/с</th></>:<th className="py-1 pr-2">Pпосле</th>}
+                  <th className="py-1 pr-2">Pдо, кг·м/с</th>
+                  {mode==='labwork'?<><th className="py-1 pr-2">v₁, м/с</th><th className="py-1 pr-2">v₂, м/с</th></>:<th className="py-1 pr-2">Pпосле, кг·м/с</th>}
                   <th className="py-1 pr-2">Q, Дж</th>
                   <th className="py-1 text-right">×</th>
                 </tr>

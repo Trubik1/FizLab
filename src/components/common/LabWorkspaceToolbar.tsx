@@ -1,7 +1,8 @@
-import React, { useContext, useLayoutEffect } from 'react';
+import React, { useContext, useLayoutEffect, useRef } from 'react';
 import { Clock, Eye, EyeOff, Pause, Play, RotateCcw, ChevronDown } from 'lucide-react';
 import type { LabMode, LabPreset } from '../../labs/types';
 import { WorkspaceModeContext, WorkspaceTaskContext } from './workspaceMode';
+import { hasRecordedWork, modeChangeMayDiscard, presetMayDiscard } from './protectMeasurements';
 
 interface LabWorkspaceToolbarProps {
   gradeLabel: string;
@@ -40,6 +41,15 @@ export const LabWorkspaceToolbar: React.FC<LabWorkspaceToolbarProps> = ({
 }) => {
   const reportMode=useContext(WorkspaceModeContext);
   const task=useContext(WorkspaceTaskContext);
+  const toolbarRef=useRef<HTMLDivElement>(null);
+  const protect=(action:'reset'|'mode'|'preset')=>{
+    const root=toolbarRef.current?.closest<HTMLElement>('.workspace-experience');
+    const labId=root?.closest<HTMLElement>('[data-lab]')?.dataset.lab??'';
+    if(!root || (action==='mode'&&!modeChangeMayDiscard(labId)) || (action==='preset'&&!presetMayDiscard(labId)) || !hasRecordedWork(root,mode))return true;
+    return window.confirm(action==='reset'?'Сбросить опыт? Записанные замеры и ход работы могут быть потеряны.':action==='mode'?'Сменить режим? Записанные замеры или ход работы могут быть потеряны.':'Открыть новый пример? Текущие замеры могут быть потеряны.');
+  };
+  const changeMode=(next:LabMode)=>{if(next!==mode&&protect('mode'))onChangeMode(next);};
+
   useLayoutEffect(()=>{reportMode?.(mode);},[mode,reportMode]);
   const cleanTitle = title.replace(/^\d+\.\s*/, '');
   const subtitleAt = cleanTitle.lastIndexOf(' (');
@@ -48,20 +58,20 @@ export const LabWorkspaceToolbar: React.FC<LabWorkspaceToolbarProps> = ({
   const hasSettings = Boolean(onToggleVectors || (timeScale !== undefined && onChangeTimeScale));
   const hasExtras = hasSettings || (!inlinePresets && presets.length > 0);
   const examples = presets.length > 0 && <div role="group" aria-label="Примеры" className="workspace-examples">
-    {presets.map(p => <button key={p.id} type="button" title={p.description} onClick={() => onApplyPreset(p.id)}
+    {presets.map(p => <button key={p.id} type="button" title={p.description} onClick={() => {if(protect('preset'))onApplyPreset(p.id);}}
       className="workspace-preset rounded-lg border border-slate-300 bg-slate-50 text-xs font-semibold text-slate-800 hover:border-sky-600 hover:bg-sky-50 hover:text-sky-900">
       {p.label}
     </button>)}
   </div>;
   return (
-    <div className="workspace-toolbar border-b border-slate-200 bg-white">
+    <div ref={toolbarRef} className="workspace-toolbar border-b border-slate-200 bg-white">
       <h2 tabIndex={-1} data-lab-heading>{compactTitle}<span>{compactTitle.length < cleanTitle.length ? cleanTitle.slice(compactTitle.length) : ''}</span></h2>
       <span className="workspace-toolbar-grade">{gradeLabel}</span>
       <div role="group" aria-label="Режим работы" className="workspace-mode-switch">
-        <button type="button" onClick={()=>onChangeMode('free')} aria-pressed={mode==='free'} aria-label="Свободный опыт">
+        <button type="button" onClick={()=>changeMode('free')} aria-pressed={mode==='free'} aria-label="Свободный опыт">
           <span className="workspace-long-label">Свободный опыт</span><span className="workspace-short-label" aria-hidden="true">Опыт</span>
         </button>
-        <button type="button" onClick={()=>onChangeMode('labwork')} aria-pressed={mode==='labwork'} aria-label="Лабораторная работа">
+        <button type="button" onClick={()=>changeMode('labwork')} aria-pressed={mode==='labwork'} aria-label="Лабораторная работа">
           <span className="workspace-long-label">Лабораторная работа</span><span className="workspace-short-label" aria-hidden="true">Лаб. работа</span>
         </button>
       </div>
@@ -69,7 +79,7 @@ export const LabWorkspaceToolbar: React.FC<LabWorkspaceToolbarProps> = ({
         {onTogglePause&&<button type="button" aria-label={isPaused?'Продолжить':'Пауза'} title={isPaused?'Продолжить':'Пауза'} onClick={onTogglePause} className="workspace-action-control">
           {isPaused?<Play size={16} aria-hidden="true"/>:<Pause size={16} aria-hidden="true"/>}<span>{isPaused?'Продолжить':'Пауза'}</span>
         </button>}
-        <button type="button" aria-label="Сбросить" title="Сбросить" onClick={onReset} className="workspace-action-control">
+        <button type="button" aria-label="Сбросить" title="Сбросить" onClick={()=>{if(protect('reset'))onReset();}} className="workspace-action-control">
           <RotateCcw size={16} aria-hidden="true"/><span>Сбросить</span>
         </button>
       </div>

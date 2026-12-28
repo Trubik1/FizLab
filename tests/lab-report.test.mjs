@@ -41,3 +41,22 @@ test('diffraction worked example uses d from saved table context, not a hardcode
  assert.match(suggestedCalculation(s),/399,7 нм/);
  assert.equal(suggestedCalculation({...s,tables:[{rows:s.tables[0].rows}]}),'');
 });
+
+test('Archimedes and incline calculations use only the selected measurement series',()=>{
+ const arch={meta:{id:'archimedes'},accepted:true,recordedCount:3,tables:[{context:'Жидкость: Вода; плотность тела 7800 кг/м³; объём тела 100 см³',rows:[['Вода','99.6','—','6.67'],['Вода','49.9','—','7.16'],['Вода','0','—','7.65']]}],readings:[]};
+ assert.match(suggestedCalculation(arch),/7,65 − 6,67 = 0,98 Н/);
+ assert.equal(suggestedCalculation({...arch,tables:[{rows:arch.tables[0].rows}]}),'');
+ const incline={meta:{id:'incline'},accepted:true,recordedCount:1,tables:[{context:'Длина плоскости s = 2 м; угол 30°; тяга 7.03 Н',rows:[['1','8.50','2.12','7.03','1','Подъём']]}],readings:[]};
+ assert.match(suggestedCalculation(incline),/69,77%/);
+ assert.equal(suggestedCalculation({...incline,tables:[{...incline.tables[0],rows:[['1','8.50','2.12','7.03','1','Покой']]}]}),'');
+});
+test('collision calculation uses recorded velocities and explicitly identified masses',()=>{
+ const s={meta:{id:'collisions'},accepted:true,recordedCount:2,tables:[{context:'m₁ = 2 кг; m₂ = 3 кг; u₁ = 4 м/с; u₂ = 0 м/с',rows:[['0','8','1.6','1.6','0'],['1','8','-0.8','3.2','0']]}],readings:[]};
+ assert.match(suggestedCalculation(s),/2 · \(1,6\) \+ 3 · \(1,6\) ≈ 8 кг·м\/с/);
+ assert.match(suggestedCalculation(s),/2 · \(-0,8\) \+ 3 · \(3,2\) ≈ 8 кг·м\/с/);
+});
+test('spectrum calculates the selected transition only after recording it',()=>{
+ const s={meta:{id:'spectra'},accepted:true,recordedCount:1,tables:[],readings:[{label:'Линия водорода (спектроскоп)',value:'≈ 655 нм'},{label:'Переход электрона',value:'3 → 2'}]};
+ assert.match(suggestedCalculation(s),/≈ 656,4 нм/);
+ assert.equal(suggestedCalculation({...s,readings:s.readings.slice(0,1)}),'');
+});

@@ -121,6 +121,7 @@ export const ArchimedesLab: React.FC = () => {
 
   const canRecord = telemetry.stable && telemetry.runId === archimedesRunId(params);
   const matchingRecords = records.filter(r => r.suspended && r.liquidName === liquid.name && r.densityBody === effectiveDensity && r.bodyVolumeCm3 === bodyVolumeCm3);
+  const displayedRecords=mode==='labwork'?matchingRecords:records;
   const air=matchingRecords.find(r=>r.fraction<.005);
   const half=matchingRecords.find(r=>Math.abs(r.fraction-.5)<.005);
   const full=matchingRecords.find(r=>r.fraction>.995);
@@ -505,25 +506,25 @@ export const ArchimedesLab: React.FC = () => {
 
           {!canRecord && <p className="mb-2 text-xs text-slate-600">Дождитесь установившегося показания.</p>}
           <div className="overflow-x-auto">
-            <MeasurementTable labId="archimedes" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="archimedes" mode={mode} recordCount={displayedRecords.length} contextLabel={mode==='labwork'?`Жидкость: ${liquid.name}; плотность тела ${effectiveDensity} кг/м³; объём тела ${bodyVolumeCm3} см³`:undefined} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">Жидкость</th>
-                  <th className="py-1 pr-2">Vпогр</th>
+                  <th className="py-1 pr-2">Vпогр, см³</th>
                   <th className="py-1 pr-2">Fₐ, Н</th>
                   <th className="py-1 pr-2">P, Н</th>
                   <th className="py-1 text-right">×</th>
                 </tr>
               </thead>
               <tbody className="font-mono-tech divide-y divide-slate-100">
-                {records.length === 0 ? (
+                {displayedRecords.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-4 text-center font-sans text-slate-400">
                       Нажмите «В таблицу», чтобы зафиксировать замер
                     </td>
                   </tr>
                 ) : (
-                  records.map((r) => (
+                  displayedRecords.map((r) => (
                     <tr data-measurement-row="true" key={r.id}>
                       <td className="py-1 pr-2 font-sans text-slate-700">{r.liquidName}</td>
                       <td className="py-1 pr-2">{r.volumeCm3.toFixed(1)}</td>

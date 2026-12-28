@@ -75,7 +75,7 @@ export function App() {
       // A direct URL load does not need programmatic focus (which draws a
       // keyboard outline over the heading on phones). Route changes still
       // focus the new title for keyboard and assistive-technology navigation.
-      if(routeChanged.current)mainRef.current?.querySelector<HTMLElement>('[data-lab][data-active="true"] [data-workspace-heading]')?.focus({preventScroll:true});
+      if(routeChanged.current)mainRef.current?.querySelector<HTMLElement>(`[data-lab="${activeLabId}"][data-active="true"] [data-workspace-heading]`)?.focus({preventScroll:true});
     } else {
       window.scrollTo(0,catalogScroll.current);
       const card = mainRef.current?.querySelector<HTMLButtonElement>(`[data-catalog-card="${lastOpened.current ?? ''}"]`);
@@ -145,8 +145,8 @@ export function App() {
           const Component=lab?.component;
           const theory=labTheory[id];
           return Component && lab && (
-            <Activity key={id} mode={activeLabId===id?'visible':'hidden'}>
-              <div data-lab={id} data-active={activeLabId===id}>
+            <div key={id} data-lab={id} data-active={activeLabId===id} hidden={activeLabId!==id}>
+              <Activity mode={activeLabId===id?'visible':'hidden'}>
                 <header className="workspace-title">
                   <div><p className="workspace-context">{lab.category}<span aria-hidden="true">/</span>{lab.grade}</p><h1 tabIndex={-1} data-workspace-heading>{lab.title}</h1><p className="workspace-start-tip"><strong>Попробуйте:</strong> {labStartTips[id] ?? "Измените параметр и проследите за показаниями прибора."}</p></div>
                 </header>
@@ -154,8 +154,8 @@ export function App() {
                 {theory && <details className="workspace-theory">
                   <summary data-workspace-theory>Теория и задание</summary><div className="workspace-theory-content"><div><h2>Как это работает</h2><p>{theory.concept}</p></div><div><h2>Проверьте на стенде</h2><p>{theory.tryIt}</p></div></div><SelfCheck labId={id}/>
                 </details>}
-              </div>
-            </Activity>
+              </Activity>
+            </div>
           );
         })}
       </main>

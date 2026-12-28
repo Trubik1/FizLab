@@ -64,7 +64,9 @@ export const InclineLab: React.FC = () => {
     pullForceN,
   }), [massKg, angleDeg, lengthM, muStatic, muKinetic, pullForceN]);
   const metrics = computeIncline(physicalParams, motion.velocityMs);
-  const savedLift=records.find(r=>r.uniformUp && r.angleDeg===angleDeg && r.massKg===massKg && r.muKinetic===muKinetic && r.muStatic===muStatic && r.pullForceN===pullForceN);
+  const matchingRecords=records.filter(r=>r.angleDeg===angleDeg && r.massKg===massKg && r.muKinetic===muKinetic && r.muStatic===muStatic && r.pullForceN===pullForceN);
+  const displayedRecords=mode==='labwork'?matchingRecords:records;
+  const savedLift=matchingRecords.find(r=>r.uniformUp);
   const measuredEfficiency=savedLift?100*savedLift.massKg*9.81*Number((lengthM*Math.sin(savedLift.angleDeg*Math.PI/180)).toFixed(2))/(Number(savedLift.pullForceN.toFixed(2))*lengthM):0;
   const uniformUp = !motion.atEnd && motion.velocityMs > 0.03 && Math.abs(metrics.accelerationMs2) < 0.02 && Math.abs(pullForceN - metrics.uniformPullN) < 0.03;
 
@@ -546,7 +548,7 @@ export const InclineLab: React.FC = () => {
           <LabWorkPanel automaticSteps={[uniformUp||!!savedLift,!!savedLift,false]} automaticAnswerStep
             goal="Определить КПД наклонной плоскости η при равномерном подъёме груза."
             steps={[
-              'Получите равномерный подъём. Удобно выбрать пример «Равномерный подъём (30°)».',
+              'Получите равномерный подъём. Откройте «Ещё» и выберите пример «Равномерный подъём (30°)».',
               'Пока брусок равномерно движется вверх, зафиксируйте замер («В таблицу»). Рассчитайте Aп = mgh и Aз = Fтяги · L.',
               'Вычислите КПД η = (Aп / Aз) · 100% и проверьте результат.',
             ]}
@@ -598,7 +600,7 @@ export const InclineLab: React.FC = () => {
               )}
             </div>
           </div>
-          <MeasurementTable labId="incline" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums">
+          <MeasurementTable labId="incline" mode={mode} recordCount={displayedRecords.length} contextLabel={mode==='labwork'?`Длина плоскости s = ${lengthM} м; угол ${angleDeg}°; тяга ${pullForceN.toFixed(2)} Н`:undefined} className="w-full text-left text-xs tabular-nums">
             <thead>
               <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                 <th className="py-1">m, кг</th>
@@ -608,7 +610,7 @@ export const InclineLab: React.FC = () => {
               </tr>
             </thead>
             <tbody className="font-mono-tech divide-y divide-slate-100">
-              {records.map((r) => (
+              {displayedRecords.map((r) => (
                 <tr data-measurement-row="true" key={r.id}>
                   <td className="py-1">{r.massKg.toFixed(1)}</td>
                   <td className="py-1 text-emerald-600">{r.normalN.toFixed(2)}</td>

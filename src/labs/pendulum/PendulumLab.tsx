@@ -1,8 +1,9 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { pendulum as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useCallback, useRef, useState } from 'react';
-import { emptyMeasurement, measuredPeriod, registerCrossing, startMeasurement, stopMeasurement, tickMeasurement, TARGET_CYCLES, pendulumRecordsCsv, type PendulumRecord } from '../../physics/pendulumMeasurement';
-import { Activity, Download, Play, Plus, RotateCcw, Square, Timer, Trash2, X } from 'lucide-react';
+import { emptyMeasurement, measuredPeriod, registerCrossing, startMeasurement, stopMeasurement, tickMeasurement, TARGET_CYCLES, type PendulumRecord } from '../../physics/pendulumMeasurement';
+import { Activity, Play, Plus, RotateCcw, Square, Timer, Trash2, X } from 'lucide-react';
 import { completeLabPeriod } from '../../physics/pendulumMeasurement';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
@@ -127,16 +128,6 @@ export const PendulumLab: React.FC = () => {
       },
       ...prev.slice(0, 9),
     ]);
-  };
-
-  const exportRecords = (): void => {
-    const blob = new Blob([pendulumRecordsCsv(records)], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'FizLab-период-маятника.csv';
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const m = telemetry.metrics;
@@ -481,17 +472,6 @@ export const PendulumLab: React.FC = () => {
               </button>
               {records.length > 0 && (
                 <button
-                  type="button"
-                  onClick={exportRecords}
-                  title="Скачать таблицу CSV"
-                  aria-label="Скачать таблицу CSV"
-                  className="rounded-lg border border-slate-200 p-1.5 text-sky-700 hover:bg-sky-50"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                </button>
-              )}
-              {records.length > 0 && (
-                <button
                    aria-label="Очистить таблицу" type="button"
                   onClick={() => {
                     labAudio.playClick();
@@ -507,7 +487,7 @@ export const PendulumLab: React.FC = () => {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="pendulum" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">l, м</th>
@@ -551,7 +531,7 @@ export const PendulumLab: React.FC = () => {
                   ))
                 )}
               </tbody>
-            </table>
+            </MeasurementTable>
           </div>
         </div>
       </aside>

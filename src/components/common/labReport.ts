@@ -94,7 +94,11 @@ export function specificReportReadings(root: HTMLElement, id: string, mode: LabR
     if(match){readings.push({label:'Сухое зеркало',value:match[1]+' °C'},{label:'Первые капли',value:match[2]+' °C'});}
   } else if(mode==='labwork'&&id==='spectra'){
     const match=exactPrefix('span',/^Измерено: ≈ \d+/)?.match(/^Измерено: ≈ (\d+(?:[.,]\d+)?) нм\./);
-    if(match)readings.push({label:'Линия водорода (спектроскоп)',value:'≈ '+match[1]+' нм'});
+    if(match){
+      readings.push({label:'Линия водорода (спектроскоп)',value:'≈ '+match[1]+' нм'});
+      const levels=exactPrefix('span',/^Измерено: ≈ \d+/)?.match(/Переход n = (\d+) → (\d+)\./);
+      if(levels)readings.push({label:'Переход электрона',value:levels[1]+' → '+levels[2]});
+    }
   } else if(mode==='labwork'&&id==='eclipses'){
     const match=exactPrefix('p',/^Перекрываются:/)?.match(/^Перекрываются: (—|\d+(?:[.,]\d+)?°) · разошлись: (—|\d+(?:[.,]\d+)?°)$/);
     if(match){if(match[1]!=='—')readings.push({label:'Диски перекрываются',value:match[1]});if(match[2]!=='—')readings.push({label:'Диски разошлись',value:match[2]});}
@@ -147,7 +151,7 @@ export function snapshotLabReport(root:HTMLElement, meta:ReportMeta, now = new D
   if(meta.id==='pendulum'&&!tableNodes.length){const heading=[...experience.querySelectorAll('h3')].find(h=>text(h)==='Таблица замеров');const table=heading?.closest('.rounded-2xl')?.querySelector('table');if(table)tableNodes.push(table);}
   const tables=tableNodes.map(t=>recordedReportTable(t,meta.id==='pendulum'&&!t.dataset.reportTable)).filter((t):t is ReportTable=>t!==null);
   const readings=specificReportReadings(experience,meta.id,mode);
-  const recordedCount=tables.reduce((sum,t)=>sum+t.rows.length,0)+readings.length;
+  const recordedCount=tables.reduce((sum,t)=>sum+t.rows.length,0)+readings.filter(r=>r.label!=='Переход электрона').length;
   const answers=studentAnswers(experience,mode,meta.id);
   const accepted=answers.length>0&&answers.every(a=>a.verification==='accepted');
   const standard=experience.querySelector<HTMLElement>('[data-workspace-task]');
@@ -196,6 +200,37 @@ export function suggestedCalculation(s:LabReportSnapshot):string {
   const first=rows[0];
   const show=(label:string,values:(number|null)[],result:(v:number[])=>string)=>{if(!finite(values))return '';const value=result(values);return value?label+value:'';};
   switch(s.meta.id){
+    case 'archimedes':{
+      const volume=numeric(t?.context?.match(/объём тела ([\d.,]+) см³/)?.[1]);
+      if(volume===null||volume<=0)return '';
+      // Match the lab's ±0.5% immersion threshold, plus half a displayed digit.
+      const tolerance=volume*.005+.05;
+      const air=rows.find(r=>(cell(r,1)??Infinity)<=tolerance);
+      const full=rows.find(r=>Math.abs((cell(r,1)??Infinity)-volume)<=tolerance);
+      if(!air||!full)return '';
+      return show('Fₐ = ',[cell(air,3),cell(full,3)],([p0,p])=>`${fmt(p0)} − ${fmt(p)} = ${fmt(p0-p,2)} Н`);
+    }
+    case 'collisions':{
+      const masses=t?.context?.match(/m₁ = ([\d.,]+) кг; m₂ = ([\d.,]+) кг/);
+      if(!masses)return '';
+      const m1=numeric(masses[1]),m2=numeric(masses[2]);
+      if(m1===null||m2===null)return '';
+      return [0,1].map(e=>{
+        const row=rowAt(0,e);if(!row)return '';
+        return show(`e = ${e}: `,[cell(row,1),cell(row,2),cell(row,3)],([before,v1,v2])=>`Pпосле = ${fmt(m1)} · (${fmt(v1)}) + ${fmt(m2)} · (${fmt(v2)}) ≈ ${fmt(m1*v1+m2*v2,2)} кг·м/с; Pдо = ${fmt(before)} кг·м/с.`);
+      }).filter(Boolean).join('\n');
+    }
+    case 'incline':{
+      const row=rows.find(r=>r[5]==='Подъём'),length=numeric(t?.context?.match(/s = ([\d.,]+) м/)?.[1]);
+      if(!row||length===null||length<=0)return '';
+      return show('',[cell(row,0),cell(row,3),cell(row,4)],([m,f,h])=>f>0?`Aпол = ${fmt(m)} · 9,81 · ${fmt(h)} ≈ ${fmt(m*9.81*h,2)} Дж.\nAзатр = ${fmt(f)} · ${fmt(length)} = ${fmt(f*length,2)} Дж.\nη ≈ ${fmt(m*9.81*h/(f*length)*100,2)}%.`:'');
+    }
+    case 'spectra':{
+      const levels=reading('Переход электрона')?.match(/^([3-6]) → (2)$/);
+      if(!levels)return '';
+      const from=Number(levels[1]),to=Number(levels[2]),delta=13.6*(1/to**2-1/from**2);
+      return `ΔE = 13,6 · (1/${to}² − 1/${from}²) ≈ ${fmt(delta,4)} эВ.\nλ = 1239,84 / ${fmt(delta,4)} ≈ ${fmt(1239.84/delta,1)} нм.\nПоказание спектроскопа: ${reading('Линия водорода (спектроскоп)')??'не записано'}.`;
+    }
     case 'lever':{
       const balanced=rows.find(r=>r[2]==='Равновесие');if(!balanced)return '';
       return show('M₂ = ',[cell(balanced,0),cell(balanced,1)],([m,l])=>`${fmt(m)} · 9,81 · ${fmt(l)} ≈ ${fmt(m*9.81*l,2)} Н·м`);

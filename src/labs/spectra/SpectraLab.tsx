@@ -111,6 +111,7 @@ export const SpectraLab: React.FC = () => {
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
+              if(m===mode)return;
               setMode(m);
               if(m==='labwork'){ handleApplyPreset('h-alpha');setView('instrument');setObserved(null);setReticle(500); }
             }}
@@ -187,7 +188,7 @@ export const SpectraLab: React.FC = () => {
             <label className="flex items-center justify-between gap-2 font-semibold">Визир <span>{reticle} нм</span></label>
             <input aria-label="Визир спектроскопа, нм" type="range" min={380} max={750} step={5} value={reticle} onChange={e=>setReticle(e.target.valueAsNumber)} className="w-full accent-sky-700"/>
             <button type="button" disabled={!aligned} onClick={()=>{setObserved({from:nFrom,to:nTo,nm:reticle});labAudio.playRecord();}} className="rounded-lg bg-sky-700 px-3 py-2 font-semibold text-white disabled:opacity-50">Записать линию</button>
-            <span className="ml-2 text-slate-600">{reading===null?'Наведите визир на линию.':`Измерено: ≈ ${reading} нм.`}</span>
+            <span className="ml-2 text-slate-600">{reading===null?'Наведите визир на линию.':`Измерено: ≈ ${reading} нм. Переход n = ${nFrom} → ${nTo}.`}</span>
           </div>}
             </>
           )}

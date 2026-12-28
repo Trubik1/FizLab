@@ -50,6 +50,8 @@ body:has(.fizlab-report-dialog[open]){overflow:hidden}
 .fizlab-report-incomplete li+li{margin-top:4px}
 .fizlab-report-footer{border-top:1px solid #d3dce4;margin-top:24px;padding-top:10px;color:#5e7486;font-size:11px}
 .fizlab-report-note{margin:0 18px 18px;font-size:12px;color:#4f6476}
+.fizlab-report-clear{margin-top:8px;min-height:40px;padding:5px 10px;border:1px solid #bdcbd8;border-radius:6px;background:#fff;color:#344b5d;cursor:pointer}
+.fizlab-report-clear:hover{background:#e2e8f0}
 .fizlab-print-only{display:none}
 @media (max-width:750px){.fizlab-report-launch{padding:4px 7px;gap:4px;min-height:38px;font-size:12px}.fizlab-report-dialog{margin:0;inset:0;width:100%;height:100svh;max-width:100%;max-height:100svh;border:0;border-radius:0;scrollbar-gutter:auto}.fizlab-report-actions{padding:9px 10px;gap:7px}.fizlab-report-actions h2{font-size:15px}.fizlab-report-print{padding-inline:9px;font-size:12px}.fizlab-report-paper{margin:10px;padding:16px 13px}.fizlab-report-note{margin:0 12px 14px}.fizlab-report-table-wrap th,.fizlab-report-table-wrap td{padding:6px}.fizlab-report-student>label{flex-basis:100%}.fizlab-report-student>p{margin-bottom:0;font-weight:550}}
 @media (max-width:360px){.fizlab-report-launch svg{display:none}.fizlab-report-launch{padding-inline:6px;min-width:43px}.fizlab-report-actions h2{font-size:13px}.fizlab-report-print{padding-inline:7px}.fizlab-report-print svg{display:none}.fizlab-report-close{width:36px}}
