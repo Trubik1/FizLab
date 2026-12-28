@@ -1,5 +1,5 @@
-import React, { useContext, useLayoutEffect, useRef } from 'react';
-import { Clock, Eye, EyeOff, Pause, Play, RotateCcw, ChevronDown } from 'lucide-react';
+import React, { useContext, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Clock, Eye, EyeOff, Pause, Play, RotateCcw, ChevronDown, ClipboardList } from 'lucide-react';
 import type { LabMode, LabPreset } from '../../labs/types';
 import { WorkspaceModeContext, WorkspaceTaskContext } from './workspaceMode';
 import { hasRecordedWork, modeChangeMayDiscard, presetMayDiscard } from './protectMeasurements';
@@ -45,13 +45,15 @@ export const LabWorkspaceToolbar: React.FC<LabWorkspaceToolbarProps> = ({
   const reportMode=useContext(WorkspaceModeContext);
   const task=useContext(WorkspaceTaskContext);
   const toolbarRef=useRef<HTMLDivElement>(null);
+  const guidanceId=useId();
+  const [guidanceOpen,setGuidanceOpen]=useState(false);
   const protect=(action:'reset'|'mode'|'preset')=>{
     const root=toolbarRef.current?.closest<HTMLElement>('.workspace-experience');
     const labId=root?.closest<HTMLElement>('[data-lab]')?.dataset.lab??'';
     if(!root || (action==='mode'&&!modeChangeMayDiscard(labId)) || (action==='preset'&&!presetMayDiscard(labId)) || !hasRecordedWork(root,mode))return true;
     return window.confirm(action==='reset'?'Сбросить опыт? Записанные замеры и ход работы могут быть потеряны.':action==='mode'?'Сменить режим? Записанные замеры или ход работы могут быть потеряны.':'Открыть новый пример? Текущие замеры могут быть потеряны.');
   };
-  const changeMode=(next:LabMode)=>{if(next!==mode&&protect('mode'))onChangeMode(next);};
+  const changeMode=(next:LabMode)=>{if(next!==mode&&protect('mode')){setGuidanceOpen(false);onChangeMode(next);}};
 
   useLayoutEffect(()=>{reportMode?.(mode);},[mode,reportMode]);
   const cleanTitle = title.replace(/^\d+\.\s*/, '');
@@ -132,15 +134,23 @@ export const LabWorkspaceToolbar: React.FC<LabWorkspaceToolbarProps> = ({
         </div>
       </details>}
       {inlinePresets&&examples}
-      {mode==='labwork'&&!compactTask&&task?.goal&&<div className="workspace-guidance-row">
-        <div><p><strong>Цель:</strong> {task.goal}</p>{task.next&&<p><strong>Следующий шаг:</strong> {task.next}</p>}</div>
-        <button type="button" className="workspace-task-link" onClick={task.goToTask}>Все шаги</button>
+      {mode==='labwork'&&!compactTask&&(task?.goal||task?.measurement)&&<div className="workspace-bench-actions" data-workspace-bench-start role="group" aria-label="Задание и запись замера">
+        {task.goal&&<button type="button" className="workspace-guidance-toggle" data-workspace-guidance-toggle aria-expanded={guidanceOpen} aria-controls={guidanceId} onClick={()=>setGuidanceOpen(v=>!v)}>
+          <ClipboardList size={15} aria-hidden="true"/>Шаги<ChevronDown size={14} aria-hidden="true"/>
+        </button>}
+        {task.measurement&&<>
+          <button type="button" className="workspace-record-action" data-workspace-record-proxy aria-label="Записать замер со стенда" disabled={!task.measurement.enabled} onClick={task.recordMeasurement}>
+            <span>{task.measurement.label}</span>
+            {task.measurementMessage&&<small aria-hidden="true">{task.measurementMessage==='Замер добавлен в таблицу.'?'✓ Записано':'Проверьте таблицу'}</small>}
+          </button>
+          <button type="button" className="workspace-task-link" onClick={task.goToMeasurement}>К таблице</button>
+        </>}
+        {task.goal&&<div id={guidanceId} className="workspace-guidance-content" hidden={!guidanceOpen}>
+          <div><p><strong>Цель:</strong> {task.goal}</p>{task.next&&<p><strong>Следующий шаг:</strong> {task.next}</p>}</div>
+          <button type="button" className="workspace-task-link" onClick={task.goToTask}>Все шаги</button>
+        </div>}
+        {task.measurement&&<p className="workspace-measure-notice" role="status">{task.measurementMessage}</p>}
       </div>}
-      {mode==='labwork'&&!compactTask&&task?.measurement&&<div className="workspace-measure-row">
-        <button type="button" data-workspace-record-proxy aria-label="Записать замер со стенда" disabled={!task.measurement.enabled} onClick={task.recordMeasurement}>{task.measurement.label}</button>
-        <button type="button" className="workspace-task-link" onClick={task.goToMeasurement}>К таблице</button>
-      </div>}
-      {mode==='labwork'&&!compactTask&&task?.measurement&&<p className="workspace-measure-notice" role="status">{task.measurementMessage}</p>}
     </div>
   );
 };

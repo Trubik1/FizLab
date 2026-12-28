@@ -60,3 +60,14 @@ test('spectrum calculates the selected transition only after recording it',()=>{
  assert.match(suggestedCalculation(s),/≈ 656,4 нм/);
  assert.equal(suggestedCalculation({...s,readings:s.readings.slice(0,1)}),'');
 });
+
+test('pendulum report compares an actual small-angle recorded measurement with T0, does not invent an amplitude',()=>{
+ const s={meta:{id:'pendulum'},accepted:true,recordedCount:1,tables:[{rows:[['0.80','200','10','18.02','1.802','15.0']]}],readings:[]};
+ assert.match(REPORT_FORMULAS.pendulum,/приближение малых углов/);
+ const result=suggestedCalculation(s);
+ assert.match(result,/α₀ = 15°/);
+ assert.match(result,/1,802 с/);
+ assert.match(result,/T₀ = 2π√\(0,8 \/ 9,81\) ≈ 1,794 с/);
+ assert.equal(suggestedCalculation({...s,tables:[{rows:[s.tables[0].rows[0].slice(0,5)]}]}),'');
+ assert.equal(suggestedCalculation({...s,tables:[{rows:[['0.80','200','10','18.63','1.863','45']]}]}),'');
+});

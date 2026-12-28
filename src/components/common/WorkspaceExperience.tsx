@@ -132,12 +132,13 @@ export function WorkspaceExperience({children,labId}:PropsWithChildren<{labId:st
     recordMeasurement:()=>{
       const b=root.current&&measurementTarget(root.current);
       if(!b||b.disabled)return;
-      const panel=b.closest<HTMLElement>('.rounded-2xl, section, article');
-      const table=panel?.querySelector('table');
-      const before=table?.textContent;
+      // The record control can live beside a reticle, with its table in a
+      // separate section (e.g. Young). Compare rows across the active lab.
+      const readings=()=>[...root.current?.querySelectorAll('tr[data-measurement-row]')??[]].map(row=>row.textContent).join('\n');
+      const before=readings();
       b.click();
       requestAnimationFrame(()=>requestAnimationFrame(()=>{
-        const after=panel?.querySelector('table')?.textContent;
+        const after=readings();
         setMeasurementMessage(after&&after!==before?'Замер добавлен в таблицу.':'Проверьте запись в таблице.');
       }));
     },

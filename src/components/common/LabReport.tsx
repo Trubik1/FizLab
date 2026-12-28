@@ -42,8 +42,9 @@ function ReportDialog({snapshot,onClose}:{snapshot:LabReportSnapshot;onClose:()=
     const el=dialog.current;if(!el)return;
     if(!el.open)el.showModal();
   },[]);
-  const close=()=>dialog.current?.close();
-  return createPortal(<dialog className="fizlab-report-dialog" ref={dialog} aria-labelledby={titleId} onClose={onClose} onClick={e=>{if(e.target===e.currentTarget)close();}}>
+  const canClose=()=>saved!==false||window.confirm('Черновик не сохранён. Закрыть его и потерять несохранённые правки?');
+  const close=()=>{if(canClose())dialog.current?.close();};
+  return createPortal(<dialog className="fizlab-report-dialog" ref={dialog} aria-labelledby={titleId} onClose={onClose} onCancel={e=>{if(!canClose())e.preventDefault();}} onClick={e=>{if(e.target===e.currentTarget)close();}}>
     <div className="fizlab-report-actions">
       <div><p>ФизЛаб</p><h2 id={titleId}>Отчёт по опыту</h2></div>
       <button type="button" className="fizlab-report-print" onClick={()=>window.print()}><Printer size={18} aria-hidden="true"/><span>Печать / PDF</span></button>
@@ -88,7 +89,7 @@ function ReportDialog({snapshot,onClose}:{snapshot:LabReportSnapshot;onClose:()=
       <footer className="fizlab-report-footer">Сформировано в ФизЛаб · Виртуальный опыт</footer>
     </article>
     <div className="fizlab-report-note">
-      <p>{saved===true?'Черновик сохранён в этом браузере для этих записей.':saved===false?'Браузер не сохраняет черновик. Сохраните PDF до закрытия.':'Правки сохраняются в браузере для этих записей, если доступно локальное хранилище.'} Чтобы получить PDF, выберите «Сохранить как PDF» в окне печати.</p>
+      <p role={saved===false?'alert':'status'}>{saved===true?'Черновик сохранён в этом браузере для этих записей.':saved===false?'Браузер не сохраняет черновик. Сохраните PDF до закрытия.':'Правки сохраняются в браузере для этих записей, если доступно локальное хранилище.'} Чтобы получить PDF, выберите «Сохранить как PDF» в окне печати.</p>
       <button type="button" className="fizlab-report-clear" onClick={()=>{if(window.confirm('Вернуть первоначальный текст отчёта?'))clearDraft();}}>Сбросить текст отчёта</button>
     </div>
   </dialog>,document.body);

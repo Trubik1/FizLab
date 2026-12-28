@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import {
   computePendulumMetrics,
   type PendulumMetrics,
@@ -24,6 +24,7 @@ interface PendulumCanvasProps {
   onTelemetry?: (data: PendulumTelemetry, angleDegSample: number) => void;
   onCycleComplete?: (crossingS: number) => void;
   onDisturbance?: () => void;
+  onReleaseAmplitude?: (angleRad:number) => void;
 }
 
 function drawVector(
@@ -90,6 +91,7 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
   onTelemetry,
   onCycleComplete,
   onDisturbance,
+  onReleaseAmplitude,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -133,7 +135,7 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
   });
 
   const lastReset = useRef(resetSignal);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (resetSignal !== lastReset.current) {
       lastReset.current = resetSignal;
       simRef.current = {
@@ -380,6 +382,7 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
     if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
     dragRef.current.active = false;
     dragRef.current.pointerId = null;
+    onReleaseAmplitude?.(simRef.current.angleRad);
     labAudio.playPluck();
   };
 

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadReportDraft,mergeReportDraft,saveReportDraft } from '../src/components/common/reportDraft.ts';
+import { loadReportDraft,mergeReportDraft,saveReportDraft,reportEvidence,reportDraftKey } from '../src/components/common/reportDraft.ts';
 import { modeChangeMayDiscard, presetMayDiscard, hasRecordedWork } from '../src/components/common/protectMeasurements.ts';
 const snapshot={meta:{id:'lever'},mode:'labwork',goal:'Равновесие',formula:'M=mgl',tables:[{rows:[['3','0,4','Равновесие']]}],readings:[],answers:[],recordedCount:1,accepted:false};
-const storage=()=>{const state=new Map();return {getItem:key=>state.get(key)??null,setItem:(key,value)=>state.set(key,value)}};
+const storage=()=>{const state=new Map();return {getItem:key=>state.get(key)??null,setItem:(key,value)=>state.set(key,value),removeItem:key=>state.delete(key)}};
 test('draft survives closing/reopening with identical data, never carries to changed measurements or another mode',()=>{
  const local=storage(),draft={name:'Ученик',calculation:'Мой расчёт',conclusion:'Мой вывод'};
  assert.equal(saveReportDraft(snapshot,draft,local),true);
@@ -53,4 +53,41 @@ test('failed storage merges preserve unsaved local edits and allow retrying thos
  const local=storage();saveReportDraft(snapshot,{name:'Другой ученик',calculation:'',conclusion:'Новый вывод'},local);
  const retry=mergeReportDraft(snapshot,first.draft,{calculation:'Новое',name:'Локальный ученик'},local);
  assert.deepEqual(retry.draft,{name:'Локальный ученик',calculation:'Новое',conclusion:'Новый вывод'});
+});
+
+
+test('different report evidence stays independently saved despite edits and reset in older tab',()=>{
+ const local=storage(), changed={...snapshot,tables:[{rows:[['3','0,3','Наклон'],['3','0,4','Равновесие']]}]};
+ const old=mergeReportDraft(snapshot,loadReportDraft(snapshot,local),{name:'Старый отчёт'},local);
+ const fresh=mergeReportDraft(changed,loadReportDraft(changed,local),{name:'Новый отчёт',conclusion:'Новый вывод'},local);
+ assert.notEqual(reportDraftKey(snapshot),reportDraftKey(changed));
+ assert.equal(fresh.saved,true);
+ assert.equal(mergeReportDraft(snapshot,old.draft,{calculation:'Старый расчёт'},local).saved,true);
+ assert.deepEqual(loadReportDraft(changed,local),fresh.draft);
+ assert.equal(loadReportDraft(snapshot,local).calculation,'Старый расчёт');
+ assert.equal(saveReportDraft(snapshot,{name:'',calculation:'',conclusion:''},local),true);
+ assert.deepEqual(loadReportDraft(changed,local),fresh.draft);
+});
+test('v1 report text is migrated only on matching evidence, not discarded on failed save or revived after reset',()=>{
+ const local=storage(), original={name:'Имя из v1',calculation:'Расчёт v1',conclusion:'Вывод v1'};
+ const oldKey='fizlab:report:1:lever:labwork';
+ local.setItem(oldKey,JSON.stringify({evidence:reportEvidence(snapshot),draft:original}));
+ const changed={...snapshot,tables:[{rows:[['3','0,5','Наклон']]}]};
+ assert.deepEqual(loadReportDraft(snapshot,local),original);
+ assert.equal(loadReportDraft(changed,local).name,'');
+ const full={...local,setItem(){throw new Error('quota')}};
+ assert.equal(mergeReportDraft(snapshot,original,{calculation:'Новое'},full).saved,false);
+ assert.deepEqual(loadReportDraft(snapshot,local),original);
+ assert.equal(mergeReportDraft(snapshot,original,{calculation:'Новое'},local).saved,true);
+ assert.equal(loadReportDraft(snapshot,local).calculation,'Новое');
+ assert.equal(local.getItem(oldKey),null);
+ // A legacy entry for other evidence must not be discarded.
+ local.setItem(oldKey,JSON.stringify({evidence:reportEvidence(changed),draft:original}));
+ assert.equal(saveReportDraft(snapshot,{name:'',calculation:'',conclusion:''},local),true);
+ assert.deepEqual(loadReportDraft(snapshot,local),{name:'',calculation:'',conclusion:''});
+ assert.deepEqual(loadReportDraft(changed,local),original);
+});
+test('a silently ignored report write is not reported as saved',()=>{
+ const local={getItem:()=>null,setItem:()=>{}};
+ assert.equal(saveReportDraft(snapshot,{name:'Несохранённое имя',calculation:'',conclusion:''},local),false);
 });

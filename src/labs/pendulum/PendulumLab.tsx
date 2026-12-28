@@ -2,7 +2,7 @@ import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { pendulum as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useCallback, useRef, useState } from 'react';
-import { emptyMeasurement, measuredPeriod, registerCrossing, startMeasurement, stopMeasurement, tickMeasurement, TARGET_CYCLES, type PendulumRecord } from '../../physics/pendulumMeasurement';
+import { emptyMeasurement, measuredPeriod, registerCrossing, startMeasurement, stopMeasurement, tickMeasurement, TARGET_CYCLES, type PendulumRecord, type PendulumSetup, MAX_RELEASE_ANGLE_DEG, releaseAmplitudeDeg, knownPendulumAmplitude, validMeasurementSetup, samePendulumSetup, recordMatchesPendulumSetup, guidedPendulumReference } from '../../physics/pendulumMeasurement';
 import { Activity, Play, Plus, RotateCcw, Square, Timer, Trash2, X } from 'lucide-react';
 import { completeLabPeriod } from '../../physics/pendulumMeasurement';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
@@ -11,6 +11,7 @@ import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import type { PendulumParams } from '../../physics/pendulum';
 import { labAudio } from '../../utils/sound';
+import type { DraftSchema } from '../../utils/savedLabStorage';
 import type { LabMode, LabPreset } from '../types';
 import { PendulumCanvas, type PendulumTelemetry } from './PendulumCanvas';
 
@@ -32,11 +33,18 @@ const PENDULUM_PRESETS: LabPreset[] = [
   },
 ];
 
+// New rows retain amplitude; older rows remain readable but their unknown angle
+// is not guessed from a current control setting or an observed period.
+const pendulumRecordsSchema:DraftSchema={array:{object:{
+  id:'number',lengthM:'number',massGrams:'number',cycles:'number',elapsedS:'number',measuredPeriodS:'number',
+  initialAngleDeg:{number:[0,MAX_RELEASE_ANGLE_DEG]}
+},optional:['initialAngleDeg']}};
+
 export const PendulumLab: React.FC = () => {
   const [mode, setMode] = useSavedLabState<LabMode>('pendulum','mode','free',draftSchemas.mode);
   const [lengthM, setLengthM] = useSavedLabState<number>('pendulum','lengthM',0.8,draftSchemas.lengthM);
   const [massGrams, setMassGrams] = useSavedLabState<number>('pendulum','massGrams',200,draftSchemas.massGrams);
-  const [initialAngleDeg, setInitialAngleDeg] = useSavedLabState<number>('pendulum','initialAngleDeg',15,draftSchemas.initialAngleDeg);
+  const [initialAngleDeg, setInitialAngleDeg] = useSavedLabState<number>('pendulum','initialAngleDeg',15,{number:[0,MAX_RELEASE_ANGLE_DEG]});
   const [showVectors, setShowVectors] = useState<boolean>(true);
   const [timeScale, setTimeScale] = useState<number>(1);
   const [isPaused, setIsPaused] = useState<boolean>(false);
@@ -44,10 +52,17 @@ export const PendulumLab: React.FC = () => {
   const [chartView, setChartView] = useState<'angle' | 'energy'>('angle');
 
   const [measurement, setMeasurement] = useState(emptyMeasurement);
+  const [measurementSetup,setMeasurementSetup]=useState<PendulumSetup|null>(null);
+  const setup={lengthM,massGrams,initialAngleDeg};
+  const setupValid=validMeasurementSetup(setup,mode==='labwork');
+  const matchingRun=measurementSetup!==null&&samePendulumSetup(measurementSetup,setup);
+  // React retries this render before committing it. A storage event changing
+  // the setup invalidates the run immediately, even when it came from another tab.
+  if(measurementSetup&&!matchingRun){setMeasurement(emptyMeasurement());setMeasurementSetup(null);}
   const stopwatchRunning = measurement.phase === 'waiting' || measurement.phase === 'running';
   const stopwatchS = measurement.elapsedS;
   const cycleCount = measurement.cycles;
-  const measuredT = mode==='labwork'?completeLabPeriod(measurement):measuredPeriod(measurement);
+  const measuredT = !matchingRun||!setupValid?null:mode==='labwork'?completeLabPeriod(measurement):measuredPeriod(measurement);
 
   const params: PendulumParams = {
     lengthM,
@@ -70,15 +85,19 @@ export const PendulumLab: React.FC = () => {
 
   const [samples, setSamples] = useState<{ angle: number; time: number }[]>([]);
   const lastSampleTime = useRef(-1);
-  const [freeRecords, setFreeRecords] = useSavedLabState<PendulumRecord[]>('pendulum','records',[],draftSchemas.records);
-  const [labRecords, setLabRecords] = useSavedLabState<PendulumRecord[]>('pendulum','labRecords',[],draftSchemas.records);
-  const records = mode==='labwork'?labRecords:freeRecords;
+  const [freeRecords, setFreeRecords] = useSavedLabState<PendulumRecord[]>('pendulum','records',[],pendulumRecordsSchema);
+  const [labRecords, setLabRecords] = useSavedLabState<PendulumRecord[]>('pendulum','labRecords',[],pendulumRecordsSchema);
+  const journal = mode==='labwork'?labRecords:freeRecords;
   const setRecords = mode==='labwork'?setLabRecords:setFreeRecords;
-  const recordedPeriod = labRecords.find(r=>r.cycles===TARGET_CYCLES && r.lengthM===lengthM && r.massGrams===massGrams && Number.isFinite(r.elapsedS) && r.elapsedS>0);
-  const workPeriod = recordedPeriod ? recordedPeriod.elapsedS/TARGET_CYCLES : null;
+  const records = journal.filter(r=>knownPendulumAmplitude(r)&&(mode!=='labwork'||recordMatchesPendulumSetup(r,setup)));
+  const archive = journal.filter(r=>!knownPendulumAmplitude(r));
+  const otherSeries = mode==='labwork'?journal.filter(r=>knownPendulumAmplitude(r)&&!recordMatchesPendulumSetup(r,setup)):[];
+  const workPeriod=guidedPendulumReference(labRecords,setup);
+  const clearCurrentRecords=()=>setRecords(prev=>prev.filter(r=>!knownPendulumAmplitude(r)||(mode==='labwork'&&!recordMatchesPendulumSetup(r,setup))));
 
   const resetMeasurement = useCallback(() => {
     setMeasurement(emptyMeasurement());
+    setMeasurementSetup(null);
   }, []);
 
   const handleTelemetry = useCallback((data: PendulumTelemetry, angleSample: number) => {
@@ -115,18 +134,18 @@ export const PendulumLab: React.FC = () => {
   };
 
   const handleAddRecord = (): void => {
-    if (measuredT === null) return;
+    if (measuredT === null || !measurementSetup) return;
     labAudio.playRecord();
     setRecords((prev) => [
       {
         id: Date.now(),
-        lengthM,
-        massGrams,
+        ...measurementSetup,
         cycles: cycleCount,
-        elapsedS: measurement.completeElapsedS,
-        measuredPeriodS: measuredT,
+        elapsedS: Number(measurement.completeElapsedS.toFixed(3)),
+        measuredPeriodS: Number(measurement.completeElapsedS.toFixed(3))/cycleCount,
       },
-      ...prev.slice(0, 9),
+      ...prev.filter(r=>knownPendulumAmplitude(r)).slice(0, 49),
+      ...prev.filter(r=>!knownPendulumAmplitude(r)),
     ]);
   };
 
@@ -167,7 +186,7 @@ export const PendulumLab: React.FC = () => {
               labAudio.playClick();
               setIsPaused(false);
               resetMeasurement();
-              if(mode==='labwork')setLabRecords([]);
+              if(mode==='labwork')clearCurrentRecords();
               setSamples([]);
               setResetSignal((n) => n + 1);
             }}
@@ -184,6 +203,7 @@ export const PendulumLab: React.FC = () => {
               onTelemetry={handleTelemetry}
               onCycleComplete={handleCycleComplete}
               onDisturbance={resetMeasurement}
+              onReleaseAmplitude={angleRad=>{setInitialAngleDeg(releaseAmplitudeDeg(angleRad));resetMeasurement();setSamples([]);}}
             />
           </div>
 
@@ -290,9 +310,15 @@ export const PendulumLab: React.FC = () => {
                 type="button"
                 onClick={() => {
                   labAudio.playClick();
-                  setMeasurement((current) => stopwatchRunning ? stopMeasurement(current) : startMeasurement());
+                  if(stopwatchRunning){setMeasurement(stopMeasurement);return;}
+                  if(!setupValid)return;
+                  // Re-release from the selected (or dragged) amplitude so a
+                  // measurement cannot silently start from a much damped swing.
+                  setMeasurementSetup(setup);setMeasurement(startMeasurement());
+                  setResetSignal(n=>n+1);setSamples([]);setIsPaused(false);
                 }}
-                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition ${
+                disabled={!stopwatchRunning&&!setupValid}
+                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition disabled:opacity-50 disabled:cursor-not-allowed ${
                   stopwatchRunning
                     ? 'bg-amber-600 hover:bg-amber-700'
                     : 'bg-emerald-600 hover:bg-emerald-700'
@@ -322,6 +348,8 @@ export const PendulumLab: React.FC = () => {
               </button>
             </div>
           </div>
+          <p className="mt-2 text-xs text-slate-600">Старт заново отпускает груз с выбранной начальной амплитудой {initialAngleDeg.toFixed(1)}°; так каждый замер воспроизводим. {mode==='labwork'?'Для проверки формулы малых углов допустимо 3–15°.':'Большие углы удобно исследовать отдельно.'}</p>
+          {!setupValid&&<p role="status" className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">{mode==='labwork'?'Установите начальную амплитуду 3–15° для проверки формулы малых углов. Большие углы доступны в свободном опыте.':'Установите начальную амплитуду не менее 3° для секундомера.'}</p>}
           {measuredT !== null && (
             <p className="mt-2 rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-800">
               {mode==='labwork' ? `Замер завершён: ${cycleCount} колебаний за ${measurement.completeElapsedS.toFixed(3)} с. Найдите период t/N.` : <>Измерено T = {measuredT.toFixed(3)} с; T₀ = {m.periodTheoreticalS.toFixed(3)} с.
@@ -354,7 +382,7 @@ export const PendulumLab: React.FC = () => {
                   value={lengthM}
                   onChange={(e) => {
                     const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 0.1) { setLengthM(Math.min(v, 3)); resetMeasurement(); setSamples([]); }
+                    if (Number.isFinite(v) && v >= 0.15) { setLengthM(Math.min(v, 2.5)); resetMeasurement(); setSamples([]); }
                   }}
                   className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
                 />
@@ -381,7 +409,7 @@ export const PendulumLab: React.FC = () => {
                   value={massGrams}
                   onChange={(e) => {
                     const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 10) { setMassGrams(Math.min(v, 3000)); resetMeasurement(); }
+                    if (Number.isFinite(v) && v >= 20) { setMassGrams(Math.min(v, 2000)); resetMeasurement(); }
                   }}
                   className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700"
                 />
@@ -399,14 +427,14 @@ export const PendulumLab: React.FC = () => {
 
             <div>
               <div className="mb-1 flex justify-between">
-                <span className="font-semibold text-slate-700">Начальный угол α₀ (°)</span>
-                <span className="font-mono-tech font-bold text-sky-700">{initialAngleDeg}°</span>
+                <span className="font-semibold text-slate-700">Начальная амплитуда α₀ (°)</span>
+                <span className="font-mono-tech font-bold text-sky-700">{initialAngleDeg.toFixed(1)}°</span>
               </div>
               <input aria-label="Начальный угол, °"
                 type="range"
-                min={3}
-                max={45}
-                step={1}
+                min={0}
+                max={MAX_RELEASE_ANGLE_DEG}
+                step={0.1}
                 value={initialAngleDeg}
                 onChange={(e) => {
                   setInitialAngleDeg(Number(e.target.value));
@@ -440,19 +468,19 @@ export const PendulumLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel automaticSteps={[lengthM>0,workPeriod!==null,false]} automaticAnswerStep
-            goal="Измерить период колебаний нитяного маятника с помощью секундомера и проверить формулу T = 2π√(l/g)."
+          <LabWorkPanel automaticSteps={[setupValid,workPeriod!==null,false]} automaticAnswerStep
+            goal="Измерить период колебаний нитяного маятника с помощью секундомера и сравнить его с приближением малых углов T₀ = 2π√(l/g)."
             steps={[
-              'Длина нити задана. Для точного сравнения с формулой рекомендуем небольшой угол (10–15°).',
+              'Установите начальную амплитуду 3–15°: только при малых углах сравниваем период с формулой T₀.',
               'Нажмите «Старт», дождитесь автоматического замера N = 10 полных колебаний и добавьте его в таблицу.',
-              'Вычислите период T = t / N и введите результат ниже для проверки погрешности.',
+              'Вычислите период T = t / N и проверьте результат. Сравните с T₀ = 2π√(l/g) в выводе отчёта.',
             ]}
             targetLabel="Период колебаний маятника T"
             targetUnit="с"
             referenceValue={workPeriod ?? 0}
-            disabledReason={workPeriod === null ? "Измерьте 10 полных колебаний и добавьте их в таблицу." : undefined}
-            tolerancePercent={5}
-            hintText="Разделите измеренное время t на число полных колебаний N. Формула 2π√(l/g) — приближение для малых углов."
+            disabledReason={!setupValid?'Проверка формулы требует начальной амплитуды 3–15°.':workPeriod===null?'Измерьте 10 полных колебаний при текущей амплитуде и добавьте их в таблицу.':undefined}
+            tolerancePercent={1}
+            hintText="Разделите измеренное время t на число полных колебаний N и округлите до сотых секунды. Формула 2π√(l/g) — приближение для малых углов."
           />
         )}
 
@@ -475,7 +503,7 @@ export const PendulumLab: React.FC = () => {
                    aria-label="Очистить таблицу" type="button"
                   onClick={() => {
                     labAudio.playClick();
-                    setRecords([]);
+                    clearCurrentRecords();
                   }}
                   title="Очистить всё"
                   className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-red-600"
@@ -487,7 +515,7 @@ export const PendulumLab: React.FC = () => {
           </div>
 
           <div className="overflow-x-auto">
-            <MeasurementTable labId="pendulum" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="pendulum" mode={mode} recordCount={records.length} contextLabel={mode==='labwork'?`Начальная амплитуда ${initialAngleDeg.toFixed(1)}°; проверка приближения малых углов (3–15°)`:'Начальная амплитуда записана в каждой строке; приближение малых углов применимо при 3–15°'} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">l, м</th>
@@ -495,13 +523,14 @@ export const PendulumLab: React.FC = () => {
                   <th className="py-1 pr-2">N</th>
                   <th className="py-1 pr-2">t, с</th>
                   <th className="py-1 pr-2">T, с</th>
+                  <th className="py-1 pr-2">α₀, °</th>
                   <th className="py-1 text-right">×</th>
                 </tr>
               </thead>
               <tbody className="font-mono-tech divide-y divide-slate-100">
                 {records.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-4 text-center font-sans text-slate-400">
+                    <td colSpan={7} className="py-4 text-center font-sans text-slate-400">
                       Сначала выполните замер секундомером, затем добавьте результат
                     </td>
                   </tr>
@@ -511,10 +540,11 @@ export const PendulumLab: React.FC = () => {
                       <td className="py-1 pr-2">{r.lengthM.toFixed(2)}</td>
                       <td className="py-1 pr-2">{r.massGrams}</td>
                       <td className="py-1 pr-2">{r.cycles}</td>
-                      <td className="py-1 pr-2">{r.elapsedS.toFixed(2)}</td>
+                      <td className="py-1 pr-2">{r.elapsedS.toFixed(3)}</td>
                       <td className="py-1 pr-2 font-semibold text-emerald-600">
-                        {mode==='labwork'?'—':r.measuredPeriodS.toFixed(2)}
+                        {mode==='labwork'?'—':r.measuredPeriodS.toFixed(3)}
                       </td>
+                      <td className="py-1 pr-2">{r.initialAngleDeg!.toFixed(1)}</td>
                       <td className="py-1 text-right">
                         <button
                            aria-label="Удалить замер" type="button"
@@ -533,6 +563,22 @@ export const PendulumLab: React.FC = () => {
               </tbody>
             </MeasurementTable>
           </div>
+          {otherSeries.length>0&&<details className="mt-3 rounded-lg border border-slate-200 p-2 text-xs">
+            <summary className="cursor-pointer font-semibold">Другие серии ({otherSeries.length})</summary>
+            <p className="my-2 text-slate-600">Эти замеры получены при других настройках и не входят в текущую работу. Верните соответствующие параметры для сравнения.</p>
+            <div className="overflow-x-auto"><MeasurementTable labId="pendulum-other-series" mode="labwork" recordCount={otherSeries.length} omitLastColumn={false} includeInReport={false} contextLabel="Другие серии, не текущая работа" className="w-full text-left text-xs tabular-nums">
+              <thead><tr className="border-b border-slate-200"><th>l, м</th><th>m, г</th><th>N</th><th>t, с</th><th>α₀, °</th></tr></thead>
+              <tbody>{otherSeries.map((r)=><tr data-measurement-row="true" key={r.id}><td>{r.lengthM.toFixed(2)}</td><td>{r.massGrams}</td><td>{r.cycles}</td><td>{r.elapsedS.toFixed(3)}</td><td>{r.initialAngleDeg!.toFixed(1)}</td></tr>)}</tbody>
+            </MeasurementTable></div>
+          </details>}
+          {archive.length>0&&<details className="mt-3 rounded-lg border border-slate-200 p-2 text-xs">
+            <summary className="cursor-pointer font-semibold">Архив прежней версии ({archive.length})</summary>
+            <p className="my-2 text-slate-600">Раньше начальная амплитуда не записывалась. Эти замеры сохранены, но не используются для проверки формулы или в текущем отчёте.</p>
+            <div className="overflow-x-auto"><MeasurementTable labId="pendulum-legacy" mode={mode} recordCount={archive.length} omitLastColumn={false} includeInReport={false} dataKind="legacy" contextLabel="Начальная амплитуда не записана, архив прежней версии" className="w-full text-left text-xs tabular-nums">
+              <thead><tr className="border-b border-slate-200"><th>l, м</th><th>m, г</th><th>N</th><th>t, с</th><th>T, с</th><th>α₀, °</th></tr></thead>
+              <tbody>{archive.map((r)=><tr data-measurement-row="true" key={r.id}><td>{r.lengthM.toFixed(2)}</td><td>{r.massGrams}</td><td>{r.cycles}</td><td>{r.elapsedS.toFixed(3)}</td><td>{r.measuredPeriodS.toFixed(3)}</td><td>Не записана</td></tr>)}</tbody>
+            </MeasurementTable></div>
+          </details>}
         </div>
       </aside>
     </div>

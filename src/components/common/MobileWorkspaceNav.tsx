@@ -109,6 +109,13 @@ export function MobileWorkspaceNav({ labId }: { labId: string }) {
       }
       go(el); return;
     }
+    // The stand shortcut targets the shared action strip, not a canvas
+    // underneath it. Collapse optional help only on an explicit stand jump.
+    if(id==='bench'){
+      const expanded=el.querySelector<HTMLButtonElement>('[data-workspace-guidance-toggle][aria-expanded="true"]');
+      if(expanded){expanded.click();requestAnimationFrame(()=>requestAnimationFrame(()=>go(el)));return;}
+      go(el);return;
+    }
     const card=el.closest<HTMLElement>('[data-workspace-advanced]');
     const reveal=card&&!isVisible(el);
     if(reveal)card.dispatchEvent(new CustomEvent(WORKSPACE_REVEAL_EVENT,{bubbles:true,detail:card.dataset.workspaceAdvanced}));

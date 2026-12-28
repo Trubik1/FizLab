@@ -30,7 +30,7 @@ export interface LabReportSnapshot {
 export const REPORT_FORMULAS: Readonly<Record<string, string>> = {
   archimedes: 'Fₐ = P₀ − P, где P₀ и P — показания динамометра в воздухе и в жидкости. Сравните результаты при 50% и 100% погружения.',
   hooke: 'k = F/Δx (Δx в метрах). Найдите k для каждого записанного замера и вычислите среднее.',
-  pendulum: 'T = t/N, где t — измеренное время N полных колебаний.',
+  pendulum: 'T = t/N, где t — измеренное время N полных колебаний. T₀ = 2π√(l/g) — приближение малых углов; для проверки используйте начальную амплитуду 3–15°. При больших амплитудах период отличается от T₀.',
   collisions: 'P = m₁v₁ + m₂v₂. Учтите знаки скоростей; сравните суммарные импульсы до и после удара.',
   incline: 'η = Aпол/Aзатр · 100%. Для подъёма тела Aпол = mgh, Aзатр = F·s.',
   lever: 'M = m·g·l; при равновесии M₁ = M₂. Используйте измеренное плечо и массу груза, g = 9,81 м/с².',
@@ -266,7 +266,14 @@ export function suggestedCalculation(s:LabReportSnapshot):string {
       return show('M₂ = ',[cell(balanced,0),cell(balanced,1)],([m,l])=>`${fmt(m)} · 9,81 · ${fmt(l)} ≈ ${fmt(m*9.81*l,2)} Н·м`);
     }
     case 'hooke':return first?show('Для записанного замера: k = ',[cell(first,1),cell(first,2)],([f,x])=>x>0?`${fmt(f)} / (${fmt(x)} · 0,01) ≈ ${fmt(f*100/x,2)} Н/м`:'') : '';
-    case 'pendulum':return first?show('Для записанного замера: T = ',[cell(first,3),cell(first,2)],([seconds,n])=>n>0?`${fmt(seconds)} / ${fmt(n)} ≈ ${fmt(seconds/n)} с`:'') : '';
+    case 'pendulum':{
+      if(!first)return '';
+      return show('',[cell(first,3),cell(first,2),cell(first,0),cell(first,5)],([seconds,n,length,angle])=>{
+        if(n<=0||length<=0||angle<3||angle>15)return '';
+        const period=seconds/n,small=2*Math.PI*Math.sqrt(length/9.81);
+        return `При α₀ = ${fmt(angle,1)}°: T = ${fmt(seconds)} / ${fmt(n)} ≈ ${fmt(period)} с.\nT₀ = 2π√(${fmt(length)} / 9,81) ≈ ${fmt(small)} с.\nОтносительное отклонение ≈ ${fmt(Math.abs(period-small)/small*100,2)}%.`;
+      });
+    }
     case 'circuits':{
       const open=rows.find(r=>r[0]==='Разомкн.');const closed=rows.find(r=>r[0]==='Замкн.'&&(cell(r,2)??0)>0);if(!open||!closed)return '';
       return show('Для записанного замера: r = ',[cell(open,3),cell(closed,3),cell(closed,2)],([e,u,i])=>`(${fmt(e)} − ${fmt(u)}) / ${fmt(i)} ≈ ${fmt((e-u)/i,2)} Ом`);

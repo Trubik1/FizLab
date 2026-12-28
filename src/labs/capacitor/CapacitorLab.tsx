@@ -475,7 +475,7 @@ export const CapacitorLab: React.FC = () => {
               )}
             </div>
           </div>
-          <div className="overflow-x-auto"><MeasurementTable labId="capacitor" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums">
+          <div className="overflow-x-auto"><MeasurementTable labId="capacitor" mode={mode} recordCount={records.length} contextLabel={`Площадь пластин S = ${areaCm2} см²; относительная диэлектрическая проницаемость εᵣ = ${epsilonR}`} className="w-full text-left text-xs tabular-nums">
             <thead>
               <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                 <th className="py-1">d, мм</th>

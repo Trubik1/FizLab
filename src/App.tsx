@@ -9,6 +9,7 @@ import { WorkDraftProvider } from './components/common/LabWorkPanel';
 import { MobileWorkspaceNav } from './components/common/MobileWorkspaceNav';
 import { WorkspaceExperience } from './components/common/WorkspaceExperience';
 import { LabReportButton } from './components/common/LabReport';
+import { DraftStorageWarning } from './components/DraftStorageWarning';
 import { labStartTips } from './components/common/labStartTips';
 import { LAB_REGISTRY } from './labs/registry';
 import { labAudio } from './utils/sound';
@@ -136,6 +137,7 @@ export function App() {
           {!visibleLabs.length && <p className="workspace-empty" role="status">Ничего не найдено</p>}
         </nav>
       </dialog>}
+      <DraftStorageWarning/>
       <main ref={mainRef} className={activeLab ? "workspace-main" : ""}>
         <Activity mode={activeLabId===null?'visible':'hidden'}>
           <div data-catalog><HomeCatalog onSelectLab={openLab}/></div>

@@ -346,7 +346,7 @@ export const PhotoelectricLab: React.FC = () => {
           </div>
           <p className="mb-2 text-xs text-slate-600">Замеры относятся к текущим λ, материалу катода и интенсивности.</p>
           <div className="overflow-x-auto">
-            <MeasurementTable labId="photoelectric" mode={mode} recordCount={activeRecords.length} contextLabel={`Интенсивность: ${intensityPct}%`} className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="photoelectric" mode={mode} recordCount={activeRecords.length} contextLabel={mode==='free'?`Интенсивность: ${intensityPct}%; работа выхода катода A = ${effectiveWork.toFixed(2)} эВ`:`Интенсивность: ${intensityPct}%; работа выхода катода неизвестна`} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">λ, нм</th>
