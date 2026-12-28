@@ -29,13 +29,18 @@ function Slider({label,value,min,max,step,unit,onChange}:{label:string;value:num
   <input aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={e=>onChange(Number(e.target.value))} className="mt-2 h-2 w-full cursor-pointer accent-sky-600"/>
  </label>;
 }
-function AngleMeter({rays,lo,hi,reticle,target,enabled}:{rays:PrismRay[];lo:number;hi:number;reticle:number;target:Target;enabled:boolean}){
+function AngleMeter({rays,lo,hi,reticle,target,enabled,onChange}:{rays:PrismRay[];lo:number;hi:number;reticle:number;target:Target;enabled:boolean;onChange?:(value:number)=>void}){
+ const pointer=useRef<number|null>(null);
+ const move=(e:React.PointerEvent<SVGSVGElement>)=>{const rect=e.currentTarget.getBoundingClientRect();if(!onChange||rect.width<=0)return;const viewX=(e.clientX-rect.left)*360/rect.width;onChange(Math.round(Math.max(lo,Math.min(hi,lo+(viewX-16)/328*(hi-lo)))*10)/10);};
+ const end=(e:React.PointerEvent<SVGSVGElement>)=>{if(pointer.current!==e.pointerId)return;pointer.current=null;if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);};
  const map=(v:number)=>16+(v-lo)/(hi-lo)*328;
  const red=rays.find(r=>r.wavelengthNm===RED_NM)!,violet=rays.find(r=>r.wavelengthNm===VIOLET_NM)!;
  const passing=rays.filter(r=>r.deviationDeg!==null);
  const tickStep=(hi-lo)>40?10:(hi-lo)>14?5:(hi-lo)>6?2:1;
  const first=Math.ceil(lo/tickStep)*tickStep;
- return <svg role="img" aria-label={enabled?'Калиброванный угломер. Цветные линии показывают реальные направления лучей; белый визир перемещается.':'Нет проходящих лучей на угломере'} viewBox="0 0 360 94" className="block w-full">
+ return <svg role="img" aria-label={enabled?'Калиброванный угломер. Цветные линии показывают реальные направления лучей; белый визир перемещается.':'Нет проходящих лучей на угломере'} viewBox="0 0 360 94" className={`block w-full ${onChange?'cursor-ew-resize touch-none select-none':''}`}
+   onPointerDown={e=>{if(!onChange||pointer.current!==null||e.button!==0)return;pointer.current=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);move(e);}}
+   onPointerMove={e=>{if(pointer.current===e.pointerId)move(e);}} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
    <rect width="360" height="94" rx="8" fill="#142838"/>
    <rect x="13" y="27" width="334" height="37" rx="4" fill="#0b1928" stroke="#3d6174"/>
    {enabled&&passing.map(r=><line key={r.wavelengthNm} x1={map(r.deviationDeg!)} x2={map(r.deviationDeg!)} y1="29" y2="61" stroke={wavelengthColor(r.wavelengthNm)} opacity=".58" strokeWidth=".9"/>)}
@@ -114,7 +119,8 @@ export const DispersionLab:React.FC=()=>{
     <div className="mb-3 grid grid-cols-2 gap-2">
      {(Object.keys(TARGETS) as Target[]).map(key=><button type="button" key={key} aria-pressed={key===target} onClick={()=>setTarget(key)} className={`min-h-10 rounded-lg border px-2 text-xs font-bold ${key===target?'border-sky-600 bg-sky-50':'border-slate-200 bg-white'}`}><span aria-hidden="true" className="mr-1 inline-block size-2 rounded-full" style={{background:TARGETS[key].css}}/>{TARGETS[key].label} {TARGETS[key].nm} нм</button>)}
     </div>
-    <AngleMeter rays={rays} lo={lo} hi={hi} reticle={reticle} target={target} enabled={values.length>0}/>
+    <AngleMeter rays={rays} lo={lo} hi={hi} reticle={reticle} target={target} enabled={values.length>0} onChange={targetRay.deviationDeg!==null?setCursor:undefined}/>
+    {targetRay.deviationDeg!==null&&<p className="mt-1 text-[11px] text-slate-600">Передвиньте белый визир пальцем по шкале; ползунок ниже позволяет настроить угол точнее.</p>}
     <div className="mt-3 space-y-2">
       <label className="block">
        <span className="flex justify-between gap-2 text-xs font-bold text-slate-700"><span>Визир δ</span><output className="font-mono-tech text-sky-700">{reticle.toFixed(1)}°</output></span>

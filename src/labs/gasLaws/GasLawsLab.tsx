@@ -155,8 +155,9 @@ export const GasLawsLab: React.FC = () => {
           />
 
           <div className="min-h-[380px] flex-1 lg:min-h-[430px]">
-            <GasLawsCanvas metrics={metrics} timeScale={timeScale} isPaused={isPaused} showVectors={showVectors} volumeScaleL={volumeScaleL} />
+            <GasLawsCanvas metrics={metrics} timeScale={timeScale} isPaused={isPaused} showVectors={showVectors} volumeScaleL={volumeScaleL} onChangeVolume={process==='isothermal'?setVolumeL:undefined} />
           </div>
+          {process==='isothermal'&&<p id="piston-drag-tip" className="border-t border-slate-100 px-3 py-1.5 text-xs text-slate-600">Потяните поршень за синюю метку: объём и давление изменятся, температура останется постоянной.</p>}
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
             <div>

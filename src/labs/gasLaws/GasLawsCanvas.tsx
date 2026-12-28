@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { PistonRig3D,thermoBackground } from '../thermoVisual';
 import { type GasMetrics } from '../../physics/gasLaws';
 
@@ -8,6 +8,7 @@ interface GasLawsCanvasProps {
   isPaused: boolean;
   showVectors: boolean;
   volumeScaleL: number;
+  onChangeVolume?: (volumeL:number)=>void;
 }
 
 interface Molecule {
@@ -36,11 +37,20 @@ function createInitialMolecules(): Molecule[] {
 export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
   metrics,
   timeScale,
-  isPaused, showVectors, volumeScaleL,
+  isPaused, showVectors, volumeScaleL, onChangeVolume,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
+  const pistonRef=useRef<HTMLDivElement|null>(null);
+  const scaleRef=useRef(0);
+  const dragRef=useRef<{id:number;y:number;volume:number;litresPerPixel:number}|null>(null);
+  const [dragging,setDragging]=useState(false);
+  const finish=(e:React.PointerEvent<HTMLDivElement>)=>{
+    if(dragRef.current?.id!==e.pointerId)return;
+    dragRef.current=null;setDragging(false);
+    if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
+  };
   const metricsRef = useRef(metrics);
   const timeScaleRef = useRef(timeScale);
   const isPausedRef = useRef(isPaused);
@@ -116,7 +126,14 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
       }
 
       thermoBackground(ctx,width,height);
-      rig.render(ctx,width,height,{volumeL:cur.volumeL,maxVolumeL:displayRef.current.volumeScaleL,pressureKpa:cur.pressureKpa,temperatureK:cur.temperatureK,particles:moleculesRef.current.slice(0,Math.round(cur.moles/.08*moleculesRef.current.length)),showLabels:displayRef.current.showVectors});
+      const piston=rig.render(ctx,width,height,{volumeL:cur.volumeL,maxVolumeL:displayRef.current.volumeScaleL,pressureKpa:cur.pressureKpa,temperatureK:cur.temperatureK,particles:moleculesRef.current.slice(0,Math.round(cur.moles/.08*moleculesRef.current.length)),showLabels:displayRef.current.showVectors});
+      if(piston&&pistonRef.current){
+        const el=pistonRef.current;
+        scaleRef.current=displayRef.current.volumeScaleL/(piston.min.y-piston.max.y);
+        el.style.left=`${Math.max(22,Math.min(width-22,piston.center.x))}px`;
+        el.style.top=`${Math.max(22,Math.min(height-22,piston.center.y))}px`;
+        el.style.visibility='visible';
+      }
       animId = requestAnimationFrame(render);
     };
 
@@ -130,6 +147,14 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
   return (
     <div ref={containerRef} className="relative h-full min-h-[370px] w-full select-none overflow-hidden">
       <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label="Газовый цилиндр с подвижным поршнем, манометром и термометром" />
+      {onChangeVolume&&<div ref={pistonRef} role="slider" tabIndex={0} aria-label="Поршень — объём газа" aria-describedby="piston-drag-tip" aria-orientation="vertical" aria-valuemin={.25} aria-valuemax={3} aria-valuenow={metrics.volumeL} aria-valuetext={`${metrics.volumeL.toFixed(2)} л`}
+        className={`absolute grid size-11 -translate-x-1/2 -translate-y-1/2 touch-none select-none place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-sky-400 ${dragging?'cursor-grabbing':'cursor-ns-resize'}`} style={{visibility:'hidden'}}
+        onPointerDown={e=>{if(dragRef.current||e.button!==0||!(scaleRef.current>0))return;dragRef.current={id:e.pointerId,y:e.clientY,volume:metrics.volumeL,litresPerPixel:scaleRef.current};e.currentTarget.setPointerCapture(e.pointerId);setDragging(true);}}
+        onPointerMove={e=>{const d=dragRef.current;if(!d||d.id!==e.pointerId)return;onChangeVolume(Math.round(Math.min(3,Math.max(.25,d.volume+(d.y-e.clientY)*d.litresPerPixel))*20)/20);}}
+        onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}
+        onKeyDown={e=>{const v=e.key==='Home'?.25:e.key==='End'?3:e.key==='ArrowUp'||e.key==='ArrowRight'?metrics.volumeL+.05:e.key==='ArrowDown'||e.key==='ArrowLeft'?metrics.volumeL-.05:null;if(v===null)return;e.preventDefault();onChangeVolume(Math.round(Math.min(3,Math.max(.25,v))*20)/20);}}>
+        <span aria-hidden="true" className={`grid size-7 place-items-center rounded-full border-2 border-white text-sm font-bold text-white shadow-md ${dragging?'bg-sky-800':'bg-sky-600'}`}>↕</span>
+      </div>}
     </div>
   );
 };

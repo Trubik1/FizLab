@@ -72,6 +72,22 @@ export const InclineLab: React.FC = () => {
   useEffect(()=>{viewRef.current={spatial,cameraTurn};},[spatial,cameraTurn]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const rampHandleRef = useRef<HTMLDivElement | null>(null);
+  const rampDragRef = useRef<{id:number;startY:number;startAngle:number;degreesPerPixel:number}|null>(null);
+  const [draggingRamp,setDraggingRamp]=useState(false);
+  const updateRampHandle=(x:number,y:number,width:number,height:number)=>{
+    const el=rampHandleRef.current;
+    if(el){el.style.left=`${Math.max(22,Math.min(width-22,x))}px`;el.style.top=`${Math.max(22,Math.min(height-22,y))}px`;el.style.visibility='visible';}
+  };
+  const moveRamp=(e:React.PointerEvent<HTMLDivElement>)=>{
+    const d=rampDragRef.current;if(!d||d.id!==e.pointerId)return;
+    setAngleDeg(Math.round(Math.min(60,Math.max(5,d.startAngle+(d.startY-e.clientY)*d.degreesPerPixel))));
+  };
+  const finishRamp=(e:React.PointerEvent<HTMLDivElement>)=>{
+    if(rampDragRef.current?.id!==e.pointerId)return;
+    rampDragRef.current=null;setDraggingRamp(false);
+    if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
+  };
   const motionRef = useRef<InclineState>(motion);
   const startMovingRef = useRef(false);
   const paramsRef = useRef({ physicalParams, showVectors, timeScale, isPaused });
@@ -125,7 +141,7 @@ export const InclineLab: React.FC = () => {
       last = now;
 
       const cur = paramsRef.current;
-      if (!cur.isPaused) motionRef.current = stepIncline(motionRef.current, cur.physicalParams, dt * cur.timeScale);
+      if (!cur.isPaused && !rampDragRef.current) motionRef.current = stepIncline(motionRef.current, cur.physicalParams, dt * cur.timeScale);
       const state = motionRef.current;
       const liveMetrics = computeIncline(cur.physicalParams, state.velocityMs);
       if (now - lastTelemetry > 75) {
@@ -133,7 +149,7 @@ export const InclineLab: React.FC = () => {
         setMotion({ ...state });
       }
 
-      if(viewRef.current.spatial){spatialIncline(ctx,width,height,cur.physicalParams,liveMetrics,state.distanceM,state.velocityMs,state.atEnd,cur.showVectors,viewRef.current.cameraTurn);animId=requestAnimationFrame(render);return;}
+      if(viewRef.current.spatial){const upper=spatialIncline(ctx,width,height,cur.physicalParams,liveMetrics,state.distanceM,state.velocityMs,state.atEnd,cur.showVectors,viewRef.current.cameraTurn);updateRampHandle(upper.x,upper.y,width,height);animId=requestAnimationFrame(render);return;}
       laboratoryBench(ctx,width,height);
 
       const rad = cur.physicalParams.angleDeg * Math.PI / 180;
@@ -145,6 +161,7 @@ export const InclineLab: React.FC = () => {
       const risePx = tan * runPx;
       const topX = baseRight;
       const topY = baseY - risePx;
+      updateRampHandle(topX,topY,width,height);
 
       // Adjustable laboratory ramp: a wooden contact surface on a metal support
       // and hinged base. The top edge is *exactly* the simulated slope.
@@ -364,9 +381,17 @@ export const InclineLab: React.FC = () => {
             <button type="button" aria-pressed={!spatial} onClick={()=>setSpatial(false)} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${!spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>Шкала и схема</button>
             {spatial&&<button type="button" aria-label="Повернуть 3D-стенд" onClick={()=>setCameraTurn(a=>a===0?-.63:0)} className="min-h-9 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700">Ракурс</button>}
           </div>
-          <div ref={containerRef} className="min-h-[360px] flex-1 lg:min-h-[410px]">
+          <div ref={containerRef} className="relative min-h-[360px] flex-1 lg:min-h-[410px]">
             <canvas role="img" aria-label="Брусок на наклонной плоскости с углом наклона, силами и направлением движения" ref={canvasRef} className="block h-full w-full" />
+            <div ref={rampHandleRef} role="slider" tabIndex={0} aria-label="Подъём края наклонной плоскости" aria-describedby="ramp-drag-tip" aria-orientation="vertical" aria-valuemin={5} aria-valuemax={60} aria-valuenow={angleDeg} aria-valuetext={`${angleDeg}°`}
+              className={`absolute grid size-11 -translate-x-1/2 -translate-y-1/2 touch-none select-none place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-sky-600 ${draggingRamp?'cursor-grabbing':'cursor-ns-resize'}`} style={{visibility:'hidden'}}
+              onPointerDown={e=>{if(rampDragRef.current||e.button!==0)return;const rect=containerRef.current?.getBoundingClientRect();rampDragRef.current={id:e.pointerId,startY:e.clientY,startAngle:angleDeg,degreesPerPixel:55/Math.max(80,(rect?.height??360)*.55)};e.currentTarget.setPointerCapture(e.pointerId);setDraggingRamp(true);labAudio.playClick();}}
+              onPointerMove={moveRamp} onPointerUp={finishRamp} onPointerCancel={finishRamp} onLostPointerCapture={finishRamp}
+              onKeyDown={e=>{const value=e.key==='Home'?5:e.key==='End'?60:e.key==='ArrowUp'||e.key==='ArrowRight'?angleDeg+1:e.key==='ArrowDown'||e.key==='ArrowLeft'?angleDeg-1:null;if(value===null)return;e.preventDefault();setAngleDeg(Math.min(60,Math.max(5,value)));}}>
+              <span aria-hidden="true" className={`grid size-7 place-items-center rounded-full border-2 border-white text-sm font-bold text-white shadow-md ${draggingRamp?'bg-sky-800':'bg-sky-600'}`}>↕</span>
+            </div>
           </div>
+          <p id="ramp-drag-tip" className="border-t border-slate-100 px-3 py-1.5 text-xs text-slate-600">Потяните за край с синей меткой вверх или вниз. Отпустите и наблюдайте движение бруска.</p>
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
             <div>
