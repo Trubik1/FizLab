@@ -303,3 +303,64 @@ body:has(.workspace-sidebar[open]) { overflow: hidden; }
  .guided-spectrum>div:first-child h3{font-size:18px;}
  .guided-spectrum>div:first-child>p:last-child{font-size:13px;line-height:1.4;margin-top:5px;}
 }
+
+/* These three stands have a dedicated, real recording action in the same
+   viewport as the interactive scene. Keep the detailed task and table below. */
+.wave-measure-strip,.lever-measure-strip,.diffraction-measure-strip {
+  background:var(--raised);border-bottom:1px solid var(--border);padding:8px 10px;
+  color:#e7edf7;font-size:12px;line-height:1.35;
+}
+.wave-measure-strip {display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:4px 10px;align-items:center;}
+.wave-measure-info{min-width:0}
+.wave-measure-progress{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--muted)}
+.wave-measure-progress strong{color:var(--accent);font-variant-numeric:tabular-nums}
+.wave-measure-reading{display:flex;flex-wrap:wrap;gap:3px 12px;color:#cdd8e8;font-size:11px}
+.wave-measure-reading strong{font-size:14px;font-variant-numeric:tabular-nums;color:#f1f6ff}
+.wave-measure-reading small{font-size:10px}
+.wave-record,.lever-record,.diffraction-record{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:44px;white-space:nowrap;font-size:12px}
+.wave-measure-message{grid-column:1/-1;color:#c0e8d8;font-size:11px;margin:0}
+.lever-fixed-readings,.diffraction-readings{display:flex;flex-wrap:wrap;gap:3px 12px;align-items:center;color:#bdc9d9}
+.lever-fixed-readings strong,.diffraction-readings strong,.lever-arm-control strong,.diffraction-distance strong{color:#f0f5ff;font-variant-numeric:tabular-nums}
+.lever-live-state{font-weight:650;color:#9be2ca}
+.lever-arm-control,.diffraction-distance{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:10px;margin-top:5px}
+.lever-record-row,.diffraction-record-status{display:flex;justify-content:space-between;align-items:center;gap:7px;margin-top:5px}
+.lever-record-row>div{flex:1}
+.lever-record-instruction,.diffraction-record-status{font-size:11px;color:var(--muted)}
+.lever-record-row .workspace-task-link,.diffraction-record-status .workspace-task-link{min-height:36px}
+.lever-record:disabled,.diffraction-record:disabled{background:#363a43;color:#b1b8c5}
+.diffraction-measure-row{display:flex;align-items:center;gap:6px;justify-content:space-between}
+.diffraction-edge-group{display:flex;gap:3px;min-width:0}
+.diffraction-edge-group button{border:1px solid var(--border);padding:6px 8px;min-height:42px;border-radius:6px;font-weight:650;font-size:11px;white-space:nowrap}
+.diffraction-edge-group button[aria-pressed=true]{border-color:#7188b1;background:#344362;color:#f4f7ff}
+.spectral-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px}
+.diffraction-readings{margin-top:5px;font-size:11px}
+.lever-basin{height:clamp(280px,42svh,360px);min-height:0;flex:none}
+.diffraction-basin{height:clamp(252px,42svh,340px)}
+/* Two-source experiment only: reserve space for its live meter without
+   shrinking the other modes. The full scene remains accessible by scrolling. */
+.wave-measure-host+.wave-basin[data-portrait=true]{max-height:max(280px,calc(100svh - 398px))}
+.wave-measure-host+.wave-basin[data-portrait=false]{max-height:max(280px,calc(100svh - 405px))}
+@media (max-width:750px){
+  .workspace-main [data-lab=lever] .lever-basin{height:clamp(230px,37svh,310px);min-height:0}
+  .workspace-main [data-lab=diffraction] .diffraction-basin{height:clamp(250px,33svh,305px)}
+  .workspace-main [data-lab=lever] .workspace-experience[data-experiment-mode=labwork] #lever-drag-help{padding-block:3px}
+  .workspace-main [data-lab=lever] .lever-task-button,.workspace-main [data-lab=diffraction] .diffraction-task-button{display:none}
+  .wave-measure-strip,.lever-measure-strip,.diffraction-measure-strip{padding:5px 7px;gap:3px 6px}
+  .wave-measure-reading{gap:2px 6px}
+  .wave-record,.lever-record,.diffraction-record{padding-inline:7px;min-height:42px;font-size:11px}
+  .lever-fixed-readings,.diffraction-readings{gap:2px 7px;font-size:11px}
+  .diffraction-edge-group button{padding-inline:5px}
+  .diffraction-record svg{display:none}
+  .diffraction-views{padding:4px 6px;gap:4px}
+  .diffraction-view-help{font-size:11px}
+  .diffraction-record-status{font-size:11px;margin-top:4px}
+}
+.wave-measure-message{min-height:1.35em}
+.wave-measure-host+.wave-basin[data-portrait=true]{max-height:max(260px,calc(100svh - 424px))}
+.wave-measure-host+.wave-basin[data-portrait=false]{max-height:max(270px,calc(100svh - 437px))}
+.diffraction-fine-button{color:var(--accent);border:1px solid var(--border);border-radius:6px;min-height:32px;padding:4px 8px;flex-shrink:0;font-weight:650}
+.diffraction-fine-controls{margin-top:5px;border-top:1px solid var(--border);padding-top:6px}
+@media (max-width:750px){
+ .diffraction-fine-button{min-height:36px;padding:4px 6px}
+ .workspace-main [data-lab=diffraction] .diffraction-basin{height:clamp(235px,32svh,305px)}
+}

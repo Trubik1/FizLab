@@ -69,7 +69,7 @@ export const OpticsLab: React.FC = () => {
       ...prev,
       [mode]: [
         ...prev[mode].filter((r) => r.lensF !== res.focalLengthCm),
-        ...(typeof update === 'function' ? update(records) : update),
+        ...(typeof update === 'function' ? update(prev[mode].filter(r=>r.lensF===res.focalLengthCm)) : update),
       ],
     }));
 

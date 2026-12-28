@@ -2,7 +2,7 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
-const dist = path.resolve('dist');
+const dist = path.resolve(process.argv[2] ?? 'dist');
 async function walk(dir, prefix = '') {
   const entries = await readdir(dir, { withFileTypes: true });
   const result = await Promise.all(entries.map(e => e.isDirectory()
@@ -13,11 +13,14 @@ async function walk(dir, prefix = '') {
 const files = (await walk(dist)).filter(f => f !== 'sw.js').sort();
 if (!files.includes('index.html')) throw new Error('Production index is missing');
 const hash = createHash('sha256');
+const digests = Object.create(null);
 for (const file of files) {
   hash.update(file + '\0');
-  hash.update(await readFile(path.join(dist, file)));
+  const bytes=await readFile(path.join(dist,file));
+  hash.update(bytes);
+  digests[file]=createHash('sha256').update(bytes).digest('hex');
 }
-hash.update('fizlab-core-optional-v1');
+hash.update('fizlab-core-optional-v2');
 const version = hash.digest('hex').slice(0, 20);
 const sw = `/* Generated from the production build. */
 const SCOPE = self.registration.scope;
@@ -27,15 +30,38 @@ const ASSETS = ${JSON.stringify(files)};
 const CORE = ASSETS.filter(file => !file.startsWith('previews/')).map(file => new URL(file, SCOPE).href);
 const OPTIONAL = ASSETS.filter(file => file.startsWith('previews/')).map(file => new URL(file, SCOPE).href);
 const URLS = new Set([...CORE, ...OPTIONAL]);
+const DIGESTS = Object.fromEntries(Object.entries(${JSON.stringify(digests)}).map(([file,digest])=>[new URL(file,SCOPE).href,digest]));
 const INDEX = new URL('index.html', SCOPE).href;
+
+async function matchesRelease(url,response) {
+  if(!response?.ok)return false;
+  try {
+    const bytes=await response.clone().arrayBuffer();
+    const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+    return digest===DIGESTS[url];
+  } catch {return false;}
+}
+async function verifiedFetch(url) {
+  const response=await fetch(new Request(url,{cache:'reload'}));
+  if(!await matchesRelease(url,response))throw new Error('Offline asset is unavailable or belongs to a different release');
+  return response;
+}
+async function cacheVerified(cache,url) {
+  await cache.put(url,await verifiedFetch(url));
+}
+async function invalidEntries(cache,urls) {
+  const invalid=await Promise.all(urls.map(async url=>!await matchesRelease(url,await cache.match(url)) ? url : null));
+  return invalid.filter(Boolean);
+}
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
-    // Core is atomic: a failed bundle must never activate a broken release.
-    await cache.addAll(CORE.map(url => new Request(url, { cache: 'reload' })));
+    // A worker with any missing/mismatched core entry must never activate.
+    // Validate before writing even on install: a deploy can race a fetch.
+    await Promise.all(CORE.map(url=>cacheVerified(cache,url)));
     // Decorative previews may fail without preventing offline access.
-    await Promise.allSettled(OPTIONAL.map(url => cache.add(new Request(url, {cache:'reload'}))));
+    await Promise.allSettled(OPTIONAL.map(url=>cacheVerified(cache,url)));
   })());
 });
 
@@ -55,11 +81,14 @@ self.addEventListener('message', event => {
     try {
       const cache=await caches.open(CACHE);
       if(kind==='fizlab-cache-retry' && self.navigator.onLine!==false && !self.registration.waiting) {
-        const missing=(await Promise.all(OPTIONAL.map(async url=>!(await cache.match(url)) ? url : null))).filter(Boolean);
-        await Promise.allSettled(missing.map(url=>cache.add(new Request(url,{cache:'reload'}))));
+        // Repair only missing/corrupt resources. Verify bytes before
+        // replacing an entry: a newer deployed index must not poison an old
+        // worker's release, even if the old index has disappeared.
+        const missing=await invalidEntries(cache,[...CORE,...OPTIONAL]);
+        await Promise.allSettled(missing.map(url=>cacheVerified(cache,url)));
       }
-      const core=(await Promise.all(CORE.map(url=>cache.match(url)))).every(Boolean);
-      const optionalMissing=(await Promise.all(OPTIONAL.map(url=>cache.match(url)))).filter(value=>!value).length;
+      const core=(await invalidEntries(cache,CORE)).length===0;
+      const optionalMissing=(await invalidEntries(cache,OPTIONAL)).length;
       port.postMessage({type:'fizlab-cache-status',core,optionalMissing});
     } catch {port.postMessage({type:'fizlab-cache-status',core:false,optionalMissing:OPTIONAL.length});}
   })());

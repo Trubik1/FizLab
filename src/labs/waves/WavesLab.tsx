@@ -44,6 +44,7 @@ export function WavesLab() {
   const phase=useRef(0), layout=useRef<Layout|null>(null);
   const captured=useRef<{pointerId:number;index:number|null}|null>(null);
   const [portrait,setPortrait]=useState(false);
+  const [measurementHost,setMeasurementHost]=useState<HTMLDivElement|null>(null);
   const [mode,setMode]=useSavedLabState<WaveMode>('wave-interference','mode','double',draftSchemas.mode);
   const [positions,setPositions]=useSavedLabState('wave-interference','positions',INITIAL,draftSchemas.positions);
   const [wavelength,setWavelength]=useSavedLabState('wave-interference','wavelength',18,draftSchemas.wavelength);
@@ -200,7 +201,7 @@ export function WavesLab() {
     <section className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
       <div className="min-w-0 space-y-3">
         <figure className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="wave-bench-toolbar border-b border-slate-200">
+          <div data-workspace-bench-start className="wave-bench-toolbar border-b border-slate-200">
             <div className="wave-bench-title min-w-0">
               <h2 className="flex items-center gap-2 text-sm font-bold text-slate-950"><Waves className="size-4 shrink-0 text-sky-700"/>Волновой бассейн</h2>
               <p className="wave-bench-size text-[11px] text-slate-600">240 × 140 см · вид сверху</p>
@@ -213,15 +214,16 @@ export function WavesLab() {
               {MODES.map(m=><button type="button" key={m.id} aria-pressed={mode===m.id} onClick={()=>switchMode(m.id)} className={`min-h-11 rounded-lg border px-1.5 py-1.5 text-[11px] font-semibold leading-tight sm:px-2.5 sm:text-xs ${mode===m.id?'border-sky-700 bg-sky-50 text-sky-900':'border-slate-200 text-slate-700 hover:bg-slate-50'}`}>{m.label}</button>)}
             </div>
           </div>
+          {mode==='double'&&<div ref={setMeasurementHost} className="wave-measure-host"/>}
           <div ref={box} data-portrait={portrait} className="wave-basin relative w-full overflow-hidden bg-slate-900">
             <canvas ref={canvas} className="absolute inset-0 block h-full w-full select-none" style={{touchAction:'none',cursor:active===null?'grab':'grabbing'}} role="group" tabIndex={0} aria-describedby="wave-probe-help" onKeyDown={keyboardProbe} aria-label={`Волновой бассейн. ${mode==='double'?'Два когерентных источника S1 и S2, которые можно перемещать.':mode==='slit'?'Источник и стенка со щелью.':'Один круговой источник.'} Коснитесь воды и перетаскивайте щуп для измерения.`} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}/>
 
           </div>
           {mode==='double'&&<div className="wave-overlay-controls flex min-h-11 flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-3 py-2 text-xs">
             <label className="flex min-h-9 cursor-pointer items-center gap-2 font-semibold text-slate-800"><input type="checkbox" checked={overlay} onChange={e=>setOverlay(e.target.checked)} className="size-4 accent-amber-600"/>Показать узлы и пучности</label>
-            <span className="text-[11px] text-slate-600">AΣ/A: 0 — гашение, 2 — усиление</span>
+
           </div>}
-          {mode==='double'&&<WaveChallenge key={challengeKey(params,speed)+':'+attempt} contextKey={challengeKey(params,speed)+':'+attempt} params={params} reading={reading} onPlaceProbe={placeProbe}/>}
+          {mode==='double'&&<WaveChallenge key={challengeKey(params,speed)+':'+attempt} contextKey={challengeKey(params,speed)+':'+attempt} params={params} reading={reading} onPlaceProbe={placeProbe} measurementHost={measurementHost}/>}
           <figcaption className="space-y-2 border-t border-slate-200 px-3 py-3 text-xs leading-relaxed text-slate-700 sm:px-4">
             <p className="flex items-start gap-1.5"><Move className="mt-0.5 size-4 shrink-0 text-sky-700"/><span>Перетащите {mode==='double'?'S₁ или S₂':'S₁'} мышью или пальцем. Коснитесь воды и ведите щуп пальцем, чтобы измерить амплитуду в любой точке.</span></p>
             <p id="wave-probe-help" className="text-[11px] text-slate-600">Клавиатура: Enter — поставить щуп, стрелки — перемещать; Shift + стрелка — крупный шаг.</p>

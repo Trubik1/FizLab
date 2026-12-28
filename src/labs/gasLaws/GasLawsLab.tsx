@@ -57,6 +57,11 @@ export const GasLawsLab: React.FC = () => {
     fixedPressureKpa,
   });
 
+  const contextLabel = process === 'isothermal'
+    ? `Изотерма (T = const); ν = ${moles} моль; T = ${temperatureK} K`
+    : process === 'isobaric'
+      ? `Изобара (p = const); ν = ${moles} моль; p = ${fixedPressureKpa} кПа`
+      : `Изохора (V = const); ν = ${moles} моль; V = ${volumeL} л`;
   const isobaric = process === 'isobaric';
   const volumeScaleL = isobaric ? Math.max(metrics.volumeL, moles * R_GAS * 600 / fixedPressureKpa) : 3;
   const maxX = Math.max(0.25, Math.ceil(Math.max(metrics.volumeL, ...records.map(r => r.vL)) * 2) / 2);
@@ -103,7 +108,7 @@ export const GasLawsLab: React.FC = () => {
         pKpa: instrumentReading(metrics.pressureKpa,1),
         vL: instrumentReading(metrics.volumeL,2),
         tK: instrumentReading(metrics.temperatureK,0),
-        pvJ: metrics.pvProductJ,
+        pvJ: instrumentReading(metrics.pressureKpa,1) * instrumentReading(metrics.volumeL,2),
       },
       ...prev.filter(r => Math.abs(r.vL - instrumentReading(metrics.volumeL,2)) > 1e-6 || Math.abs(r.pKpa - instrumentReading(metrics.pressureKpa,1)) > 1e-6 || Math.abs(r.tK - instrumentReading(metrics.temperatureK,0)) > 1e-6).slice(0, 9),
     ]);
@@ -420,13 +425,13 @@ export const GasLawsLab: React.FC = () => {
           </div>
 
           <div className="overflow-x-auto">
-            <MeasurementTable labId="gas-laws" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="gas-laws" mode={mode} recordCount={records.length} contextLabel={contextLabel} data-report-gas-process={process} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">V, л</th>
                   <th className="py-1 pr-2">p, кПа</th>
                   <th className="py-1 pr-2">T, K</th>
-                  <th className="py-1 pr-2">pV, Дж</th>
+                  <th className="py-1 pr-2" title="По записанным отсчётам p и V">pV, Дж</th>
                   <th className="py-1 text-right">×</th>
                 </tr>
               </thead>
@@ -436,7 +441,7 @@ export const GasLawsLab: React.FC = () => {
                     <td className="py-1 pr-2">{r.vL.toFixed(2)}</td>
                     <td className="py-1 pr-2 text-sky-700">{r.pKpa.toFixed(1)}</td>
                     <td className="py-1 pr-2 text-red-600">{r.tK.toFixed(0)}</td>
-                    <td className="py-1 pr-2 font-semibold text-emerald-600">{inLabWork ? '—' : r.pvJ.toFixed(1)}</td>
+                    <td className="py-1 pr-2 font-semibold text-emerald-600">{inLabWork ? '—' : (r.pKpa*r.vL).toFixed(1)}</td>
                     <td className="py-1 text-right">
                       <button
                         type="button"

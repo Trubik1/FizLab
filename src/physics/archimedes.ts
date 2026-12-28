@@ -232,6 +232,16 @@ export function stepArchimedes(
   };
 }
 
+/** Supporting force for the static/quasistatic display. A hanging thread
+ * can pull but cannot push; a resting vessel bottom provides the remaining
+ * upward normal force. Drag during free motion is intentionally not drawn. */
+export function archimedesSupportForce(state:ArchimedesState, params:ArchimedesParams, forces:ArchimedesForces):{kind:'tension'|'normal';newtons:number}|null {
+  const netWeight=Math.max(0,forces.gravityN-forces.buoyancyN);
+  if(params.isSuspended)return netWeight>0?{kind:'tension',newtons:netWeight}:null;
+  const onBottom=state.yNorm >= 1-BODY_HEIGHT_NORM/2-1e-6 && Math.abs(state.velocityNorm)<.003;
+  return onBottom&&netWeight>0?{kind:'normal',newtons:netWeight}:null;
+}
+
 export function archimedesRunId(params: ArchimedesParams): string {
   return [params.liquidDensityKgM3, params.bodyDensityKgM3, params.bodyVolumeCm3, params.isSuspended, params.targetSubmergedFraction].join('|');
 }

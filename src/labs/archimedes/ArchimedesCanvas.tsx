@@ -5,6 +5,7 @@ import {
   type ArchimedesState,
   BODY_HEIGHT_NORM,
   archimedesRunId,
+  archimedesSupportForce,
   achievableSuspendedFraction,
   computeLiquidSurfaceYNorm,
   archimedesVectorLengths,
@@ -454,7 +455,7 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
       ctx.fillText(`◄ ${liquidLevelMl.toFixed(0)} мл`, Math.min(vesselRight + 8,width-68), surfaceY);
       ctx.restore();
 
-      // 5. Force Vectors — arrows start at top/bottom edge of body, labels sit cleanly OUTSIDE the vessel!
+      // 5. Weight, buoyancy and the remaining support in equilibrium.
       if (showVectorsRef.current) {
         // Both forces share a vertical line; arrows begin at the body edges
         // so the mass/volume plaque remains legible. The common scale
@@ -494,6 +495,20 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
             compact ? 56 : Math.max(vesselTop + 20, bodyCenterY - 24)
           );
         }
+
+        // Draw the thread reaction or the vessel reaction alongside the main
+        // vertical arrows, with exactly the same force-to-length scale.
+        const support=archimedesSupportForce(stepRes.nextState,curParams,stepRes.forces);
+        if(support){
+          const supportLen=length*support.newtons/Math.max(stepRes.forces.gravityN,stepRes.forces.buoyancyN,Number.EPSILON);
+          const isTension=support.kind==='tension';
+          const start=isTension?faStart:fgStart;
+          const x=centerX+Math.min(14,Math.max(7,bodyW*.27));
+          const gravityPillY=compact?84:Math.min(vesselBottom-26,Math.max(surfaceY+22,bodyCenterY+12));
+          const label=`${isTension?'T':'N'} = ${support.newtons.toFixed(2)} Н`;
+          drawForceArrow(ctx,x,start,start-supportLen,'#7C3AED',label,
+            compact?width-105:vesselRight+12,compact?112:Math.max(vesselTop+1,gravityPillY-30));
+        }
       }
 
       animId = requestAnimationFrame(render);
@@ -508,7 +523,7 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
 
   return (
     <div ref={containerRef} className="relative h-full min-h-[370px] w-full select-none overflow-hidden">
-      <canvas role="img" aria-label="Тело на динамометре в сосуде с жидкостью; показаны погружение, уровень жидкости и силы" ref={canvasRef} className="block h-full w-full" />
+      <canvas role="img" aria-label="Тело на динамометре в сосуде с жидкостью; показаны погружение, уровень жидкости, силы тяжести, Архимеда, натяжение нити или реакция дна" ref={canvasRef} className="block h-full w-full" />
       {params.isSuspended && <div ref={targetRef} role="slider" tabIndex={0}
         aria-label="Переместить тело вверх или вниз" aria-orientation="vertical"
         aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(100 * achievableSuspendedFraction(params))}

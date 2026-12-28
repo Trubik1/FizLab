@@ -18,11 +18,11 @@ function resolveAnchors(root: HTMLElement): Anchor[] {
   const findHeading = (pattern: RegExp) => headings.find(heading => pattern.test(heading.textContent ?? ''));
   const canvas = visible<HTMLCanvasElement>('canvas')[0];
   const title = visible<HTMLElement>('[data-workspace-heading], [data-lab-heading]')[0];
-  const bench = canvas ?? title;
+  const bench = visible<HTMLElement>('[data-workspace-bench-start]')[0] ?? canvas ?? title;
   if (bench) anchors.push({id:'bench',label:'Стенд',target:bench});
 
   const asideHeadings = visible<HTMLElement>('aside h3');
-  const parameterHeading = asideHeadings.find(heading => /параметр|грузы и плечи|набор гирь|выбор изопроцесса|границы p[–-]V|геометрия|выбор уровней/i.test(heading.textContent ?? '')) ?? asideHeadings[0];
+  const parameterHeading = visible<HTMLElement>('[data-workspace-parameters]')[0] ?? asideHeadings.find(heading => /параметр|грузы и плечи|набор гирь|выбор изопроцесса|границы p[–-]V|геометрия|выбор уровней/i.test(heading.textContent ?? '')) ?? asideHeadings[0];
   if (parameterHeading) anchors.push({id:'parameters',label:'Параметры',target:parameterHeading});
 
   // The actual graph stays in the normal document. This button only jumps to it.

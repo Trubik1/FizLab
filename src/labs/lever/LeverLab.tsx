@@ -72,7 +72,7 @@ export const LeverLab: React.FC = () => {
     const resize = (): void => {
       const rect = container.getBoundingClientRect();
       width = Math.max(280, Math.floor(rect.width));
-      height = Math.max(width < 750 ? 235 : 350, Math.floor(rect.height));
+      height = Math.max(210, Math.floor(rect.height));
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
@@ -324,33 +324,43 @@ export const LeverLab: React.FC = () => {
               setShowVectors((v) => !v);
             }}
             onReset={() => inWork?loadWork():handleApplyPreset('tilt')}
+            compactTask
           />
 
-          <div role="group" aria-label="Ракурс экспериментальной установки" className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-slate-50 px-3 py-2">
+          <div data-workspace-bench-start role="group" aria-label="Ракурс экспериментальной установки" className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-slate-50 px-3 py-2">
             <button type="button" aria-pressed={spatial} onClick={()=>{finishDrag();setSpatial(true);}} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>3D-стенд</button>
             <button type="button" aria-pressed={!spatial} onClick={()=>{finishDrag();setSpatial(false);}} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${!spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>Шкала и схема</button>
             {spatial&&<button type="button" aria-label="Повернуть 3D-стенд" onClick={()=>{finishDrag();setCameraTurn(a=>a===0?-.63:0);}} className="min-h-9 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700">Ракурс</button>}
           </div>
           <div id="lever-drag-help" className="flex items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700">
             <Hand aria-hidden="true" className="h-4 w-4 shrink-0 text-sky-600" />
-            <span>{inWork?'Перетащите правую гирю вдоль плеча.':'Перетащите гирю вдоль плеча.'} Стрелки или ползунки — для точной настройки.</span>
+            <span>{inWork?'Перетащите правую гирю или измените правое плечо.':'Перетащите гирю вдоль плеча. Стрелки или ползунки — для точной настройки.'}</span>
           </div>
-          <div ref={containerRef} className="relative min-h-[370px] flex-1 overflow-hidden lg:min-h-[420px]">
-            <canvas role="img" aria-label="Рычаг с опорой, грузами, плечами и моментами сил" ref={canvasRef} className="block h-full w-full touch-pan-y" />
-            {renderHandle('left')}{renderHandle('right')}
-          </div>
-
-          <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
+          {inWork&&<div className="lever-measure-strip">
+            <div className="lever-fixed-readings">
+              <span>Слева: <strong>{m1Kg.toFixed(1)} кг · {l1M.toFixed(2)} м</strong></span>
+              <span>Справа: <strong>{m2Kg.toFixed(1)} кг</strong></span>
+              <span className="lever-live-state" role="status">{metrics.isBalanced?'Равновесие':metrics.netMomentNm<0?'Левый груз ниже':'Правый груз ниже'}</span>
+            </div>
+            <label data-workspace-parameters className="lever-arm-control"><span>Правое плечо <strong>{l2M.toFixed(2)} м</strong></span>
+              <input aria-label="Правое плечо, м" type="range" min={0.2} max={1.0} step={0.1} value={l2M} onChange={e=>setL2M(Number(e.target.value))} className="w-full accent-emerald-600"/>
+            </label>
+            <div className="lever-record-row">
+              <div><p>Замеры: <strong aria-live="polite">{[.3,.4,.5].filter(arm=>records.some(r=>Math.abs(r.l2M-arm)<1e-8)).length}/3</strong></p><p className="lever-record-instruction">{!labProgress[1]?'Запишите 0,3 · 0,4 · 0,5 м':!labProgress[2]?'Верните равновесие':'Вычислите момент в задании'}</p></div>
+              <button type="button" disabled={draggingSide!==null} onClick={record} className="lever-record rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white"><Plus size={14}/>Записать замер</button>
+            </div>
+          </div>}
+          {!inWork&&<div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
             <div>
               <div className="text-[11px] font-medium text-slate-500">Момент слева M₁</div>
               <div className="font-mono-tech text-sm font-bold text-sky-700">
-                {inWork ? "Вычислите" : `${metrics.moment1Nm.toFixed(2)} Н·м`}
+                {`${metrics.moment1Nm.toFixed(2)} Н·м`}
               </div>
             </div>
             <div>
               <div className="text-[11px] font-medium text-slate-500">Момент справа M₂</div>
               <div className="font-mono-tech text-sm font-bold text-emerald-600">
-                {inWork ? "Вычислите" : `${metrics.moment2Nm.toFixed(2)} Н·м`}
+                {`${metrics.moment2Nm.toFixed(2)} Н·м`}
               </div>
             </div>
             <div>
@@ -365,7 +375,12 @@ export const LeverLab: React.FC = () => {
                 {metrics.isBalanced ? 'Равновесие' : 'Наклон'}
               </div>
             </div>
+          </div>}
+          <div ref={containerRef} className="lever-basin relative overflow-hidden">
+            <canvas role="img" aria-label="Рычаг с опорой, грузами, плечами и моментами сил" ref={canvasRef} className="block h-full w-full touch-pan-y" />
+            {renderHandle('left')}{renderHandle('right')}
           </div>
+
         </section>
 
         {!inWork && <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -387,7 +402,7 @@ export const LeverLab: React.FC = () => {
       </div>
 
       <aside className="flex flex-col gap-4 lg:col-span-5 xl:col-span-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        {!inWork&&<div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <h3 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-900">
             <Scale className="h-4 w-4 text-sky-600" />
             Грузы и плечи
@@ -442,7 +457,7 @@ export const LeverLab: React.FC = () => {
               />
             </div>
           </div>
-        </div>
+        </div>}
 
         {mode === 'free' ? (
           <LiveFormulaCard
@@ -465,7 +480,7 @@ export const LeverLab: React.FC = () => {
           />
         ) : (
           <LabWorkPanel
-            goal="Уравновесить рычаг при разных массах и проверить правило моментов M₁ = M₂."
+            goal="Найти равновесие при разных положениях правого груза и проверить правило моментов M₁ = M₂."
             steps={[
               'Установка готова: слева m₁ = 2,0 кг и l₁ = 0,6 м; справа m₂ = 3,0 кг.',
               'Запишите три наблюдения: l₂ = 0,3 м, 0,4 м и 0,5 м. Сравните, куда наклоняется рычаг.',
@@ -483,8 +498,7 @@ export const LeverLab: React.FC = () => {
         {inWork && <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="mb-3 flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900">Таблица замеров</h3>
-            <div className="flex gap-2"><button type="button" disabled={draggingSide!==null} onClick={record} className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white"><Plus size={14}/>В таблицу</button>
-            <button type="button" aria-label="Очистить таблицу" onClick={()=>setRecords([])} className="rounded border p-1.5"><Trash2 size={14}/></button></div>
+            <div className="flex gap-2"><button type="button" aria-label="Очистить таблицу" onClick={()=>setRecords([])} className="rounded border p-1.5"><Trash2 size={14}/></button></div>
           </div>
           <MeasurementTable labId="lever" mode={mode} recordCount={records.length} omitLastColumn={false} contextLabel={`m₁ = ${m1Kg} кг; l₁ = ${l1M} м`} className="w-full text-left text-xs tabular-nums"><thead><tr className="border-b border-slate-200"><th>m₂, кг</th><th>l₂, м</th><th>Наблюдение</th></tr></thead><tbody>
             {records.map(r=><tr data-measurement-row="true" key={r.l2M} className="border-b border-slate-100"><td className="py-2">{r.m2Kg.toFixed(1)}</td><td>{r.l2M.toFixed(1)}</td><td>{r.state==='balance'?'Равновесие':r.state==='left'?'Левый груз ниже':'Правый груз ниже'}</td></tr>)}

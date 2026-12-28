@@ -75,14 +75,14 @@ export const PhotoelectricLab: React.FC = () => {
   const handleAddRecord = (): void => {
     labAudio.playRecord();
     setRecordContext(measurementContext);
-    setRecords(() => [
+    setRecords(prev => [
       {
         id: Date.now(),
         lambdaNm: wavelengthNm,
         voltageV,
         currentMa: res.currentMa,
       },
-      ...activeRecords.slice(0, 19),
+      ...(recordContext===measurementContext?prev:[]).slice(0, 19),
     ]);
   };
 

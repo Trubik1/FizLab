@@ -70,7 +70,13 @@ export const AstronomyLab: React.FC = () => {
     impacted: false,
   });
 
-  const [records, setRecords] = useSavedLabState<OrbitRecord[]>('astronomy','records',[],draftSchemas.records);
+  // Earlier versions stored free calculations and timed observations in one
+  // journal without a provenance field. Keep that old journal read-only as
+  // an archive; do not silently relabel those entries as measured periods.
+  const [legacyRecords] = useSavedLabState<OrbitRecord[]>('astronomy','records',[],draftSchemas.records);
+  const [recordsByMode,setRecordsByMode] = useSavedLabState<Record<LabMode,OrbitRecord[]>>('astronomy','recordsByMode',{free:[],labwork:[]},{object:{free:draftSchemas.records,labwork:draftSchemas.records}});
+  const records = recordsByMode[mode];
+  const setRecords = (update:OrbitRecord[]|((prev:OrbitRecord[])=>OrbitRecord[])) => setRecordsByMode(prev=>({...prev,[mode]:typeof update==='function'?update(prev[mode]):update}));
   const currentRecords = records.filter((r) => Math.abs(r.massSolar - starMassSolar) < 1e-8);
   const working=mode==='labwork';
   const resetKey=`${resetSignal}|${isRadialFall}|${starMassSolar}|${semiMajorAu}|${eccentricity}`;
@@ -139,14 +145,14 @@ export const AstronomyLab: React.FC = () => {
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
+              if (m === mode) return;
               setMode(m);
+              setRequestedMeasurement('');
+              setResetSignal(n => n + 1);
+              setIsPaused(m === 'labwork');
               if (m === 'labwork') {
                 setIsRadialFall(false);
                 setStarMassSolar(1.0);
-                setRecords([]);
-                setRequestedMeasurement('');
-                setIsPaused(true);
-                setResetSignal((n) => n + 1);
               }
             }}
             presets={working?[]:ASTRONOMY_PRESETS}
@@ -170,7 +176,7 @@ export const AstronomyLab: React.FC = () => {
               labAudio.playClick();
               setIsPaused(working);
               setRequestedMeasurement('');
-              if(working)setRecords([]);
+              setRecords([]);
               setResetSignal((n) => n + 1);
             }}
           />
@@ -203,7 +209,7 @@ export const AstronomyLab: React.FC = () => {
               </div>
             </div>
             <div>
-              <div className="text-[11px] font-medium text-slate-500">Период T</div>
+              <div className="text-[11px] font-medium text-slate-500">{working?'Период T (секундомер)':'Период T (расчёт)'}</div>
               <div className="font-mono-tech text-sm font-bold text-slate-800">
                 {isRadialFall ? '—' : working ? measuredT===null?'Не измерен':`${measuredT.toFixed(3)} лет` : `${summary.periodYears.toFixed(3)} лет`}
               </div>
@@ -245,7 +251,7 @@ export const AstronomyLab: React.FC = () => {
             xLabel="a³, а.е.³"
             yLabel="T², год²"
           />
-          <p className="mt-2 text-xs text-slate-600">На графике только орбиты для текущей массы звезды; все замеры с указанием массы сохранены в таблице.</p>
+          <p className="mt-2 text-xs text-slate-600">На графике только орбиты для текущей массы звезды; {working?'все замеры':'все расчёты'} с указанием массы сохранены в таблице.</p>
         </section>}
       </div>
 
@@ -424,21 +430,22 @@ export const AstronomyLab: React.FC = () => {
           </div>
 
           <div className="overflow-x-auto">
-            <MeasurementTable labId="astronomy" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="astronomy" mode={mode} recordCount={records.length} contextLabel={working?'Период T измерен виртуальным секундомером по прохождению метки после полного оборота':'Период T рассчитан аналитически по моделируемой орбите; не измерен секундомером'} dataKind={working?'measured':'calculated'} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">M, M☉</th>
                   <th className="py-1 pr-2">a, а.е.</th>
-                  <th className="py-1 pr-2">T, лет</th>
+                  <th className="py-1 pr-2">{working?'T (замер), лет':'T (расчёт), лет'}</th>
                   <th className="py-1 pr-2">a³</th>
                   <th className="py-1 pr-2">T²</th>
+                  <th className="py-1 pr-2">e</th>
                   <th className="py-1 text-right">×</th>
                 </tr>
               </thead>
               <tbody className="font-mono-tech divide-y divide-slate-100">
                 {records.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-4 text-center font-sans text-slate-400">
+                    <td colSpan={7} className="py-4 text-center font-sans text-slate-400">
                       Нажмите «В таблицу», чтобы зафиксировать орбиту
                     </td>
                   </tr>
@@ -452,6 +459,7 @@ export const AstronomyLab: React.FC = () => {
                       </td>
                       <td className="py-1 pr-2">{r.a3.toFixed(3)}</td>
                       <td className="py-1 pr-2 text-emerald-600">{r.t2.toFixed(3)}</td>
+                      <td className="py-1 pr-2">{r.e.toFixed(2)}</td>
                       <td className="py-1 text-right">
                         <button
                           aria-label="Удалить замер"
@@ -472,6 +480,17 @@ export const AstronomyLab: React.FC = () => {
             </MeasurementTable>
           </div>
         </div>}
+        {legacyRecords.length>0&&<details className="rounded-2xl border border-slate-200 bg-white p-3 text-xs shadow-sm">
+          <summary className="cursor-pointer font-semibold text-slate-800">Архив прежней версии ({legacyRecords.length})</summary>
+          <p className="my-2 text-slate-600">Старые записи не разделяли расчётный и измеренный период. Они сохранены отдельно и не входят в новую работу или её отчёт.</p>
+          <div className="overflow-x-auto">
+            <MeasurementTable labId="astronomy-legacy" mode="free" recordCount={legacyRecords.length} omitLastColumn={false}
+              contextLabel="Старая версия ФизЛаб; способ получения T не установлен" dataKind="legacy" includeInReport={false} className="w-full text-left text-xs tabular-nums">
+              <thead><tr className="border-b border-slate-200"><th>M, M☉</th><th>a, а.е.</th><th>T, лет</th><th>e</th><th>a³</th><th>T²</th></tr></thead>
+              <tbody>{legacyRecords.map((row,index)=><tr data-measurement-row="true" key={index}><td>{row.massSolar.toFixed(1)}</td><td>{row.aAu.toFixed(2)}</td><td>{row.periodYr.toFixed(3)}</td><td>{row.e.toFixed(2)}</td><td>{row.a3.toFixed(3)}</td><td>{row.t2.toFixed(3)}</td></tr>)}</tbody>
+            </MeasurementTable>
+          </div>
+        </details>}
       </aside>
     </div>
   );

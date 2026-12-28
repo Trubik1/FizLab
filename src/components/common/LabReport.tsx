@@ -1,8 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FileText, Printer, X } from 'lucide-react';
-import { snapshotLabReport, suggestedCalculation, suggestedConclusion, type LabReportSnapshot, type ReportMeta } from './labReport';
-import { loadReportDraft, saveReportDraft } from './reportDraft';
+import { snapshotLabReport, reportDataKind, suggestedCalculation, suggestedConclusion, type LabReportSnapshot, type ReportMeta } from './labReport';
+import { loadReportDraft, mergeReportDraft, saveReportDraft, type ReportDraft } from './reportDraft';
 import './LabReport.css';
 
 const MODE_LABELS={labwork:'Лабораторная работа',free:'Свободный опыт',mini:'Мини-опыт'} as const;
@@ -21,13 +21,23 @@ function ReportDialog({snapshot,onClose}:{snapshot:LabReportSnapshot;onClose:()=
     catch{return {name:'',calculation:suggestedCalculation(snapshot),conclusion:suggestedConclusion(snapshot)};}
   });
   const {name,calculation,conclusion}=draft;
+  const calculated=reportDataKind(snapshot.meta.id,snapshot.mode)==='calculated';
   const [saved,setSaved]=useState<boolean|null>(null);
-  const editDraft=(changes:Partial<typeof draft>)=>{
-    const next={...draft,...changes};setDraft(next);
-    try{setSaved(saveReportDraft(snapshot,next,window.localStorage));}
-    catch{setSaved(false);}
+  const pendingEdits=useRef<Partial<ReportDraft>>({});
+  const editDraft=(changes:Partial<ReportDraft>)=>{
+    const edits={...pendingEdits.current,...changes};
+    try{
+      const result=mergeReportDraft(snapshot,draft,edits,window.localStorage);
+      setDraft(result.draft);setSaved(result.saved);
+      pendingEdits.current=result.saved?{}:edits;
+    } catch {setDraft({...draft,...edits});setSaved(false);pendingEdits.current=edits;}
   };
-  const clearDraft=()=>editDraft({name:'',calculation:suggestedCalculation(snapshot),conclusion:suggestedConclusion(snapshot)});
+  const clearDraft=()=>{
+    const next={name:'',calculation:suggestedCalculation(snapshot),conclusion:suggestedConclusion(snapshot)};
+    setDraft(next);
+    try{const ok=saveReportDraft(snapshot,next,window.localStorage);setSaved(ok);pendingEdits.current=ok?{}:next;}
+    catch{setSaved(false);pendingEdits.current=next;}
+  };
   useLayoutEffect(()=>{
     const el=dialog.current;if(!el)return;
     if(!el.open)el.showModal();
@@ -44,7 +54,7 @@ function ReportDialog({snapshot,onClose}:{snapshot:LabReportSnapshot;onClose:()=
         <p className="fizlab-report-kicker">ФИЗЛАБ · ВИРТУАЛЬНАЯ ЛАБОРАТОРИЯ</p>
         <h1>{snapshot.meta.title}</h1>
         <p className="fizlab-report-meta">{snapshot.meta.grade} · {snapshot.meta.category} · {MODE_LABELS[snapshot.mode]}</p>
-        <p className="fizlab-report-source">Источник данных: компьютерная модель ФизЛаб. Это не измерения на реальном физическом приборе.</p>
+        <p className="fizlab-report-source">Источник данных: компьютерная модель ФизЛаб. {calculated?'Это расчётные значения, а не наблюдения секундомером или измерения реального прибора.':'Это не измерения на реальном физическом приборе.'}</p>
         <div className="fizlab-report-student">
           <label htmlFor={nameId}>Ученик (необязательно)
             <input id={nameId} value={name} onChange={e=>editDraft({name:e.target.value})} placeholder="Фамилия и имя" maxLength={100}/>
@@ -54,8 +64,8 @@ function ReportDialog({snapshot,onClose}:{snapshot:LabReportSnapshot;onClose:()=
         </div>
       </header>
       <section><h2>1. Цель работы</h2><p>{snapshot.goal}</p></section>
-      <section className="fizlab-report-observations"><h2>2. Записанные измерения</h2>
-        {snapshot.recordedCount>0?<p className="fizlab-report-count">Записей в текущей таблице и журнале: {snapshot.recordedCount}.</p>:<p className="fizlab-report-empty">Измерений пока нет.</p>}
+      <section className="fizlab-report-observations"><h2>2. {calculated?'Записанные расчёты':'Записанные измерения'}</h2>
+        {snapshot.recordedCount>0?<p className="fizlab-report-count">Записей в текущей таблице и журнале: {snapshot.recordedCount}.</p>:<p className="fizlab-report-empty">{calculated?'Расчётов пока нет.':'Измерений пока нет.'}</p>}
         {snapshot.tables.map((table,i)=><div className="fizlab-report-table-group" key={i}>
           <h3>{table.title}</h3>{table.context&&<p className="fizlab-report-context">Условия: {table.context}</p>}
           <div className="fizlab-report-table-wrap"><table><thead><tr>{table.headers.map((header,col)=><th key={col} scope="col">{header}</th>)}</tr></thead>
@@ -67,18 +77,18 @@ function ReportDialog({snapshot,onClose}:{snapshot:LabReportSnapshot;onClose:()=
       <section className="fizlab-report-calc"><h2>3. Расчёты и результат</h2>
         {snapshot.formula&&<p className="fizlab-report-formula">{snapshot.formula}</p>}
         {snapshot.answers.length>0?<dl className="fizlab-report-readings">{snapshot.answers.map((answer,i)=><div key={i}><dt>{answer.label}</dt><dd>{answer.value}<small className={answer.verification==='accepted'?'fizlab-report-accepted':''}>{ANSWER_LABELS[answer.verification]}</small></dd></div>)}</dl>:<p className="fizlab-report-empty">Итоговый ответ не введён.</p>}
-        <label htmlFor={calcId}>Ход расчёта (можно дополнить)<textarea id={calcId} rows={3} value={calculation} onChange={e=>editDraft({calculation:e.target.value})} placeholder="Подставьте значения из своих замеров и напишите расчёт." maxLength={3000}/></label>
+        <label htmlFor={calcId}>Ход расчёта (можно дополнить)<textarea id={calcId} rows={3} value={calculation} onChange={e=>editDraft({calculation:e.target.value})} placeholder={calculated?'Сравните записанные значения и напишите расчёт.':'Подставьте значения из своих замеров и напишите расчёт.'} maxLength={3000}/></label>
         <p className="fizlab-print-only fizlab-report-written">{calculation.trim()||'Ход расчёта: __________________________________________________\n________________________________________________________________'}</p>
         {snapshot.missing.length>0&&<ul className="fizlab-report-incomplete">{snapshot.missing.map((message,i)=><li key={i}>{message}</li>)}</ul>}
       </section>
       <section><h2>4. Вывод</h2>
-        <label htmlFor={conclusionId} className="fizlab-report-conclusion-label">Ваш вывод<textarea id={conclusionId} rows={4} value={conclusion} onChange={e=>editDraft({conclusion:e.target.value})} maxLength={3000} placeholder="Сформулируйте вывод по своим измерениям."/></label>
+        <label htmlFor={conclusionId} className="fizlab-report-conclusion-label">Ваш вывод<textarea id={conclusionId} rows={4} value={conclusion} onChange={e=>editDraft({conclusion:e.target.value})} maxLength={3000} placeholder={calculated?'Сформулируйте вывод по записанным расчётам.':'Сформулируйте вывод по своим измерениям.'}/></label>
         <p className="fizlab-print-only fizlab-report-written">{conclusion.trim()||'________________________________________________________________\n________________________________________________________________'}</p>
       </section>
       <footer className="fizlab-report-footer">Сформировано в ФизЛаб · Виртуальный опыт</footer>
     </article>
     <div className="fizlab-report-note">
-      <p>{saved===true?'Черновик сохранён в этом браузере для этих замеров.':saved===false?'Браузер не сохраняет черновик. Сохраните PDF до закрытия.':'Правки сохраняются в браузере для этих замеров, если доступно локальное хранилище.'} Чтобы получить PDF, выберите «Сохранить как PDF» в окне печати.</p>
+      <p>{saved===true?'Черновик сохранён в этом браузере для этих записей.':saved===false?'Браузер не сохраняет черновик. Сохраните PDF до закрытия.':'Правки сохраняются в браузере для этих записей, если доступно локальное хранилище.'} Чтобы получить PDF, выберите «Сохранить как PDF» в окне печати.</p>
       <button type="button" className="fizlab-report-clear" onClick={()=>{if(window.confirm('Вернуть первоначальный текст отчёта?'))clearDraft();}}>Сбросить текст отчёта</button>
     </div>
   </dialog>,document.body);

@@ -49,6 +49,7 @@ const ReticleSlider:React.FC<ReticleSliderProps>=({side,value,onChange})=>{
 export const DiffractionLab:React.FC=()=>{
   const [mode,setMode]=useSavedLabState<LabMode>('diffraction','mode','free',draftSchemas.mode),working=mode==='labwork';
   const [view,setView]=useState<View>('eye');
+  const [fineOpen,setFineOpen]=useState(false);
   const [freeL,setFreeL]=useSavedLabState('diffraction','freeL',50,draftSchemas.freeL),[labL,setLabL]=useSavedLabState('diffraction','labL',50,draftSchemas.labL);
   const [freeN,setFreeN]=useSavedLabState('diffraction','freeN',100,draftSchemas.freeN),[freeM,setFreeM]=useSavedLabState('diffraction','freeM',1,draftSchemas.freeM);
   const L=working?labL:freeL,N=working?100:freeN,m=working?1:freeM;
@@ -161,15 +162,39 @@ export const DiffractionLab:React.FC=()=>{
         <LabWorkspaceToolbar gradeLabel="11 класс • Лабораторная работа № 4" title="15. Определение длины световой волны с помощью дифракционной решётки"
           mode={mode} onChangeMode={changeMode} presets={PRESETS} onApplyPreset={applyPreset}
           showVectors={view==='eye'?showMarkers:showLight} vectorLabel={view==='eye'?'Визиры':'Ход света'}
-          onToggleVectors={()=>view==='eye'?setShowMarkers(v=>!v):setShowLight(v=>!v)} onReset={reset}/>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-3 py-2">
+          onToggleVectors={()=>view==='eye'?setShowMarkers(v=>!v):setShowLight(v=>!v)} onReset={reset} compactTask/>
+        <div data-workspace-bench-start className="diffraction-views flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-3 py-2">
           <div className="inline-flex gap-1 rounded-lg border border-slate-200 bg-white p-0.5" role="group" aria-label="Точка наблюдения">
             <button type="button" aria-pressed={view==='eye'} onClick={()=>setView('eye')} className={`inline-flex items-center gap-1 rounded-md px-3 py-2 text-xs font-semibold ${view==='eye'?'bg-sky-700 text-white':'text-slate-700'}`}><Eye className="h-4 w-4"/>Через решётку</button>
             <button type="button" aria-pressed={view==='bench'} onClick={()=>setView('bench')} className={`rounded-md px-3 py-2 text-xs font-semibold ${view==='bench'?'bg-sky-700 text-white':'text-slate-700'}`}>3D-стенд</button>
           </div>
-          <span className="text-xs text-slate-600">{view==='eye'?'Смотрите на щель через решётку. Перетащите визиры к краям полос.':'Решётка у глаза; пластинка скользит по линейке 0–50 см.'}</span>
+          <span className="text-xs text-slate-600 diffraction-view-help">{view==='eye'?(edge==='violet'?`Внутренние края полос ±${m}`:`Внешние края полос ±${m}`):'Решётка у глаза; пластинка скользит по линейке 0–50 см.'}</span>
         </div>
-        <div ref={containerRef} className="h-[358px] lg:h-[420px]">
+        <div className="diffraction-measure-strip">
+          <div className="diffraction-measure-row">
+            <div className="diffraction-edge-group" role="group" aria-label="Граница спектра">
+              {(['violet','red'] as const).map(e=><button key={e} type="button" aria-pressed={edge===e} onClick={()=>{setEdge(e);ensureEye();}} className={edge===e?'border-sky-500 bg-sky-50 text-sky-950':'border-slate-300 text-slate-700'}><span className={e==='violet'?'spectral-dot bg-violet-600':'spectral-dot bg-red-600'}/>{edgeLabel(e)}</button>)}
+            </div>
+            <button type="button" disabled={!pairReady} onClick={recordPair} className="diffraction-record rounded-lg bg-sky-700 px-3 py-2 text-xs font-semibold text-white"><Plus className="h-4 w-4"/>Записать пару</button>
+          </div>
+          <div className="diffraction-readings">
+            <span>Левый <strong>−{fmt(markers[edge].left)} см</strong></span>
+            <span>Правый <strong>+{fmt(markers[edge].right)} см</strong></span>
+            <span>x̄ <strong>{fmt(centerMarker,2)} см</strong></span>
+            <span>m = <strong>{m}</strong> · d = <strong>{fmt(periodNm/1000,2)} мкм</strong></span>
+          </div>
+          {working?<label data-workspace-parameters className="diffraction-distance"><span>Расстояние L <strong>{L} см</strong></span><input type="range" aria-label="Расстояние по линейке L, см" min={20} max={50} step={1} value={L} onChange={e=>changeL(Number(e.target.value))} className="accent-sky-700"/></label>:<p className="text-xs text-slate-600">Расстояние L = {L} см</p>}
+          <div className="diffraction-record-status"><span aria-live="polite">{records.some(r=>r.edge===edge&&r.distanceCm===L&&r.order===m&&Math.abs(r.leftCm+markers[edge].left)<1e-8&&Math.abs(r.rightCm-markers[edge].right)<1e-8)?'Эта пара записана.':pairReady?'Оба отсчёта готовы.':'Установите оба визира.'} · Записано: {records.length}</span><button type="button" className="diffraction-fine-button" aria-expanded={fineOpen} aria-controls="diffraction-precise-reticles" onClick={()=>setFineOpen(v=>!v)}>{fineOpen?'Свернуть':'Точно'}</button></div>
+          <div id="diffraction-precise-reticles" hidden={!fineOpen} className="diffraction-fine-controls">
+                    <p className="mb-2.5 text-xs text-slate-600">{edge==='violet'?'Совместите оба визира с внутренними фиолетовыми краями полос':'Совместите оба визира с внешними красными краями полос'} порядка {m}. Слева и справа отсчёты снимаются независимо.</p>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <ReticleSlider side="left" value={markers[edge].left} onChange={v=>{ensureEye();moveMarker('left',v);}}/>
+          <ReticleSlider side="right" value={markers[edge].right} onChange={v=>{ensureEye();moveMarker('right',v);}}/>
+        </div>
+
+          </div>
+        </div>
+        <div ref={containerRef} className="diffraction-basin">
           <canvas ref={canvasRef} className={`block h-full w-full ${view==='eye'?'cursor-crosshair touch-pan-y':''}`} role="img"
             aria-label={view==='eye'?'Вид через решётку: белая центральная щель, слева и справа спектры первого и второго порядков, горизонтальная шкала в сантиметрах.':'Школьный трёхмерный прибор с линейкой длиной 50 см, решёткой у глаза, чёрной пластинкой со щелью и лампой за ней.'}
             onPointerDown={e=>{
@@ -185,30 +210,11 @@ export const DiffractionLab:React.FC=()=>{
         <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-600">
           Цветные полосы — кажущиеся изображения щели, которые видит наблюдатель через решётку. На самой пластинке они не проецируются. Показаны центральный максимум и спектры ±1 и ±2; фиолетовый ближе к центру, красный дальше.
         </p>
-        <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50 px-3 py-2.5 text-center tabular-nums sm:grid-cols-4">
-          {[['Расстояние L',fmt(L,0)+' см'],['Период d',fmt(periodNm/1000,2)+' мкм'],['Порядок измерения','m = '+m],['Среднее |x| визиров',fmt(centerMarker,2)+' см']].map(([k,v])=><div key={k}><div className="text-xs text-slate-500">{k}</div><div className="font-mono-tech text-sm font-bold text-sky-800">{v}</div></div>)}
-        </div>
       </section>
-      <section className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900"><Ruler className="h-4 w-4 text-sky-700"/>Измерение границ спектра</h3>
-          <div className="inline-flex gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5" role="group" aria-label="Граница спектра">
-            {(['violet','red'] as const).map(e=><button key={e} type="button" aria-pressed={edge===e} onClick={()=>{setEdge(e);ensureEye();}} className={`rounded-md px-2.5 py-2 text-xs font-semibold ${edge===e?'bg-white text-slate-900 shadow-xs':'text-slate-600'}`}><span className={e==='violet'?'mr-1.5 inline-block size-2 rounded-full bg-violet-600':'mr-1.5 inline-block size-2 rounded-full bg-red-600'}/>{edgeLabel(e)}</button>)}
-          </div>
-        </div>
-        <p className="mb-2.5 text-xs text-slate-600">{edge==='violet'?'Совместите оба визира с внутренними фиолетовыми краями полос':'Совместите оба визира с внешними красными краями полос'} порядка {m}. Слева и справа отсчёты снимаются независимо.</p>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <ReticleSlider side="left" value={markers[edge].left} onChange={v=>{ensureEye();moveMarker('left',v);}}/>
-          <ReticleSlider side="right" value={markers[edge].right} onChange={v=>{ensureEye();moveMarker('right',v);}}/>
-        </div>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-slate-600">{pairReady?'Оба отсчёта готовы.':'Установите левый и правый визиры.'}</span>
-          <button type="button" disabled={!pairReady} onClick={recordPair} className="inline-flex items-center gap-1 rounded-lg bg-sky-700 px-3 py-2 text-xs font-semibold text-white disabled:bg-slate-200 disabled:text-slate-600"><Plus className="h-4 w-4"/>Записать пару</button>
-        </div>
-      </section>
+
     </div>
     <aside className="flex min-w-0 flex-col gap-4 lg:col-span-5 xl:col-span-4">
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      {!working&&<div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <h3 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-900"><Ruler className="h-4 w-4 text-sky-600"/>Параметры прибора</h3>
         <div className="space-y-3 text-xs">
           <div>
@@ -216,14 +222,12 @@ export const DiffractionLab:React.FC=()=>{
             <input type="range" aria-label="Расстояние по линейке L, см" min={20} max={50} step={1} value={L} onChange={e=>changeL(Number(e.target.value))} className="w-full accent-sky-700"/>
             <div className="flex justify-between text-slate-500"><span>20 см</span><span>50 см — конец линейки</span></div>
           </div>
-          {working?<p className="rounded-lg bg-slate-50 p-2.5 text-slate-700">Известная решётка: 100 штр/мм, d = 0,01 мм. Измеряйте первый порядок (m = 1).</p>:<>
-            <div><label className="mb-1 flex justify-between font-semibold"><span>Штрихов на мм (N)</span><span className="font-mono-tech text-sky-700">{N} мм⁻¹</span></label><input type="range" aria-label="Штрихов на мм N" min={50} max={150} step={10} value={N} onChange={e=>{setFreeN(Number(e.target.value));clearMoves();}} className="w-full accent-sky-700"/></div>
-            <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold">Порядок спектра для замера</span><div className="inline-flex gap-1 rounded border border-slate-200 bg-slate-50 p-0.5" role="group" aria-label="Порядок спектра">
-              {[1,2].map(k=><button key={k} type="button" aria-pressed={m===k} onClick={()=>{setFreeM(k);clearMoves();}} className={`rounded px-2.5 py-1.5 text-xs ${m===k?'bg-sky-700 text-white':'text-slate-700'}`}>{k}</button>)}
-            </div></div>
-          </>}
+          <div><label className="mb-1 flex justify-between font-semibold"><span>Штрихов на мм (N)</span><span className="font-mono-tech text-sky-700">{N} мм⁻¹</span></label><input type="range" aria-label="Штрихов на мм N" min={50} max={150} step={10} value={N} onChange={e=>{setFreeN(Number(e.target.value));clearMoves();}} className="w-full accent-sky-700"/></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold">Порядок спектра для замера</span><div className="inline-flex gap-1 rounded border border-slate-200 bg-slate-50 p-0.5" role="group" aria-label="Порядок спектра">
+            {[1,2].map(k=><button key={k} type="button" aria-pressed={m===k} onClick={()=>{setFreeM(k);clearMoves();}} className={`rounded px-2.5 py-1.5 text-xs ${m===k?'bg-sky-700 text-white':'text-slate-700'}`}>{k}</button>)}
+          </div></div>
         </div>
-      </div>
+      </div>}
       {working?<div data-workspace-task data-workspace-goal="Определить длины волн фиолетовой и красной границ видимого спектра." data-workspace-next={nextInstruction} className="rounded-2xl border border-sky-200 bg-white p-4 shadow-sm">
         <h3 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-900"><ClipboardCheck className="h-4 w-4 text-sky-700"/>Лабораторная работа № 4</h3>
         <p className="mb-2 rounded-lg bg-sky-50 p-2 text-xs text-slate-800"><strong>Цель:</strong> определить длины волн фиолетовой и красной границ видимого спектра.</p>

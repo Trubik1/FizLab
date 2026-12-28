@@ -286,7 +286,9 @@ export function spatialIncline(ctx:CanvasRenderingContext2D,width:number,height:
 }
 export function spatialLever(ctx:CanvasRenderingContext2D,width:number,height:number,tilt:number,m1:number,l1:number,m2:number,l2:number,balanced:boolean,deltaMoment:number,showVectors:boolean,turn:number){
   laboratoryBench(ctx,width,height);
-  const yaw=.29+turn;
+  // Front teaching view: the two ends of a horizontal beam are at equal depth.
+  // An oblique camera makes a balanced beam look falsely tilted.
+  const yaw=turn;
   const camera=new PerspectiveCamera([4.8*Math.sin(yaw),3.05,4.8*Math.cos(yaw)],[0,1.0,0],{x:10,y:42,w:width-20,h:height-65},bounds3([-1.24,-.17,-.40],[1.24,1.97,.40]));
   const base=new MeshScene(camera),beam=new MeshScene(camera),weights=new MeshScene(camera);
   const pivotY=1.52,a=-tilt*Math.PI/180;

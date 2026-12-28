@@ -18,6 +18,9 @@ export function OfflineStatus(){
       clearTimeout(timer);const worker=sw.controller;
       if(!worker){publish(navigator.onLine?'checking':'unavailable');return;}
       const n=++request;
+      // Retry can fetch several missing core assets; keep readiness unknown
+      // until the worker has rechecked the actual cache contents.
+      if(repair)publish('checking');
       const channel=new MessageChannel();
       channel.port1.onmessage=(event:MessageEvent)=>{
         channel.port1.close();if(disposed||request!==n)return;clearTimeout(timer);
@@ -25,7 +28,7 @@ export function OfflineStatus(){
         if(result?.type==='fizlab-cache-status')publish(result.core ? result.optionalMissing?'partial':'ready' : 'unavailable');
         else publish('unavailable');
       };
-      timer=window.setTimeout(()=>{channel.port1.close();if(request===n)publish('legacy');},2500);
+      timer=window.setTimeout(()=>{channel.port1.close();if(request===n)publish(repair?'unavailable':'legacy');},repair?30000:2500);
       try{worker.postMessage({type:repair&&navigator.onLine?'fizlab-cache-retry':'fizlab-cache-status'},[channel.port2]);}catch{channel.port1.close();clearTimeout(timer);publish('unavailable');}
     };
     const watch=(worker:ServiceWorker|null)=>{

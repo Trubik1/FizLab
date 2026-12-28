@@ -33,3 +33,62 @@ export function decodeDraft(raw:string|null,schema:DraftSchema):unknown {
 export function encodeDraft(value:unknown,schema:DraftSchema):string|undefined {
   try {if(!validDraft(value,schema))return undefined; const raw=JSON.stringify({version:DRAFT_VERSION,data:value}); return raw.length<=MAX_BYTES?raw:undefined;}catch{return undefined;}
 }
+
+/** One saved field with an immutable snapshot. The storage reader is lazy so
+ * access denied (including an unavailable localStorage getter) is safe.
+ *
+ * Only an explicit setter writes. Mounting or reactivating a hidden React
+ * Activity merely refreshes, never restores a stale in-memory draft over a
+ * newer saved value. Functional edits use the newest available value; an
+ * intentional direct assignment has last-edit-wins semantics for that field.
+ */
+export function createDraftField<T>(
+  storage:()=>Pick<Storage,'getItem'|'setItem'>,
+  key:string,
+  initial:()=>T,
+  schema:DraftSchema,
+  restore?:(value:T)=>T,
+) {
+  let value=initial();
+  let seen:string|null|undefined;
+  const listeners=new Set<()=>void>();
+  const notify=()=>{ for(const listener of listeners)listener(); };
+  const refresh=()=>{
+    try {
+      const raw=storage().getItem(key);
+      if(raw===seen)return;
+      const previousRaw=seen;
+      seen=raw;
+      const decoded=decodeDraft(raw,schema);
+      // A deliberate clear should return to defaults; invalid content never
+      // replaces a good current draft. An inaccessible storage is separate.
+      const current=decoded!==undefined?(restore?restore(decoded as T):decoded as T):raw===null&&previousRaw!==undefined?initial():value;
+      if(!Object.is(current,value)){value=current;notify();}
+    } catch { /* keep this tab's current draft, even if it is unsaved */ }
+  };
+  refresh();
+  return {
+    getSnapshot:()=>value,
+    refresh,
+    subscribe(listener:()=>void){listeners.add(listener);refresh();return()=>{listeners.delete(listener);};},
+    set(next:T|((previous:T)=>T)){
+      // Before editing, re-read persisted data even if the storage event
+      // has not arrived (a background tab may just have recorded a value).
+      refresh();
+      const updated=typeof next==='function'?(next as (old:T)=>T)(value):next;
+      if(Object.is(updated,value))return;
+      value=updated;
+      try {
+        const raw=encodeDraft(value,schema);
+        if(raw!==undefined){
+          const local=storage();
+          if(local.getItem(key)!==raw)local.setItem(key,raw);
+          // Keep the previous seen value if a write throws: refresh must not
+          // overwrite a valid unsaved session with the unchanged disk draft.
+          seen=raw;
+        }
+      } catch {/* current session remains usable */}
+      notify();
+    },
+  };
+}

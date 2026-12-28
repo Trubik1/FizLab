@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadReportDraft,saveReportDraft } from '../src/components/common/reportDraft.ts';
+import { loadReportDraft,mergeReportDraft,saveReportDraft } from '../src/components/common/reportDraft.ts';
 import { modeChangeMayDiscard, presetMayDiscard, hasRecordedWork } from '../src/components/common/protectMeasurements.ts';
 const snapshot={meta:{id:'lever'},mode:'labwork',goal:'Равновесие',formula:'M=mgl',tables:[{rows:[['3','0,4','Равновесие']]}],readings:[],answers:[],recordedCount:1,accepted:false};
 const storage=()=>{const state=new Map();return {getItem:key=>state.get(key)??null,setItem:(key,value)=>state.set(key,value)}};
@@ -35,4 +35,22 @@ test('route marker is outside suspended Activity and report addresses exact acti
  const report=readFileSync(new URL('../src/components/common/LabReport.tsx',import.meta.url),'utf8');
  assert.match(app,/<div key=\{id\} data-lab=\{id\} data-active=\{activeLabId===id\} hidden=\{activeLabId!==id\}>\s*<Activity/);
  assert.ok(report.includes('[data-lab="${meta.id}"][data-active="true"]'));
+});
+
+test('two report tabs merge only changed fields of the exact evidence',()=>{
+ const local=storage(),a=loadReportDraft(snapshot,local),b=loadReportDraft(snapshot,local);
+ assert.equal(mergeReportDraft(snapshot,b,{conclusion:'Вывод вкладки B'},local).saved,true);
+ const edited=mergeReportDraft(snapshot,a,{name:'Имя вкладки A'},local);
+ assert.deepEqual(edited.draft,{name:'Имя вкладки A',calculation:'',conclusion:'Вывод вкладки B'});
+ assert.deepEqual(loadReportDraft(snapshot,local),edited.draft);
+ const changed={...snapshot,tables:[{rows:[['2','0,3','Равновесие']]}]};
+ assert.deepEqual(mergeReportDraft(changed,loadReportDraft(changed,local),{name:'Новый опыт'},local).draft,{name:'Новый опыт',calculation:'',conclusion:''});
+});
+test('failed storage merges preserve unsaved local edits and allow retrying those fields',()=>{
+ const unavailable={getItem:()=>{throw new Error('blocked')},setItem:()=>{throw new Error('blocked')}};
+ const first=mergeReportDraft(snapshot,{name:'Локальный ученик',calculation:'',conclusion:'Мой вывод'},{calculation:'Новое'},unavailable);
+ assert.deepEqual(first,{draft:{name:'Локальный ученик',calculation:'Новое',conclusion:'Мой вывод'},saved:false});
+ const local=storage();saveReportDraft(snapshot,{name:'Другой ученик',calculation:'',conclusion:'Новый вывод'},local);
+ const retry=mergeReportDraft(snapshot,first.draft,{calculation:'Новое',name:'Локальный ученик'},local);
+ assert.deepEqual(retry.draft,{name:'Локальный ученик',calculation:'Новое',conclusion:'Новый вывод'});
 });

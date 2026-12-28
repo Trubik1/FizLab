@@ -54,6 +54,36 @@ export const REPORT_FORMULAS: Readonly<Record<string, string>> = {
   eclipses: 'δконт ≈ (δвнутр + δвнеш)/2; θL = δконт − θS. Используйте две собственные отметки и известный радиус Солнца.',
 };
 
+/** A free experiment is not necessarily the prescribed guided procedure.
+ * Keep the public formula consistent with the apparatus's selected process. */
+export function reportFormula(labId:string,mode:LabReportSnapshot['mode'],gasProcess?:string):string {
+  if(labId==='gas-laws'&&mode==='free'){
+    if(gasProcess==='isothermal')return 'Изотерма: p·V = const при T = const. Сравните произведения p·V по записанным отсчётам.';
+    if(gasProcess==='isobaric')return 'Изобара: V/T = const при p = const. Сравните отношения V/T по записанным отсчётам; температура в кельвинах.';
+    if(gasProcess==='isochoric')return 'Изохора: p/T = const при V = const. Сравните отношения p/T по записанным отсчётам; температура в кельвинах.';
+    return 'p·V = νRT. При постоянном количестве газа: изотерма — p·V = const; изобара — V/T = const; изохора — p/T = const.';
+  }
+  if(mode==='free'){
+    const free:Record<string,string>={
+      archimedes:'Fₐ = ρж·g·Vпогр. При неподвижном подвесе Fₐ = P₀ − P; у свободно плавающего тела Fₐ = Fтяж.',
+      incline:'Fтр ≤ μₛN в покое; при скольжении |Fтр| = μₖN. Для равномерного подъёма η = mgh/(F·s) · 100%.',
+      generator:'ℰ₀ = NBSω, ω = 2πf. При неизменных N, B, S амплитуда ЭДС пропорциональна частоте.',
+      optics:'1/F = 1/d + 1/b. Используйте знаки: F > 0 для собирающей, F < 0 для рассеивающей линзы; b > 0 для действительного и b < 0 для мнимого изображения.',
+      polarization:'Закон Малюса: I₂ = I₁ cos²φ, где I₁ — интенсивность света после поляризатора. Сравните записанные значения для выбранных углов.',
+      photoelectric:'Фотоэффект возможен при Eγ = 1239,8/λ ≥ A (эВ, λ в нм). Для испущенных электронов Kmax = Eγ − A. Модуль запирающего напряжения |Uст| = Kmax/e; если фотоэффекта нет, запирающее напряжение не определяют.',
+      spectra:'ΔE = |Eнач − Eкон|, λ = 1239,84/ΔE (нм); ΔE в электрон-вольтах. Переход на меньший уровень — излучение, на больший — поглощение.',
+      astronomy:'T²/a³ = 1/(M/M☉) в год²/а.е.³. В свободном опыте T рассчитан по модели, а не измерен секундомером. Сравните отношения для орбит с одинаковой массой звезды.',
+      eclipses:'Солнечное затмение возможно при перекрытии видимых дисков; сравните их угловые радиусы θL, θS и расстояние δ между центрами. Полное солнечное затмение: θL ≥ θS и δ ≤ θL − θS; кольцеобразное: θL < θS и δ ≤ θS − θL.',
+    };
+    if(free[labId])return free[labId];
+  }
+  return REPORT_FORMULAS[labId]??'';
+}
+
+export function reportDataKind(labId:string,mode:LabReportSnapshot['mode']):'calculated'|'measured' {
+  return labId==='astronomy'&&mode==='free'?'calculated':'measured';
+}
+
 const tidy = (text: string | null | undefined) => (text ?? '').replace(/\s+/g,' ').trim();
 const text = (e?: Element | null) => tidy(e?.textContent);
 const visible = (el: HTMLElement) => el.getClientRects().length > 0 && !el.closest('[hidden],[aria-hidden="true"]');
@@ -163,14 +193,14 @@ export function snapshotLabReport(root:HTMLElement, meta:ReportMeta, now = new D
   if(!goal&&mode==='mini')goal='Найти точки усиления и гашения двух когерентных волн и сравнить разность хода с длиной волны.';
   if(!goal)goal='Исследовать: '+meta.subtitle+'.';
   const missing:string[]=[];
-  if(!recordedCount)missing.push('Нет записанных измерений. Отчёт не содержит текущих расчётных показаний: сначала сохраните замеры на стенде.');
+  if(!recordedCount)missing.push(reportDataKind(meta.id,mode)==='calculated'?'Нет записанных расчётов. Сначала сохраните рассчитанную орбиту в таблицу на стенде.':'Нет записанных измерений. Отчёт не содержит текущих расчётных показаний: сначала сохраните замеры на стенде.');
   const reason=text(experience.querySelector('[data-report-missing]'));
   if(reason)missing.push(reason);
   if(meta.id==='eclipses'&&mode==='labwork'&&readings.length===1)missing.push('Нужны два отсчёта: перекрывающиеся и разошедшиеся диски.');
   if(meta.id==='wave-interference'&&readings.length<2)missing.push('В режиме «Два источника» запишите обе точки — усиление и гашение.');
   if(meta.id==='diffraction'&&mode==='labwork'&&experience.querySelector('button[type="submit"]:disabled'))missing.push('Снимите обе границы спектра на двух разных расстояниях.');
   if(mode!=='free'&&!accepted)missing.push('Итоговый результат ещё не проверен или не принят.');
-  return {meta,mode,goal,formula:REPORT_FORMULAS[meta.id]??'',tables,readings,answers,missing,recordedCount,accepted,createdAt:now.toLocaleString('ru-RU',{year:'numeric',month:'2-digit',day:'2-digit'})};
+  return {meta,mode,goal,formula:reportFormula(meta.id,mode,tableNodes[0]?.dataset.reportGasProcess),tables,readings,answers,missing,recordedCount,accepted,createdAt:now.toLocaleString('ru-RU',{year:'numeric',month:'2-digit',day:'2-digit'})};
 }
 
 export function suggestedConclusion(snapshot:LabReportSnapshot):string {

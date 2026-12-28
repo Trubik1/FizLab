@@ -19,6 +19,8 @@ interface LabWorkspaceToolbarProps {
   timeScale?: number;
   onChangeTimeScale?: (scale: number) => void;
   onReset: () => void;
+  /** This stand has dedicated measurement and task controls beside the scene. */
+  compactTask?: boolean;
 }
 
 const TIME_SCALES = [0.25, 0.5, 1];
@@ -38,6 +40,7 @@ export const LabWorkspaceToolbar: React.FC<LabWorkspaceToolbarProps> = ({
   timeScale,
   onChangeTimeScale,
   onReset,
+  compactTask = false,
 }) => {
   const reportMode=useContext(WorkspaceModeContext);
   const task=useContext(WorkspaceTaskContext);
@@ -129,15 +132,15 @@ export const LabWorkspaceToolbar: React.FC<LabWorkspaceToolbarProps> = ({
         </div>
       </details>}
       {inlinePresets&&examples}
-      {mode==='labwork'&&task?.goal&&<div className="workspace-guidance-row">
+      {mode==='labwork'&&!compactTask&&task?.goal&&<div className="workspace-guidance-row">
         <div><p><strong>Цель:</strong> {task.goal}</p>{task.next&&<p><strong>Следующий шаг:</strong> {task.next}</p>}</div>
         <button type="button" className="workspace-task-link" onClick={task.goToTask}>Все шаги</button>
       </div>}
-      {mode==='labwork'&&task?.measurement&&<div className="workspace-measure-row">
+      {mode==='labwork'&&!compactTask&&task?.measurement&&<div className="workspace-measure-row">
         <button type="button" data-workspace-record-proxy aria-label="Записать замер со стенда" disabled={!task.measurement.enabled} onClick={task.recordMeasurement}>{task.measurement.label}</button>
         <button type="button" className="workspace-task-link" onClick={task.goToMeasurement}>К таблице</button>
       </div>}
-      {mode==='labwork'&&task?.measurement&&<p className="workspace-measure-notice" role="status">{task.measurementMessage}</p>}
+      {mode==='labwork'&&!compactTask&&task?.measurement&&<p className="workspace-measure-notice" role="status">{task.measurementMessage}</p>}
     </div>
   );
 };

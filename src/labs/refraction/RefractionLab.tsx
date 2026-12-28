@@ -56,7 +56,7 @@ export const RefractionLab: React.FC = () => {
       ...prev,
       [mode]: [
         ...prev[mode].filter((r) => r.n1 !== effectiveN1 || r.n2 !== effectiveN2),
-        ...(typeof update === 'function' ? update(records) : update),
+        ...(typeof update === 'function' ? update(prev[mode].filter(r=>r.n1===effectiveN1&&r.n2===effectiveN2)) : update),
       ],
     }));
   const res = computeRefraction({
@@ -347,7 +347,7 @@ export const RefractionLab: React.FC = () => {
           </div>
           {measurementIssue && <p className="mb-2 text-xs text-slate-600">{measurementIssue}</p>}
           <div className="overflow-x-auto">
-            <MeasurementTable labId="refraction" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="refraction" mode={mode} recordCount={records.length} contextLabel={mode==='labwork'?`Первая среда: n₁ = ${effectiveN1.toFixed(2)}; n₂ требуется определить`:`Первая среда n₁ = ${effectiveN1.toFixed(2)}; вторая среда n₂ = ${effectiveN2.toFixed(2)}`} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">α, °</th>
