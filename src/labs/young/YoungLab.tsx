@@ -1,3 +1,4 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { young as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React,{useEffect,useRef,useState} from 'react';
@@ -218,10 +219,10 @@ export const YoungLab:React.FC=()=>{
         <div className="mb-2 flex items-center justify-between gap-2"><h3 className="text-sm font-bold">Таблица замеров</h3>
           {!!records.length&&<button type="button" onClick={()=>{setRecords([]);setMessage(null);}} aria-label="Очистить замеры" className="rounded border border-slate-200 p-1.5 text-slate-600"><Trash2 className="size-4"/></button>}
         </div>
-        <div className="overflow-x-auto"><table className="w-full text-left text-xs tabular-nums">
+        <div className="overflow-x-auto"><MeasurementTable labId="young" mode={mode} recordCount={records.length} contextLabel={`d = ${params.separationMm} мм; L = ${params.distanceM} м`} className="w-full text-left text-xs tabular-nums">
           <thead className="text-slate-600"><tr className="border-b border-slate-200"><th className="py-2">m</th><th>x, мм</th><th>I/I₀</th><th><span className="sr-only">Удаление</span></th></tr></thead>
-          <tbody>{records.map(row=><tr key={row.order} className="border-b border-slate-100"><td className="py-2">{row.order}</td><td>{fmt(row.xMm)}</td><td>{row.intensity.toFixed(3)}</td><td><button type="button" aria-label={`Удалить замер m = ${row.order}`} onClick={()=>setRecords(prev=>prev.filter(r=>r.order!==row.order))} className="rounded p-1 text-slate-600 hover:bg-slate-100"><X className="size-3.5"/></button></td></tr>)}</tbody>
-        </table></div>
+          <tbody>{records.map(row=><tr data-measurement-row="true" key={row.order} className="border-b border-slate-100"><td className="py-2">{row.order}</td><td>{fmt(row.xMm)}</td><td>{row.intensity.toFixed(3)}</td><td><button type="button" aria-label={`Удалить замер m = ${row.order}`} onClick={()=>setRecords(prev=>prev.filter(r=>r.order!==row.order))} className="rounded p-1 text-slate-600 hover:bg-slate-100"><X className="size-3.5"/></button></td></tr>)}</tbody>
+        </MeasurementTable></div>
         {!records.length&&<p className="py-3 text-xs text-slate-600">Пока нет замеров — воспользуйтесь визиром на экране.</p>}
         {records.length>1&&<p className="mt-2 text-xs text-slate-600">Между крайними замерами: {xSpan} интервалов. Координаты записаны в миллиметрах.</p>}
       </section>

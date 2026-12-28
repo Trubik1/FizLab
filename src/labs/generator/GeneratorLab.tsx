@@ -1,3 +1,4 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { generator as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useEffect, useRef, useState } from 'react';
@@ -315,8 +316,8 @@ export const GeneratorLab: React.FC = () => {
               <button aria-label="Очистить измерения" onClick={()=>setRecords([])} className="rounded-lg border border-slate-200 px-2 text-slate-600"><Trash2 className="h-4 w-4"/></button></div>
           </div>
           {observedPeak===null&&<p className="mb-2 text-xs text-slate-600">{params.frequencyHz===0?'Установите частоту выше нуля.':'Дождитесь полного оборота после изменения частоты; пик снимается с осциллограммы.'}</p>}
-          <table className="w-full text-left text-xs tabular-nums"><thead><tr className="border-b border-slate-200"><th className="py-2">f, Гц</th><th>ℰ₀, В</th><th><span className="sr-only">Удалить</span></th></tr></thead>
-            <tbody>{records.map(r=><tr key={r.frequency} className="border-b border-slate-100"><td className="py-2">{r.frequency.toFixed(1)}</td><td>{r.amplitude.toFixed(2)}</td><td><button className="rounded p-1" aria-label={'Удалить замер '+r.frequency+' Гц'} onClick={()=>setRecords(prev=>prev.filter(x=>x.frequency!==r.frequency))}><X className="h-4 w-4"/></button></td></tr>)}</tbody></table>
+          <MeasurementTable labId="generator" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums"><thead><tr className="border-b border-slate-200"><th className="py-2">f, Гц</th><th>ℰ₀, В</th><th><span className="sr-only">Удалить</span></th></tr></thead>
+            <tbody>{records.map(r=><tr data-measurement-row="true" key={r.frequency} className="border-b border-slate-100"><td className="py-2">{r.frequency.toFixed(1)}</td><td>{r.amplitude.toFixed(2)}</td><td><button className="rounded p-1" aria-label={'Удалить замер '+r.frequency+' Гц'} onClick={()=>setRecords(prev=>prev.filter(x=>x.frequency!==r.frequency))}><X className="h-4 w-4"/></button></td></tr>)}</tbody></MeasurementTable>
           {!records.length&&<p className="py-3 text-xs text-slate-500">Добавьте измерения пикового напряжения.</p>}
         </div>
       </>}

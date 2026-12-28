@@ -1,3 +1,4 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { collisions as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useCallback, useState } from 'react';
@@ -359,7 +360,7 @@ export const CollisionsLab: React.FC = () => {
           </div>
           {recordReason && <p className="mb-2 text-xs text-slate-600">{recordReason}</p>}
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="collisions" mode={mode} recordCount={(mode==='labwork'?records.filter(r=>r.series===series):records).length} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">e</th>
@@ -371,7 +372,7 @@ export const CollisionsLab: React.FC = () => {
               </thead>
               <tbody className="font-mono-tech divide-y divide-slate-100">
                 {(mode==='labwork'?records.filter(r=>r.series===series):records).map((r) => (
-                  <tr key={r.id}>
+                  <tr data-measurement-row="true" key={r.id}>
                     <td className="py-1 pr-2">{r.e.toFixed(2)}</td>
                     <td className="py-1 pr-2 text-sky-700">{r.pBefore.toFixed(2)}</td>
                     {mode==='labwork'?<><td>{r.v1.toFixed(2)}</td><td>{r.v2.toFixed(2)}</td></>:<td className="py-1 pr-2 text-emerald-600">{r.pAfter.toFixed(2)}</td>}
@@ -391,7 +392,7 @@ export const CollisionsLab: React.FC = () => {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </MeasurementTable>
           </div>
         </div>
       </aside>

@@ -1,3 +1,4 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { archimedes as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useCallback, useState } from 'react';
@@ -503,7 +504,7 @@ export const ArchimedesLab: React.FC = () => {
 
           {!canRecord && <p className="mb-2 text-xs text-slate-600">Дождитесь установившегося показания.</p>}
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="archimedes" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">Жидкость</th>
@@ -522,7 +523,7 @@ export const ArchimedesLab: React.FC = () => {
                   </tr>
                 ) : (
                   records.map((r) => (
-                    <tr key={r.id}>
+                    <tr data-measurement-row="true" key={r.id}>
                       <td className="py-1 pr-2 font-sans text-slate-700">{r.liquidName}</td>
                       <td className="py-1 pr-2">{r.volumeCm3.toFixed(1)}</td>
                       <td className="py-1 pr-2 font-semibold text-emerald-600">
@@ -545,7 +546,7 @@ export const ArchimedesLab: React.FC = () => {
                   ))
                 )}
               </tbody>
-            </table>
+            </MeasurementTable>
           </div>
         </div>
       </aside>

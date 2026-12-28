@@ -1,3 +1,4 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { incline as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -572,7 +573,7 @@ export const InclineLab: React.FC = () => {
               )}
             </div>
           </div>
-          <table className="w-full text-left text-xs tabular-nums">
+          <MeasurementTable labId="incline" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums">
             <thead>
               <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                 <th className="py-1">m, кг</th>
@@ -583,7 +584,7 @@ export const InclineLab: React.FC = () => {
             </thead>
             <tbody className="font-mono-tech divide-y divide-slate-100">
               {records.map((r) => (
-                <tr key={r.id}>
+                <tr data-measurement-row="true" key={r.id}>
                   <td className="py-1">{r.massKg.toFixed(1)}</td>
                   <td className="py-1 text-emerald-600">{r.normalN.toFixed(2)}</td>
                   <td className="py-1 text-red-600">{r.frictionN.toFixed(2)}</td>{mode==='labwork' && <><td>{r.pullForceN.toFixed(2)}</td><td>{(lengthM*Math.sin(r.angleDeg*Math.PI/180)).toFixed(2)}</td></>}<td className="py-1">{r.uniformUp ? "Подъём" : r.sliding ? "Скольж." : "Покой"}</td>
@@ -602,7 +603,7 @@ export const InclineLab: React.FC = () => {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </MeasurementTable>
         </div>
       </aside>
     </div>

@@ -1,3 +1,4 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { lever as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useEffect, useRef, useState } from 'react';
@@ -482,9 +483,9 @@ export const LeverLab: React.FC = () => {
             <div className="flex gap-2"><button type="button" disabled={draggingSide!==null} onClick={record} className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white"><Plus size={14}/>В таблицу</button>
             <button type="button" aria-label="Очистить таблицу" onClick={()=>setRecords([])} className="rounded border p-1.5"><Trash2 size={14}/></button></div>
           </div>
-          <table className="w-full text-left text-xs tabular-nums"><thead><tr className="border-b border-slate-200"><th>m₂, кг</th><th>l₂, м</th><th>Наблюдение</th></tr></thead><tbody>
-            {records.map(r=><tr key={r.l2M} className="border-b border-slate-100"><td className="py-2">{r.m2Kg.toFixed(1)}</td><td>{r.l2M.toFixed(1)}</td><td>{r.state==='balance'?'Равновесие':r.state==='left'?'Левый груз ниже':'Правый груз ниже'}</td></tr>)}
-          </tbody></table>{records.length===0 && <p className="py-3 text-xs text-slate-600">Зафиксируйте положение рычага при разных плечах.</p>}
+          <MeasurementTable labId="lever" mode={mode} recordCount={records.length} omitLastColumn={false} contextLabel={`m₁ = ${m1Kg} кг; l₁ = ${l1M} м`} className="w-full text-left text-xs tabular-nums"><thead><tr className="border-b border-slate-200"><th>m₂, кг</th><th>l₂, м</th><th>Наблюдение</th></tr></thead><tbody>
+            {records.map(r=><tr data-measurement-row="true" key={r.l2M} className="border-b border-slate-100"><td className="py-2">{r.m2Kg.toFixed(1)}</td><td>{r.l2M.toFixed(1)}</td><td>{r.state==='balance'?'Равновесие':r.state==='left'?'Левый груз ниже':'Правый груз ниже'}</td></tr>)}
+          </tbody></MeasurementTable>{records.length===0 && <p className="py-3 text-xs text-slate-600">Зафиксируйте положение рычага при разных плечах.</p>}
         </section>}
       </aside>
     </div>

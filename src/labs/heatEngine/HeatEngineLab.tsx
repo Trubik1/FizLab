@@ -1,3 +1,4 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { heatEngine as draftSchemas } from '../../utils/generatedDraftSchemas';
 import { PistonRig3D,thermoBackground,gradient,round } from '../thermoVisual';
@@ -415,15 +416,15 @@ export const HeatEngineLab: React.FC = () => {
               <button type="button" aria-label="Очистить показания" onClick={()=>setRecordedStates([])} disabled={recordedStates.length===0} className="min-h-10 rounded border border-slate-300 px-2 text-slate-600 disabled:opacity-50"><Trash2 className="h-4 w-4"/></button>
             </div>
           </div>}
-          <table className="w-full text-left text-xs tabular-nums">
+          <MeasurementTable labId="heat-engine" mode={mode} recordCount={recordedStates.length} omitLastColumn={false} allowExport={inLabWork} className="w-full text-left text-xs tabular-nums">
             <thead><tr className="border-b border-slate-200 text-slate-600">
               <th className="py-1">№</th><th className="py-1">p, кПа</th><th className="py-1">V, л</th>
               <th className="py-1">T, K</th>
             </tr></thead>
-            <tbody>{visibleStates.map(st => <tr key={st.number} className="border-b border-slate-100">
+            <tbody>{visibleStates.map(st => <tr data-measurement-row={inLabWork} key={st.number} className="border-b border-slate-100">
               <td className="py-1">{st.number}</td><td>{st.p}</td><td>{st.v.toFixed(1)}</td><td>{(st.p * st.v / (moles * 8.314)).toFixed(1)}</td>
             </tr>)}</tbody>
-          </table>
+          </MeasurementTable>
           {inLabWork&&<p className="mt-2 text-xs text-slate-600" aria-live="polite">Записано: {recordedStates.length}/4.</p>}
           <p className="mt-3 text-xs leading-relaxed text-slate-700">
             Q = ΔU + A, U = 3pV/2. Изохора: A = 0, Q = 3VΔp/2. Изобара: Q = 5pΔV/2. При нагреве подводится Q₁₂ + Q₂₃; на обратных ветвях Q отрицательна.

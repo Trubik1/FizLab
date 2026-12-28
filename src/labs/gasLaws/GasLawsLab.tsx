@@ -1,3 +1,4 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { gasLaws as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useState } from 'react';
@@ -418,7 +419,7 @@ export const GasLawsLab: React.FC = () => {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="gas-laws" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">V, л</th>
@@ -430,7 +431,7 @@ export const GasLawsLab: React.FC = () => {
               </thead>
               <tbody className="font-mono-tech divide-y divide-slate-100">
                 {records.map((r) => (
-                  <tr key={r.id}>
+                  <tr data-measurement-row="true" key={r.id}>
                     <td className="py-1 pr-2">{r.vL.toFixed(2)}</td>
                     <td className="py-1 pr-2 text-sky-700">{r.pKpa.toFixed(1)}</td>
                     <td className="py-1 pr-2 text-red-600">{r.tK.toFixed(0)}</td>
@@ -451,7 +452,7 @@ export const GasLawsLab: React.FC = () => {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </MeasurementTable>
           </div>
         </div>
       </aside>

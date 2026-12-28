@@ -1,3 +1,4 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { circuits as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useState } from 'react';
@@ -344,7 +345,7 @@ export const CircuitsLab: React.FC = () => {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="circuits" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">Ключ</th>
@@ -364,7 +365,7 @@ export const CircuitsLab: React.FC = () => {
                   </tr>
                 ) : (
                   records.map((r) => (
-                    <tr key={r.id}>
+                    <tr data-measurement-row="true" key={r.id}>
                       <td className="py-1 pr-2">{r.isClosed ? 'Замкн.' : 'Разомкн.'}</td>
                       <td className="py-1 pr-2">{r.rOhm.toFixed(1)}</td>
                       <td className="py-1 pr-2 font-semibold text-sky-700">
@@ -389,7 +390,7 @@ export const CircuitsLab: React.FC = () => {
                   ))
                 )}
               </tbody>
-            </table>
+            </MeasurementTable>
           </div>
         </div>
       </aside>

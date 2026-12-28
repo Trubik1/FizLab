@@ -1,3 +1,4 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { dispersion as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
@@ -151,7 +152,7 @@ export const DispersionLab:React.FC=()=>{
     disabledReason={spread===null?'Нужны два выходящих луча. Измени угол падения или стекло.':!redMeasured||!violetMeasured?'Сначала измерь оба угла визиром и запиши их.':undefined}/>}
    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
     <div className="mb-3 flex justify-between gap-2"><h3 className="text-sm font-bold text-slate-900">Таблица измерений</h3><button aria-label="Очистить таблицу измерений" type="button" onClick={clearCurrent} disabled={!active.length} className="rounded-lg border border-slate-200 p-1.5 text-slate-600 disabled:opacity-40"><Trash2 size={15}/></button></div>
-    <table className="w-full text-left text-xs"><thead><tr className="border-b border-slate-200 text-slate-500"><th className="py-2">Цвет</th><th className="py-2">λ, нм</th><th className="py-2 text-right">δ, °</th></tr></thead><tbody>{(Object.keys(TARGETS) as Target[]).map(key=>{const row=active.find(r=>r.target===key);return <tr key={key} className="border-b border-slate-100"><td className="py-2">{TARGETS[key].label}</td><td className="font-mono-tech">{TARGETS[key].nm}</td><td className="text-right font-mono-tech font-bold">{row?one(row.angle):'—'}</td></tr>;})}</tbody></table>
+    <MeasurementTable labId="dispersion" mode={mode} recordCount={active.length} omitLastColumn={false} contextLabel={`A = ${params.apexDeg}°; i = ${params.incidenceDeg}°; стекло ${params.glass}`} className="w-full text-left text-xs"><thead><tr className="border-b border-slate-200 text-slate-500"><th className="py-2">Цвет</th><th className="py-2">λ, нм</th><th className="py-2 text-right">δ, °</th></tr></thead><tbody>{(Object.keys(TARGETS) as Target[]).map(key=>{const row=active.find(r=>r.target===key);return <tr data-measurement-row={Boolean(row)} key={key} className="border-b border-slate-100"><td className="py-2">{TARGETS[key].label}</td><td className="font-mono-tech">{TARGETS[key].nm}</td><td className="text-right font-mono-tech font-bold">{row?one(row.angle):'—'}</td></tr>;})}</tbody></MeasurementTable>
     <p className="mt-2 text-[11px] text-slate-600">A = {params.apexDeg}°, i = {params.incidenceDeg}°, стекло {params.glass}. Изменение параметров начинает новое измерение.</p>
    </section>
    <section className="rounded-2xl border border-slate-200 bg-white p-4 text-xs leading-relaxed text-slate-600 shadow-sm">

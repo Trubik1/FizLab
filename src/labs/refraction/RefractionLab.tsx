@@ -1,3 +1,4 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { refraction as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useState } from 'react';
@@ -346,7 +347,7 @@ export const RefractionLab: React.FC = () => {
           </div>
           {measurementIssue && <p className="mb-2 text-xs text-slate-600">{measurementIssue}</p>}
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="refraction" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">α, °</th>
@@ -358,7 +359,7 @@ export const RefractionLab: React.FC = () => {
               <tbody className="font-mono-tech divide-y divide-slate-100">
                 {records.length === 0 && <tr><td colSpan={mode === "free" ? 4 : 3} className="py-4 text-center text-slate-500">Пока нет замеров для этих сред</td></tr>}
                 {records.map((r) => (
-                  <tr key={r.id}>
+                  <tr data-measurement-row="true" key={r.id}>
                     <td className="py-1 pr-2 text-red-600">{r.alphaDeg.toFixed(2)}</td>
                     <td className="py-1 pr-2 text-emerald-600">{r.betaDeg.toFixed(2)}</td>
                     {mode === "free" && <td className="py-1 pr-2 font-semibold text-sky-700">{r.nRatio.toFixed(2)}</td>}
@@ -378,7 +379,7 @@ export const RefractionLab: React.FC = () => {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </MeasurementTable>
           </div>
         </div>
       </aside>

@@ -1,3 +1,4 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { astronomy as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useCallback, useState } from 'react';
@@ -422,7 +423,7 @@ export const AstronomyLab: React.FC = () => {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="astronomy" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">M, M☉</th>
@@ -442,7 +443,7 @@ export const AstronomyLab: React.FC = () => {
                   </tr>
                 ) : (
                   records.map((r) => (
-                    <tr key={r.id}>
+                    <tr data-measurement-row="true" key={r.id}>
                       <td className="py-1 pr-2">{r.massSolar.toFixed(1)}</td>
                       <td className="py-1 pr-2">{r.aAu.toFixed(2)}</td>
                       <td className="py-1 pr-2 font-semibold text-sky-700">
@@ -467,7 +468,7 @@ export const AstronomyLab: React.FC = () => {
                   ))
                 )}
               </tbody>
-            </table>
+            </MeasurementTable>
           </div>
         </div>}
       </aside>

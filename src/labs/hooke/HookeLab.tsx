@@ -1,3 +1,4 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { hooke as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useCallback, useState } from 'react';
@@ -518,7 +519,7 @@ export const HookeLab: React.FC = () => {
 
           {recordReason && <p className="mb-2 text-xs text-slate-600">{recordReason}</p>}
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="hooke" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">m, г</th>
@@ -539,7 +540,7 @@ export const HookeLab: React.FC = () => {
                   records.map((r) => {
                     const kExp = r.extensionCm > 0.05 ? r.forceN / (r.extensionCm / 100) : 0;
                     return (
-                      <tr key={r.id}>
+                      <tr data-measurement-row="true" key={r.id}>
                         <td className="py-1 pr-2">{r.massGrams}</td>
                         <td className="py-1 pr-2 text-red-600">{r.forceN.toFixed(2)}</td>
                         <td className="py-1 pr-2 font-semibold text-sky-700">
@@ -563,7 +564,7 @@ export const HookeLab: React.FC = () => {
                   })
                 )}
               </tbody>
-            </table>
+            </MeasurementTable>
           </div>
         </div>
       </aside>

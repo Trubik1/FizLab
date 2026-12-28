@@ -1,3 +1,4 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { optics as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useState } from 'react';
@@ -440,7 +441,7 @@ min={1}
 
           {measurementIssue && <p className="mb-2 text-xs text-slate-600">{measurementIssue}</p>}
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="optics" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">d, см</th>
@@ -458,7 +459,7 @@ min={1}
                   </tr>
                 ) : (
                   records.map((r) => (
-                    <tr key={r.id}>
+                    <tr data-measurement-row="true" key={r.id}>
                       <td className="py-1 pr-2">{r.dCm.toFixed(1)}</td>
                       <td className="py-1 pr-2 text-sky-700">{r.bCm.toFixed(1)}</td>
                       {mode === "free" && <td className="py-1 pr-2 font-semibold text-emerald-600">
@@ -481,7 +482,7 @@ min={1}
                   ))
                 )}
               </tbody>
-            </table>
+            </MeasurementTable>
           </div>
         </div>
       </aside>

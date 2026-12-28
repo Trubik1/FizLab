@@ -1,3 +1,4 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { diffraction as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useEffect, useRef, useState } from 'react';
@@ -251,14 +252,14 @@ export const DiffractionLab:React.FC=()=>{
           <button type="button" aria-label="Очистить текущие измерения" onClick={()=>{setRecordsByMode(prev=>({...prev,[mode]:prev[mode].filter(r=>r.linesPerMm!==N)}));setChecked(null);}} className="rounded border border-slate-200 p-1.5 text-slate-600"><Trash2 className="h-4 w-4"/></button>
         </div>
         {records.length===0?<p className="py-3 text-xs text-slate-500">Здесь появятся два отсчёта для каждой измеренной границы спектра.</p>:<div className="overflow-x-auto">
-          <table className="w-full text-left text-xs tabular-nums">
+          <MeasurementTable labId="diffraction" mode={mode} recordCount={records.length} contextLabel={`N = ${N} штр/мм; d = ${fmt(periodNm,0)} нм`} className="w-full text-left text-xs tabular-nums">
             <thead><tr className="border-b border-slate-200 text-slate-500"><th className="py-2 pr-1">L, см</th><th className="pr-1">m / край</th><th className="pr-1">x₋, см</th><th className="pr-1">x₊, см</th><th className="pr-1">x̄, см</th><th><span className="sr-only">Удалить</span></th></tr></thead>
-            <tbody>{records.map(r=><tr key={r.distanceCm+':'+r.order+':'+r.edge} className="border-b border-slate-100">
+            <tbody>{records.map(r=><tr data-measurement-row="true" key={r.distanceCm+':'+r.order+':'+r.edge} className="border-b border-slate-100">
               <td className="py-2">{r.distanceCm}</td><td className={r.edge==='violet'?'text-violet-700':'text-red-700'}>{r.order} / {r.edge==='violet'?'ф.':'кр.'}</td>
               <td>{fmt(r.leftCm)}</td><td>+{fmt(r.rightCm)}</td><td>{fmt(meanBilateralDisplacementCm(r.leftCm,r.rightCm),2)}</td>
               <td><button type="button" aria-label={'Удалить замер '+edgeLabel(r.edge)+' '+r.distanceCm+' см'} onClick={()=>deletePair(r)} className="rounded p-1 text-slate-500"><X className="h-3.5 w-3.5"/></button></td>
             </tr>)}</tbody>
-          </table>
+          </MeasurementTable>
         </div>}
       </div>
     </aside>
