@@ -79,3 +79,7 @@ body:has(.fizlab-report-dialog[open]){overflow:hidden}
   .fizlab-report-source,.fizlab-report-formula,.fizlab-report-readings,.fizlab-report-incomplete{break-inside:avoid}
   .fizlab-report-footer{margin-top:8px;padding-top:5px;font-size:9pt;break-inside:avoid}
 }
+.fizlab-report-jump{min-height:42px;padding:7px 10px;border:1px solid #aec5d3;border-radius:8px;background:#eff6fa;color:#174e68;font-size:12px;font-weight:650;cursor:pointer}
+.fizlab-comparison-anchor{scroll-margin-top:85px}
+@media(max-width:450px){.fizlab-report-actions{flex-wrap:wrap}.fizlab-report-jump{order:5;min-height:32px;width:100%;padding:5px}}
+@media print{.fizlab-comparison-anchor:has(.real-comparison[data-has-pairs=false]){display:none!important}}

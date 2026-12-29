@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { FileText, Printer, X } from 'lucide-react';
 import { snapshotLabReport, reportDataKind, suggestedCalculation, suggestedConclusion, type LabReportSnapshot, type ReportMeta } from './labReport';
 import { loadReportDraft, mergeReportDraft, saveReportDraft, type ReportDraft } from './reportDraft';
+import { RealComparison } from './RealComparison';
 import './LabReport.css';
 
 const MODE_LABELS={labwork:'Лабораторная работа',free:'Свободный опыт',mini:'Мини-опыт'} as const;
@@ -23,6 +24,8 @@ function ReportDialog({snapshot,onClose}:{snapshot:LabReportSnapshot;onClose:()=
   const {name,calculation,conclusion}=draft;
   const calculated=reportDataKind(snapshot.meta.id,snapshot.mode)==='calculated';
   const [saved,setSaved]=useState<boolean|null>(null);
+  const [comparisonSaved,setComparisonSaved]=useState(true);
+  const comparisonRef=useRef<HTMLDivElement>(null);
   const pendingEdits=useRef<Partial<ReportDraft>>({});
   const editDraft=(changes:Partial<ReportDraft>)=>{
     const edits={...pendingEdits.current,...changes};
@@ -42,11 +45,12 @@ function ReportDialog({snapshot,onClose}:{snapshot:LabReportSnapshot;onClose:()=
     const el=dialog.current;if(!el)return;
     if(!el.open)el.showModal();
   },[]);
-  const canClose=()=>saved!==false||window.confirm('Черновик не сохранён. Закрыть его и потерять несохранённые правки?');
+  const canClose=()=>(saved!==false&&comparisonSaved)||window.confirm('Не все правки отчёта сохранены. Закрыть его и потерять несохранённые данные?');
   const close=()=>{if(canClose())dialog.current?.close();};
   return createPortal(<dialog className="fizlab-report-dialog" ref={dialog} aria-labelledby={titleId} onClose={onClose} onCancel={e=>{if(!canClose())e.preventDefault();}} onClick={e=>{if(e.target===e.currentTarget)close();}}>
     <div className="fizlab-report-actions">
       <div><p>ФизЛаб</p><h2 id={titleId}>Отчёт по опыту</h2></div>
+      <button type="button" className="fizlab-report-jump" onClick={()=>comparisonRef.current?.scrollIntoView({block:'start'})}>Сравнить</button>
       <button type="button" className="fizlab-report-print" onClick={()=>window.print()}><Printer size={18} aria-hidden="true"/><span>Печать / PDF</span></button>
       <button type="button" className="fizlab-report-close" onClick={close} aria-label="Закрыть отчёт"><X size={21}/></button>
     </div>
@@ -75,6 +79,7 @@ function ReportDialog({snapshot,onClose}:{snapshot:LabReportSnapshot;onClose:()=
         </div>)}
         {snapshot.readings.length>0&&<dl className="fizlab-report-readings">{snapshot.readings.map((reading,i)=><div key={i}><dt>{reading.label}</dt><dd>{reading.value}</dd></div>)}</dl>}
       </section>
+      <div ref={comparisonRef} className="fizlab-comparison-anchor"><RealComparison snapshot={snapshot} onSaveStatus={setComparisonSaved}/></div>
       <section className="fizlab-report-calc"><h2>3. Расчёты и результат</h2>
         {snapshot.formula&&<p className="fizlab-report-formula">{snapshot.formula}</p>}
         {snapshot.answers.length>0?<dl className="fizlab-report-readings">{snapshot.answers.map((answer,i)=><div key={i}><dt>{answer.label}</dt><dd>{answer.value}<small className={answer.verification==='accepted'?'fizlab-report-accepted':''}>{ANSWER_LABELS[answer.verification]}</small></dd></div>)}</dl>:<p className="fizlab-report-empty">Итоговый ответ не введён.</p>}

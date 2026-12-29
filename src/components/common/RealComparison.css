@@ -1,0 +1,34 @@
+.real-comparison h2{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.real-comparison h2 small{color:#607689;font-size:11px;font-weight:600;margin-left:auto}
+.real-comparison>p{font-size:13px;color:#42576b}
+.real-comparison-screen select{display:block;width:100%;margin:5px 0 12px;min-height:44px;background:white;border:1px solid #aebfce;color:#16344b;padding:8px 10px;border-radius:7px;font:inherit}
+.real-comparison-context,.real-comparison-empty{padding:10px;background:#eff6fa;border-radius:6px;margin:10px 0;font-size:12px}
+.real-comparison-rows{display:grid;gap:8px;margin-top:8px}
+.real-comparison-row{padding:12px;border:1px solid #d5dfe8;background:#f8fafc;border-radius:8px}
+.real-comparison-condition{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px;font-size:12px;color:#485f72}
+.real-comparison-condition strong{color:#173e55}
+.real-comparison-fields{display:grid;grid-template-columns:1fr minmax(0,1.35fr) 1fr;gap:8px;align-items:start}
+.real-comparison-fields>div{display:grid;gap:5px;min-width:0;padding:2px 0;font-size:12px}
+.real-comparison-fields>div b{font-size:16px;color:#204e69;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.real-comparison-fields>div small{font-size:11px;color:#546a7f}
+.fizlab-report-paper .real-comparison-fields label{margin:0;min-width:0;font-size:12px}
+.fizlab-report-paper .real-comparison-fields input{margin-top:5px;font-size:16px;min-height:42px;padding:8px}
+.real-comparison-fields input[aria-invalid=true]{border-color:#b04a34}
+.real-comparison-invalid{font-size:12px;margin:7px 0;color:#9a3412}
+.real-comparison-result{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0}
+.real-comparison-result>div{padding:9px;background:#e8f1f5;border:1px solid #d1e2eb;border-radius:7px;display:grid;align-content:space-between;gap:5px;font-size:11px;color:#456479}
+.real-comparison-result strong{font-size:17px;color:#1b516a;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.real-comparison-chart{margin:13px 0;background:#fff;border:1px solid #d5dfe8;border-radius:8px;padding:8px}
+.real-comparison-chart figcaption{font-size:12px;font-weight:700;color:#24475b;margin-bottom:4px}
+.real-comparison-chart svg{width:100%;height:auto;display:block}
+.real-comparison-legend{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;font-size:11px}
+.real-comparison-legend span:first-child{color:#246b8d}.real-comparison-legend span:nth-child(2){color:#a14d24}
+.real-comparison-foot{font-size:11px;color:#50697d;margin:9px 0}
+.real-comparison-download{display:flex;gap:6px;align-items:center;padding:8px 12px;min-height:44px;border:1px solid #aec5d3;border-radius:7px;background:#eef5f8;color:#184b64;font-size:12px;font-weight:650;cursor:pointer}
+.real-comparison-download:disabled{opacity:.55;cursor:not-allowed}
+.real-comparison-print-series{margin:12px 0}
+.real-comparison-print-series table{border-collapse:collapse;width:100%;font-size:9pt;table-layout:fixed}
+.real-comparison-print-series td,.real-comparison-print-series th{padding:5px;border:1px solid #b5c5ce;text-align:left;overflow-wrap:anywhere}
+.real-comparison-print-series th:first-child{width:44%}
+@media(max-width:450px){.real-comparison h2 small{margin-left:0}.real-comparison-fields{grid-template-columns:.75fr minmax(0,1.35fr) .85fr;gap:6px}.real-comparison-row{padding:9px}.real-comparison-result{grid-template-columns:1fr}.real-comparison-result>div{display:flex;align-items:center;justify-content:space-between;gap:10px}.real-comparison-result strong{font-size:15px}}
+@media print{.real-comparison[data-has-pairs=false],.real-comparison-screen{display:none!important}.real-comparison-chart{break-inside:avoid;max-width:440px}.real-comparison-print-series tr{break-inside:avoid}.real-comparison h2 small{display:none}}

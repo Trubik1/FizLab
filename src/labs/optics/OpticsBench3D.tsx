@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { computeOptics, type OpticsParams } from '../../physics/optics';
 import { labAudio } from '../../utils/sound';
+import { draggedOpticsDistance, pickOpticsHolder, type HolderSegment, type OpticsHolder } from './opticsDrag';
 
 type V3 = [number, number, number];
 type RGB = [number, number, number];
@@ -151,13 +152,13 @@ interface Props {
   onChangeObjectDist:(d:number)=>void;onChangeScreenDist:(d:number)=>void;
 }
 interface Drag {
-  id:number;target:'object'|'screen';px:number;start:number;axisPixels:number;
+  id:number;target:OpticsHolder;px:number;start:number;axisPixels:number;
 }
 
 export const OpticsBench3D: React.FC<Props> = ({params,showRays,hideFocalMarkers,flipped,onChangeObjectDist,onChangeScreenDist}) => {
   const containerRef=useRef<HTMLDivElement>(null);
   const canvasRef=useRef<HTMLCanvasElement>(null);
-  const hit=useRef<{object:P2;screen:P2;axisPixels:number}|null>(null);
+  const hit=useRef<{segments:Record<OpticsHolder,HolderSegment>;axisPixels:number;radius:number}|null>(null);
   const drag=useRef<Drag|null>(null);
   const frameRef=useRef<[number,number]|null>(null);
   const redraw=useRef<(()=>void)|null>(null);
@@ -182,6 +183,10 @@ export const OpticsBench3D: React.FC<Props> = ({params,showRays,hideFocalMarkers
       const railLo=Math.floor((obj-11)/10)*10,railHi=Math.ceil((scr+11)/10)*10;
       const currentFrame:[number,number]=[Math.min(railLo,imageCanShow?b!-8:railLo),Math.max(railHi,imageCanShow?b!+8:railHi)];
       if(!drag.current||!frameRef.current)frameRef.current=currentFrame;
+      // Do not chase the computed image or shrink the camera while someone
+      // drags. Expand only if an instrument reaches the edge, so neither
+      // carriage disappears off the bench during a long gesture.
+      else frameRef.current=[Math.min(frameRef.current[0],railLo),Math.max(frameRef.current[1],railHi)];
       const [minX,maxX]=frameRef.current;
       const {project,dir,scale,axisPixels}=camera(width,height,minX,maxX,flipped);
       const scene=new Scene();
@@ -330,7 +335,10 @@ export const OpticsBench3D: React.FC<Props> = ({params,showRays,hideFocalMarkers
               : 'Изображение за границей стенда';
       ctx.fillStyle=res.isFocusedOnScreen?'#A3F1C6':'#D7E6EB';
       ctx.fillText(message,width/2,height-20,width-18);
-      hit.current={object:project([obj,AXIS+h/2,0]),screen:project([scr,AXIS,0]),axisPixels};
+      hit.current={segments:{
+        object:[project([obj,targetHi,0]),project([obj,1.5,0])],
+        screen:[project([scr,AXIS+SCREEN_H,0]),project([scr,1.5,0])],
+      },axisPixels,radius:Math.max(24,Math.min(54,scale*12.5+5))};
     };
     redraw.current=draw;draw();
     const obs=new ResizeObserver(draw);obs.observe(container);
@@ -338,27 +346,27 @@ export const OpticsBench3D: React.FC<Props> = ({params,showRays,hideFocalMarkers
   },[params,showRays,hideFocalMarkers,flipped]);
 
   const pointerDown=(e:React.PointerEvent<HTMLCanvasElement>)=>{
-    const h=hit.current;if(!h||drag.current)return;
+    const h=hit.current;if(!h||drag.current||!e.isPrimary||e.button!==0)return;
     const rect=e.currentTarget.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
     if(y<52||y>rect.height-20)return;
-    const near=(p:P2)=>Math.hypot(x-p.x,(y-p.y)*.5);
-    const target=near(h.object)<=near(h.screen)?'object':'screen';
-    if(near(h[target])>Math.max(28,Math.min(54,rect.width*.1)))return;
+    const target=pickOpticsHolder({x,y},h.segments,h.radius);
+    if(!target)return;
     drag.current={id:e.pointerId,target,px:e.clientX,start:target==='object'?params.objectDistanceCm:params.screenDistanceCm,axisPixels:h.axisPixels};
     e.currentTarget.setPointerCapture(e.pointerId);labAudio.playClick();
   };
   const pointerMove=(e:React.PointerEvent<HTMLCanvasElement>)=>{
     const d=drag.current;if(!d||d.id!==e.pointerId)return;
-    const delta=(e.clientX-d.px)/d.axisPixels*(d.target==='object'?-1:1);
-    const value=Math.round(clamp(d.start+delta,d.target==='object'?5:10,150)*10)/10;
+    const value=draggedOpticsDistance(d.target,d.start,e.clientX-d.px,d.axisPixels);
     if(d.target==='object')onChangeObjectDist(value);else onChangeScreenDist(value);
   };
   const pointerUp=(e:React.PointerEvent<HTMLCanvasElement>)=>{
     if(drag.current?.id!==e.pointerId)return;
-    drag.current=null;redraw.current?.();
+    drag.current=null;
+    if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
+    redraw.current?.();
   };
   return <div ref={containerRef} className="relative h-full min-h-[340px] w-full select-none overflow-hidden bg-slate-900 lg:min-h-[430px]">
-    <canvas ref={canvasRef} role="img" aria-label="Трёхмерная оптическая скамья, предмет, стеклянная линза в оправе и экран. Расстояния изменяются ползунками или перетаскиванием держателей." className="block h-full w-full cursor-ew-resize touch-none"
-      onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp} />
+    <canvas ref={canvasRef} role="img" aria-label="Трёхмерная оптическая скамья, предмет, стеклянная линза в оправе и экран. Расстояния изменяются ползунками или перетаскиванием держателей." className="block h-full w-full cursor-ew-resize touch-pan-y"
+      onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp} onLostPointerCapture={pointerUp} />
   </div>;
 };
