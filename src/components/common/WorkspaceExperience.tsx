@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type PropsWithChildren } from 'react
 import { ChevronDown, ChartNoAxesCombined, ClipboardList, Calculator } from 'lucide-react';
 import type { LabMode } from '../../labs/types';
 import { WorkspaceModeContext, WorkspaceTaskContext, WORKSPACE_REVEAL_EVENT } from './workspaceMode';
+import { shouldConfirmMeasurementClear } from './protectMeasurements';
 
 export type AdvancedKind = 'chart' | 'measurements' | 'formulas';
 type Group = { kind: AdvancedKind; ids: string[] };
@@ -160,7 +161,14 @@ export function WorkspaceExperience({children,labId}:PropsWithChildren<{labId:st
   return (
     <WorkspaceModeContext.Provider value={setMode}>
       <WorkspaceTaskContext.Provider value={taskInfo}>
-      <div ref={root} className="workspace-experience" data-experiment-mode={mode} data-show-chart={open.chart} data-show-measurements={open.measurements} data-show-formulas={open.formulas}>
+      <div ref={root} className="workspace-experience" onClickCapture={event=>{
+        const target=event.target;
+        if(!(target instanceof Element))return;
+        const button=target.closest<HTMLButtonElement>('button');
+        if(!button||button.disabled)return;
+        const label=button.getAttribute('aria-label')??button.textContent??'';
+        if(shouldConfirmMeasurementClear(event.currentTarget,label)&&!window.confirm('Очистить записанные замеры? Это действие нельзя отменить.')){event.preventDefault();event.stopPropagation();}
+      }} data-experiment-mode={mode} data-show-chart={open.chart} data-show-measurements={open.measurements} data-show-formulas={open.formulas}>
         {children}
       </div>
       {mode==='free' && groups.length>0 && <section className="workspace-advanced-summary" aria-label="Дополнительные возможности">

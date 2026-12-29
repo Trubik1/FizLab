@@ -1,6 +1,6 @@
 import type { LabReportSnapshot } from './labReport.ts';
 
-export interface ComparisonPoint { key:string; row:number; reference:number; condition:string }
+export interface ComparisonPoint { key:string; legacyKey?:string; row:number; reference:number; condition:string }
 export interface ComparisonSeries { id:string; label:string; context:string; points:ComparisonPoint[]; preferred:boolean }
 const preferred:Record<string,string[]>={pendulum:['t, с','T, с'],hooke:['Δx, см','F, Н'],diffraction:['x̄, см','x₋, см'],optics:['b, см','F, см'],lever:['l₂, м'],refraction:['β, °'],circuits:['U, В'],capacitor:['q, нКл'],archimedes:['P, Н']};
 
@@ -32,7 +32,15 @@ export function comparisonSeries(s:LabReportSnapshot):ComparisonSeries[]{
         const value=comparisonNumber(row[col]??'');
         if(value===null)return [];
         const condition=table.headers.flatMap((h,j)=>j!==col&&row[j]&&row[j]!=='—'?[h+' = '+row[j]]:[]).join('; ');
-        return [{key:JSON.stringify([id,rowKeys[i]]),row:i+1,reference:value,condition:condition||'Условия см. в таблице замеров'}];
+        // The visible readings can be exactly equal in two different attempts.
+        // Persist by the actual record ID (and the exact recorded values), not
+        // by occurrence index, so deleting/replacing a row cannot adopt another
+        // attempt's physical reading. Keep a legacy hint, never a silent import.
+        const positional=JSON.stringify([id,rowKeys[i]]);
+        const recordId=table.rowIds?.[i];
+        const uniqueId=recordId&&table.rowIds?.filter(id=>id===recordId).length===1?recordId:null;
+        const key=uniqueId?JSON.stringify([id,'record',uniqueId,JSON.stringify(row)]):positional;
+        return [{key,...(key!==positional?{legacyKey:positional}:{}),row:i+1,reference:value,condition:condition||'Условия см. в таблице замеров'}];
       });
       if(points.length)result.push({id,label:table.title+' · '+header,context:table.context??'',points,preferred:preferred[s.meta.id]?.[0]===header});
     });
@@ -61,6 +69,15 @@ export function comparisonSummary(pairs:ReturnType<typeof comparisonDifference>[
 const storageKey=(point:ComparisonPoint)=>'fizlab:real-comparison:1:'+point.key;
 export function readRealValue(point:ComparisonPoint,storage:Pick<Storage,'getItem'>):string{
   try {const value=storage.getItem(storageKey(point));return typeof value==='string'&&value.length<=48?value:'';}catch{return ''}
+}
+// An old positional entry may be tied to a deleted/replaced row. Show it as
+// an explicitly unverified suggestion; a user must choose to re-enter it.
+export function readLegacyRealValue(point:ComparisonPoint,storage:Pick<Storage,'getItem'>):string{
+  try {
+    if(!point.legacyKey||storage.getItem(storageKey(point))!==null)return '';
+    const value=storage.getItem(storageKey({...point,key:point.legacyKey}));
+    return typeof value==='string'&&value.length<=48?value:'';
+  }catch{return ''}
 }
 export function saveRealValue(point:ComparisonPoint,value:string,storage:Pick<Storage,'getItem'|'setItem'>):boolean{
   try{if(value.length>48)return false;const key=storageKey(point);storage.setItem(key,value);return storage.getItem(key)===value;}catch{return false;}

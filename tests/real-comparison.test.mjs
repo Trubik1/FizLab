@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {comparisonNumber,comparisonSeries,comparisonDifference,comparisonSummary,readRealValue,saveRealValue,comparisonCsv} from '../src/components/common/realComparison.ts';
+import {comparisonNumber,comparisonSeries,comparisonDifference,comparisonSummary,readRealValue,readLegacyRealValue,saveRealValue,comparisonCsv} from '../src/components/common/realComparison.ts';
 const base={meta:{id:'pendulum'},mode:'labwork',tables:[{title:'Таблица замеров',headers:['l, м','N','t, с','T, с'],rows:[['0.80','10','17.9','—'],['0.90','10','19,03','—']],context:'Угол 10°'}],readings:[],answers:[],goal:'',formula:''};
 const time=s=>comparisonSeries(s).find(s=>s.label.endsWith('t, с'));
 const store=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v)}};
@@ -42,4 +42,27 @@ test('CSV only exports complete pairs and includes source and exact conditions',
 test('simple recorded observations supported, composite strings ignored',()=>{
  const s={...base,tables:[],readings:[{label:'Линия',value:'≈ 434 нм'},{label:'Условия',value:'5 → 2'},{label:'Пара',value:'A = 2; D = 4'}]};
  const series=comparisonSeries(s);assert.equal(series.length,1);assert.equal(series[0].points[0].reference,434);assert.match(series[0].context,/5 → 2/);
+});
+
+test('stable record identities prevent a school measurement moving to another identical row',()=>{
+ const row=base.tables[0].rows[0], table={...base.tables[0],rows:[row,row],rowIds:['100','200']};
+ const first=time({...base,tables:[table]}),storage=store();
+ assert.notEqual(first.points[0].key,first.points[1].key);
+ saveRealValue(first.points[0],'18.1',storage);saveRealValue(first.points[1],'18.2',storage);
+ const afterDelete=time({...base,tables:[{...table,rows:[row],rowIds:['200']}]});
+ assert.equal(readRealValue(afterDelete.points[0],storage),'18.2');
+ const appended=time({...base,tables:[{...table,rows:[row,row],rowIds:['300','200']}]});
+ assert.equal(readRealValue(appended.points[0],storage),'');
+ assert.equal(readRealValue(appended.points[1],storage),'18.2');
+ const changed=time({...base,tables:[{...table,rows:[['0.81','10','17.9','—'],row],rowIds:['100','200']}]});
+ assert.equal(readRealValue(changed.points[0],storage),'');
+});
+test('legacy positional comparisons are shown as suggestions, never copied into new rows automatically',()=>{
+ const old=time(base),storage=store();saveRealValue(old.points[0],'18.1',storage);
+ const current=time({...base,tables:[{...base.tables[0],rowIds:['100','200']}]});
+ assert.equal(readRealValue(current.points[0],storage),'');
+ assert.equal(readLegacyRealValue(current.points[0],storage),'18.1');
+ assert.equal(comparisonCsv(current,{}),null);
+ saveRealValue(current.points[0],'',storage);
+ assert.equal(readLegacyRealValue(current.points[0],storage),'');
 });

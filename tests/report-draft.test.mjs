@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadReportDraft,mergeReportDraft,saveReportDraft,reportEvidence,reportDraftKey } from '../src/components/common/reportDraft.ts';
-import { modeChangeMayDiscard, presetMayDiscard, hasRecordedWork } from '../src/components/common/protectMeasurements.ts';
+import { modeChangeMayDiscard, presetMayDiscard, hasRecordedWork, isClearMeasurementsAction, shouldConfirmMeasurementClear } from '../src/components/common/protectMeasurements.ts';
 const snapshot={meta:{id:'lever'},mode:'labwork',goal:'Равновесие',formula:'M=mgl',tables:[{rows:[['3','0,4','Равновесие']]}],readings:[],answers:[],recordedCount:1,accepted:false};
 const storage=()=>{const state=new Map();return {getItem:key=>state.get(key)??null,setItem:(key,value)=>state.set(key,value),removeItem:key=>state.delete(key)}};
 test('draft survives closing/reopening with identical data, never carries to changed measurements or another mode',()=>{
@@ -90,4 +90,21 @@ test('v1 report text is migrated only on matching evidence, not discarded on fai
 test('a silently ignored report write is not reported as saved',()=>{
  const local={getItem:()=>null,setItem:()=>{}};
  assert.equal(saveReportDraft(snapshot,{name:'Несохранённое имя',calculation:'',conclusion:''},local),false);
+});
+
+test('explicit clear-table buttons require confirmation only for a nonempty recorded journal',()=>{
+ for(const label of ['Очистить таблицу','Очистить таблицу замеров','Очистить таблицу измерений','Очистить замеры','Очистить измерения','Очистить текущие измерения','Очистить измерения текущей серии','Очистить текущую серию','Очистить показания','Очистить журнал','Очистить журнал замеров','Очистить журнал измерений'])
+   assert.equal(isClearMeasurementsAction(label),true,label);
+ for(const label of ['Удалить замер','Сбросить','Скачать CSV','В таблицу','Очистить поиск','Очистить ответ'])
+   assert.equal(isClearMeasurementsAction(label),false,label);
+ assert.equal(shouldConfirmMeasurementClear({querySelector:()=>({})},'Очистить таблицу'),true);
+ assert.equal(shouldConfirmMeasurementClear({querySelector:()=>null},'Очистить таблицу'),false);
+ assert.equal(shouldConfirmMeasurementClear({querySelector:()=>({})},'Удалить замер'),false);
+});
+test('adding record IDs for comparison does not hide an existing report draft',()=>{
+ const local=storage(),draft={name:'Ученик',calculation:'Расчёт',conclusion:'Вывод'};
+ assert.equal(saveReportDraft(snapshot,draft,local),true);
+ const withIds={...snapshot,tables:[{...snapshot.tables[0],rowIds:['100']}]};
+ assert.equal(reportEvidence(withIds),reportEvidence(snapshot));
+ assert.deepEqual(loadReportDraft(withIds,local),draft);
 });

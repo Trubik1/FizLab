@@ -8,7 +8,7 @@ export interface ReportMeta {
   category: string;
   subtitle: string;
 }
-export interface ReportTable { title: string; headers: string[]; rows: string[][]; context?: string }
+export interface ReportTable { title: string; headers: string[]; rows: string[][]; context?: string; rowIds?: (string|null)[] }
 export interface ReportReading { label: string; value: string }
 export interface ReportAnswer extends ReportReading { verification: 'accepted' | 'unchecked' | 'incorrect' }
 export interface LabReportSnapshot {
@@ -104,13 +104,14 @@ export function recordedReportTable(table: HTMLTableElement, pendulum = false): 
   if(!header)return null;
   const headers=stringValues(header,omit);
   const selector=pendulum&&!table.querySelector('tbody tr[data-measurement-row]')?'tbody tr':'tbody tr[data-measurement-row="true"]';
-  const rows=[...table.querySelectorAll<HTMLTableRowElement>(selector)].filter(row=>
+  const captured=[...table.querySelectorAll<HTMLTableRowElement>(selector)].filter(row=>
     // Pendulum's legacy row is identifiable by its full set of cells; its
     // placeholder has one colSpan cell. Do not copy summary/placeholder rows.
     Array.from(row.cells).every(cell=>cell.colSpan===1)
-  ).map(row=>stringValues(row,omit)).filter(r=>r.length===headers.length&&r.some(cell=>cell!==''&&cell!=='—'));
-  if(!headers.length||!rows.length)return null;
-  return {title:nearestTitle(table)||'Таблица замеров',headers,rows,context:table.dataset.reportContext};
+  ).map(row=>({values:stringValues(row,omit),id:row.dataset?.measurementId||null})).filter(row=>row.values.length===headers.length&&row.values.some(cell=>cell!==''&&cell!=='—'));
+  if(!headers.length||!captured.length)return null;
+  const rowIds=captured.map(row=>row.id);
+  return {title:nearestTitle(table)||'Таблица замеров',headers,rows:captured.map(row=>row.values),context:table.dataset.reportContext,...(rowIds.some(Boolean)?{rowIds}:{})};
 }
 
 /** Recognize exact, intentionally recorded notes used by the five experiments

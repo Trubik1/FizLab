@@ -526,7 +526,7 @@ export const ArchimedesLab: React.FC = () => {
                   </tr>
                 ) : (
                   displayedRecords.map((r) => (
-                    <tr data-measurement-row="true" key={r.id}>
+                    <tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}>
                       <td className="py-1 pr-2 font-sans text-slate-700">{r.liquidName}</td>
                       <td className="py-1 pr-2">{r.volumeCm3.toFixed(1)}</td>
                       <td className="py-1 pr-2 font-semibold text-emerald-600">

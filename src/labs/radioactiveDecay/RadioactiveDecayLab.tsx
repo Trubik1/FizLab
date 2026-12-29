@@ -435,7 +435,7 @@ export const RadioactiveDecayLab: React.FC = () => {
             </thead>
             <tbody className="font-mono-tech divide-y divide-slate-100">
               {records.map((r) => (
-                <tr data-measurement-row="true" key={r.id}>
+                <tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}>
                   <td className="py-1">{r.timeS.toFixed(1)}</td>
                   <td className="py-1 font-semibold text-sky-700">{r.remaining}</td>
                   <td className="py-1 text-emerald-600">{mode === 'labwork' ? '—' : r.expected.toFixed(0)}</td>

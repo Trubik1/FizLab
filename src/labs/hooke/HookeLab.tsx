@@ -541,7 +541,7 @@ export const HookeLab: React.FC = () => {
                   records.map((r) => {
                     const kExp = r.extensionCm > 0.05 ? r.forceN / (r.extensionCm / 100) : 0;
                     return (
-                      <tr data-measurement-row="true" key={r.id}>
+                      <tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}>
                         <td className="py-1 pr-2">{r.massGrams}</td>
                         <td className="py-1 pr-2 text-red-600">{r.forceN.toFixed(2)}</td>
                         <td className="py-1 pr-2 font-semibold text-sky-700">

@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import { Download, GitCompareArrows } from 'lucide-react';
 import type { LabReportSnapshot } from './labReport';
-import { comparisonCsv,comparisonDifference,comparisonSeries,comparisonSummary,readRealValue,saveRealValue,type ComparisonPoint,type ComparisonSeries } from './realComparison';
+import { comparisonCsv,comparisonDifference,comparisonSeries,comparisonSummary,readRealValue,readLegacyRealValue,saveRealValue,type ComparisonPoint,type ComparisonSeries } from './realComparison';
 import './RealComparison.css';
 
 const fmt=(n:number)=>n.toLocaleString('ru-RU',{useGrouping:false,maximumSignificantDigits:6});
@@ -34,7 +34,8 @@ function ComparisonChart({series,values}:{series:ComparisonSeries;values:Record<
 export function RealComparison({snapshot,onSaveStatus}:{snapshot:LabReportSnapshot;onSaveStatus:(saved:boolean)=>void}){
   const series=useMemo(()=>comparisonSeries(snapshot),[snapshot]);
   const [values,setValues]=useState<Record<string,string>>(()=>Object.fromEntries(series.flatMap(s=>s.points.map(p=>{try{return [p.key,readRealValue(p,window.localStorage)]}catch{return [p.key,'']}}))));
-  const [selected,setSelected]=useState(()=>series.find(s=>s.points.some(p=>values[p.key]?.trim()))?.id??series.find(s=>s.preferred)?.id??series[0]?.id??'');
+  const [legacy,setLegacy]=useState<Record<string,string>>(()=>Object.fromEntries(series.flatMap(s=>s.points.map(p=>{try{return [p.key,readLegacyRealValue(p,window.localStorage)]}catch{return [p.key,'']}}))));
+  const [selected,setSelected]=useState(()=>series.find(s=>s.points.some(p=>values[p.key]?.trim()||legacy[p.key]?.trim()))?.id??series.find(s=>s.preferred)?.id??series[0]?.id??'');
   const [failed,setFailed]=useState<Set<string>>(new Set());
   const selectId=useId();
   const active=series.find(s=>s.id===selected);
@@ -42,6 +43,7 @@ export function RealComparison({snapshot,onSaveStatus}:{snapshot:LabReportSnapsh
   const summary=comparisonSummary(pairs);
   const edit=(point:ComparisonPoint,value:string)=>{
     setValues(prev=>({...prev,[point.key]:value}));
+    setLegacy(prev=>({...prev,[point.key]:''}));
     let saved=false;try{saved=saveRealValue(point,value,window.localStorage)}catch{/* local storage may be blocked */}
     const next=new Set(failed);if(saved)next.delete(point.key);else next.add(point.key);
     setFailed(next);onSaveStatus(next.size===0);
@@ -59,7 +61,7 @@ export function RealComparison({snapshot,onSaveStatus}:{snapshot:LabReportSnapsh
     {!active?<p className="real-comparison-empty">Нет числовых записанных результатов для сравнения. Сначала снимите замеры на стенде и заново откройте отчёт.</p>:<>
       <div className="real-comparison-screen">
         <label htmlFor={selectId}>Что сравниваем?</label>
-        <select id={selectId} value={selected} onChange={e=>setSelected(e.target.value)}>{series.map(s=><option key={s.id} value={s.id}>{s.label}{s.points.some(p=>values[p.key]?.trim())?' · есть ввод':''}</option>)}</select>
+        <select id={selectId} value={selected} onChange={e=>setSelected(e.target.value)}>{series.map(s=><option key={s.id} value={s.id}>{s.label}{s.points.some(p=>values[p.key]?.trim())?' · есть ввод':s.points.some(p=>legacy[p.key]?.trim())?' · старый ввод':''}</option>)}</select>
         {active.context&&<p className="real-comparison-context">Условия серии: {active.context}</p>}
         <div className="real-comparison-rows">
           {active.points.map((point,i)=>{const pair=pairs[i],raw=values[point.key]??'';return <div className="real-comparison-row" key={point.key}>
@@ -69,6 +71,7 @@ export function RealComparison({snapshot,onSaveStatus}:{snapshot:LabReportSnapsh
               <label>На приборе<input aria-label={'Реальный результат, замер '+point.row} maxLength={48} inputMode="decimal" placeholder="Введите число" value={raw} onChange={e=>edit(point,e.target.value)} aria-invalid={Boolean(raw.trim()&&!pair)}/></label>
               <div><span>Разница</span><b>{pair?fmt(pair.absolute):'—'}</b><small>{pair?(pair.relative===null?'% не определён':pct(pair.relative)+'%'):''}</small></div>
             </div>
+            {legacy[point.key]?.trim()&&!raw.trim()&&<p className="real-comparison-foot">Старый ввод: <b>{legacy[point.key]}</b>. Принадлежность к этому замеру не подтверждена; введите заново только если запись соответствует.</p>}
             {raw.trim()&&!pair&&<p className="real-comparison-invalid">Введите число (например, 1,25).</p>}
           </div>})}
         </div>

@@ -437,7 +437,7 @@ export const GasLawsLab: React.FC = () => {
               </thead>
               <tbody className="font-mono-tech divide-y divide-slate-100">
                 {records.map((r) => (
-                  <tr data-measurement-row="true" key={r.id}>
+                  <tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}>
                     <td className="py-1 pr-2">{r.vL.toFixed(2)}</td>
                     <td className="py-1 pr-2 text-sky-700">{r.pKpa.toFixed(1)}</td>
                     <td className="py-1 pr-2 text-red-600">{r.tK.toFixed(0)}</td>

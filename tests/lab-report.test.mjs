@@ -71,3 +71,14 @@ test('pendulum report compares an actual small-angle recorded measurement with T
  assert.equal(suggestedCalculation({...s,tables:[{rows:[s.tables[0].rows[0].slice(0,5)]}]}),'');
  assert.equal(suggestedCalculation({...s,tables:[{rows:[['0.80','200','10','18.63','1.863','45']]}]}),'');
 });
+
+test('recorded row identities remain aligned when placeholders and invalid rows are filtered',()=>{
+ const t=table({headers:['x','×'],rows:[
+   {...row(['5','Удалить']),dataset:{measurementId:'100'}},
+   {...row(['—','Удалить']),dataset:{measurementId:'200'}},
+   {...row(['6','Удалить']),dataset:{measurementId:'300'}},
+ ],context:'Условия'});
+ const report=recordedReportTable(t);
+ assert.deepEqual(report.rows,[['5'],['6']]);
+ assert.deepEqual(report.rowIds,['100','300']);
+});

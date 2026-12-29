@@ -536,7 +536,7 @@ export const PendulumLab: React.FC = () => {
                   </tr>
                 ) : (
                   records.map((r) => (
-                    <tr data-measurement-row="true" key={r.id}>
+                    <tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}>
                       <td className="py-1 pr-2">{r.lengthM.toFixed(2)}</td>
                       <td className="py-1 pr-2">{r.massGrams}</td>
                       <td className="py-1 pr-2">{r.cycles}</td>
@@ -568,7 +568,7 @@ export const PendulumLab: React.FC = () => {
             <p className="my-2 text-slate-600">Эти замеры получены при других настройках и не входят в текущую работу. Верните соответствующие параметры для сравнения.</p>
             <div className="overflow-x-auto"><MeasurementTable labId="pendulum-other-series" mode="labwork" recordCount={otherSeries.length} omitLastColumn={false} includeInReport={false} contextLabel="Другие серии, не текущая работа" className="w-full text-left text-xs tabular-nums">
               <thead><tr className="border-b border-slate-200"><th>l, м</th><th>m, г</th><th>N</th><th>t, с</th><th>α₀, °</th></tr></thead>
-              <tbody>{otherSeries.map((r)=><tr data-measurement-row="true" key={r.id}><td>{r.lengthM.toFixed(2)}</td><td>{r.massGrams}</td><td>{r.cycles}</td><td>{r.elapsedS.toFixed(3)}</td><td>{r.initialAngleDeg!.toFixed(1)}</td></tr>)}</tbody>
+              <tbody>{otherSeries.map((r)=><tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}><td>{r.lengthM.toFixed(2)}</td><td>{r.massGrams}</td><td>{r.cycles}</td><td>{r.elapsedS.toFixed(3)}</td><td>{r.initialAngleDeg!.toFixed(1)}</td></tr>)}</tbody>
             </MeasurementTable></div>
           </details>}
           {archive.length>0&&<details className="mt-3 rounded-lg border border-slate-200 p-2 text-xs">
@@ -576,7 +576,7 @@ export const PendulumLab: React.FC = () => {
             <p className="my-2 text-slate-600">Раньше начальная амплитуда не записывалась. Эти замеры сохранены, но не используются для проверки формулы или в текущем отчёте.</p>
             <div className="overflow-x-auto"><MeasurementTable labId="pendulum-legacy" mode={mode} recordCount={archive.length} omitLastColumn={false} includeInReport={false} dataKind="legacy" contextLabel="Начальная амплитуда не записана, архив прежней версии" className="w-full text-left text-xs tabular-nums">
               <thead><tr className="border-b border-slate-200"><th>l, м</th><th>m, г</th><th>N</th><th>t, с</th><th>T, с</th><th>α₀, °</th></tr></thead>
-              <tbody>{archive.map((r)=><tr data-measurement-row="true" key={r.id}><td>{r.lengthM.toFixed(2)}</td><td>{r.massGrams}</td><td>{r.cycles}</td><td>{r.elapsedS.toFixed(3)}</td><td>{r.measuredPeriodS.toFixed(3)}</td><td>Не записана</td></tr>)}</tbody>
+              <tbody>{archive.map((r)=><tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}><td>{r.lengthM.toFixed(2)}</td><td>{r.massGrams}</td><td>{r.cycles}</td><td>{r.elapsedS.toFixed(3)}</td><td>{r.measuredPeriodS.toFixed(3)}</td><td>Не записана</td></tr>)}</tbody>
             </MeasurementTable></div>
           </details>}
         </div>

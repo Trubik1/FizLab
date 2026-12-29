@@ -365,7 +365,7 @@ export const CircuitsLab: React.FC = () => {
                   </tr>
                 ) : (
                   records.map((r) => (
-                    <tr data-measurement-row="true" key={r.id}>
+                    <tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}>
                       <td className="py-1 pr-2">{r.isClosed ? 'Замкн.' : 'Разомкн.'}</td>
                       <td className="py-1 pr-2">{r.rOhm.toFixed(1)}</td>
                       <td className="py-1 pr-2 font-semibold text-sky-700">

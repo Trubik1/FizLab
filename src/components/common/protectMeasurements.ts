@@ -14,3 +14,13 @@ export function hasRecordedWork(root:HTMLElement, mode:LabMode|'mini'):boolean {
   // Protect an unfinished typed answer as well, even before a check.
   return [...root.querySelectorAll<HTMLInputElement>('[data-workspace-task] form input[type="text"],[data-report-student-answer]')].some(input=>input.value.trim()!=='');
 }
+
+/** Explicit full-table reset controls are often icon-only and adjacent to
+ * Add measurement. On a touch screen an accidental tap must not erase a
+ * complete journal. Single-row Delete still acts immediately. */
+export function isClearMeasurementsAction(label:string):boolean{
+  return /^Очистить\s+(?:таблицу(?:\s+(?:замеров|измерений))?|журнал(?:\s+(?:замеров|измерений))?|замеры|измерения(?:\s+текущей\s+серии)?|текущие\s+измерения|текущую\s+серию|показания)$/i.test(label.trim());
+}
+export function shouldConfirmMeasurementClear(root:HTMLElement,label:string):boolean{
+  return isClearMeasurementsAction(label)&&Boolean(root.querySelector('table[data-report-table="recorded"] [data-measurement-row="true"]'));
+}

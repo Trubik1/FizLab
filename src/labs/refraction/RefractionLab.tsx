@@ -359,7 +359,7 @@ export const RefractionLab: React.FC = () => {
               <tbody className="font-mono-tech divide-y divide-slate-100">
                 {records.length === 0 && <tr><td colSpan={mode === "free" ? 4 : 3} className="py-4 text-center text-slate-500">Пока нет замеров для этих сред</td></tr>}
                 {records.map((r) => (
-                  <tr data-measurement-row="true" key={r.id}>
+                  <tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}>
                     <td className="py-1 pr-2 text-red-600">{r.alphaDeg.toFixed(2)}</td>
                     <td className="py-1 pr-2 text-emerald-600">{r.betaDeg.toFixed(2)}</td>
                     {mode === "free" && <td className="py-1 pr-2 font-semibold text-sky-700">{r.nRatio.toFixed(2)}</td>}

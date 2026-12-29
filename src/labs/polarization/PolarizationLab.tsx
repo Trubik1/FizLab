@@ -115,7 +115,7 @@ export const PolarizationLab:React.FC=()=>{
           <th className="py-1">θ, °</th><th className="py-1">I₀, у.е.</th><th className="py-1">I₁, у.е.</th><th className="py-1">I₂, у.е.</th><th className="py-1 text-right"><span className="sr-only">Действия</span></th>
         </tr></thead><tbody className="font-mono-tech divide-y divide-slate-100">
         {!records.length&&<tr><td colSpan={5} className="py-5 text-center text-slate-500">Пока нет замеров.</td></tr>}
-        {records.map(r=><tr data-measurement-row="true" key={r.id}><td className="py-1">{r.angleDeg}</td><td>{decimals(r.i0)}</td><td>{decimals(r.i1)}</td><td className="font-bold text-emerald-700">{decimals(r.i2)}</td><td className="text-right"><button type="button" aria-label={`Удалить замер ${r.angleDeg}°`} onClick={()=>updateRecords(old=>old.filter(v=>v.id!==r.id))} className="rounded p-1 text-slate-500 hover:bg-slate-100"><X size={14}/></button></td></tr>)}
+        {records.map(r=><tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}><td className="py-1">{r.angleDeg}</td><td>{decimals(r.i0)}</td><td>{decimals(r.i1)}</td><td className="font-bold text-emerald-700">{decimals(r.i2)}</td><td className="text-right"><button type="button" aria-label={`Удалить замер ${r.angleDeg}°`} onClick={()=>updateRecords(old=>old.filter(v=>v.id!==r.id))} className="rounded p-1 text-slate-500 hover:bg-slate-100"><X size={14}/></button></td></tr>)}
         </tbody></MeasurementTable></div>
       </div>
       {working&&<LabWorkPanel automaticSteps={[!missing.includes(0),!missing.includes(60),ratio!==null,false]} automaticAnswerStep goal="Экспериментально проверить закон Малюса и определить пропускание анализатора при θ = 60°."

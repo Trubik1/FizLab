@@ -611,7 +611,7 @@ export const InclineLab: React.FC = () => {
             </thead>
             <tbody className="font-mono-tech divide-y divide-slate-100">
               {displayedRecords.map((r) => (
-                <tr data-measurement-row="true" key={r.id}>
+                <tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}>
                   <td className="py-1">{r.massKg.toFixed(1)}</td>
                   <td className="py-1 text-emerald-600">{r.normalN.toFixed(2)}</td>
                   <td className="py-1 text-red-600">{r.frictionN.toFixed(2)}</td>{mode==='labwork' && <><td>{r.pullForceN.toFixed(2)}</td><td>{(lengthM*Math.sin(r.angleDeg*Math.PI/180)).toFixed(2)}</td></>}<td className="py-1">{r.uniformUp ? "Подъём" : r.sliding ? "Скольж." : "Покой"}</td>

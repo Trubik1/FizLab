@@ -373,7 +373,7 @@ export const CollisionsLab: React.FC = () => {
               </thead>
               <tbody className="font-mono-tech divide-y divide-slate-100">
                 {(mode==='labwork'?records.filter(r=>r.series===series):records).map((r) => (
-                  <tr data-measurement-row="true" key={r.id}>
+                  <tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}>
                     <td className="py-1 pr-2">{r.e.toFixed(2)}</td>
                     <td className="py-1 pr-2 text-sky-700">{r.pBefore.toFixed(2)}</td>
                     {mode==='labwork'?<><td>{r.v1.toFixed(2)}</td><td>{r.v2.toFixed(2)}</td></>:<td className="py-1 pr-2 text-emerald-600">{r.pAfter.toFixed(2)}</td>}
