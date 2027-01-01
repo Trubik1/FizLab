@@ -59,3 +59,14 @@
 .lab-preview-image {object-fit:contain;display:block;}
 .catalog-content select {background:#22262d;color:#e1e7f3;border-color:#3d4350;max-width:100%;}
 .home-catalog {min-height:100svh;}
+
+/* The native #topics target is also the keyboard entry point to the filters. */
+.catalog-content [data-catalog-heading]:focus-visible,
+.catalog-filters :is(input, select):focus-visible {
+  outline: 3px solid #a9c9ff;
+  outline-offset: 3px;
+}
+@media (max-width: 750px) {
+  .catalog-filters :is(button, input, select) { min-height: 44px; }
+  .catalog-filters :is(input, select) { font-size: 1rem; }
+}

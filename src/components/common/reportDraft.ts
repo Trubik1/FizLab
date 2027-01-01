@@ -3,7 +3,7 @@ import { suggestedCalculation, suggestedConclusion, type LabReportSnapshot } fro
 
 export interface ReportDraft { name:string; calculation:string; conclusion:string }
 interface StoredDraft { evidence:string; draft:ReportDraft; savedAt?:string }
-const legacyKey=(s:LabReportSnapshot)=>'fizlab:report:1:'+s.meta.id+':'+s.mode;
+export const legacyReportDraftKey=(s:LabReportSnapshot)=>'fizlab:report:1:'+s.meta.id+':'+s.mode;
 // An edit is attached to these exact observations, not the lab's current
 // live sensor values. Do not copy a conclusion to a different experiment.
 export const reportEvidence=(s:LabReportSnapshot)=>JSON.stringify([s.tables.map(({rowIds:_rowIds,...table})=>({...table,headers:stableReportHeaders(s.meta.id,table.headers)})),s.readings,s.answers,s.goal,s.formula]);
@@ -26,19 +26,30 @@ function parseStored(raw:string|null,evidence:string):ReportDraft|null {
   } catch{/* optional browser storage */}
   return null;
 }
-/** Prefer the evidence-specific draft. Read an old v1 draft only if its
- * complete evidence matches and no v2 entry exists. The old draft is not
- * deleted on read, and a failed migration/save cannot destroy its text. */
-function storedReportDraft(s:LabReportSnapshot,storage:Pick<Storage,'getItem'>):ReportDraft|null {
-  try {
-    const evidence=reportEvidence(s);
-    const raw=storage.getItem(reportDraftKey(s));
-    if(raw!==null)return parseStored(raw,evidence);
-    return parseStored(storage.getItem(legacyKey(s)),evidence);
-  } catch{return null;}
+const initialReportDraft=(s:LabReportSnapshot):ReportDraft=>({name:'',calculation:suggestedCalculation(s),conclusion:suggestedConclusion(s)});
+
+/** Reading and failing to read are different: only a successful read showing
+ * no current draft is evidence that another tab cleared it. Let read errors
+ * propagate to the caller so an edit cannot blindly overwrite unread text. */
+function readReportBase(s:LabReportSnapshot,storage:Pick<Storage,'getItem'>,lastGood?:ReportDraft):ReportDraft {
+  const evidence=reportEvidence(s);
+  const raw=storage.getItem(reportDraftKey(s));
+  const current=parseStored(raw,evidence);
+  if(current)return current; // includes a deliberately saved empty/reset draft
+  const backup=parseStored(storage.getItem(legacyReportDraftKey(s)),evidence);
+  if(backup)return backup;
+  // Damaged primary bytes cannot invalidate a previously good session
+  // snapshot. A genuinely absent primary, on the other hand, means default.
+  return (raw!==null?lastGood:undefined)??initialReportDraft(s);
 }
 export function loadReportDraft(s:LabReportSnapshot,storage:Pick<Storage,'getItem'>):ReportDraft {
-  return storedReportDraft(s,storage)??{name:'',calculation:suggestedCalculation(s),conclusion:suggestedConclusion(s)};
+  try{return readReportBase(s,storage);}catch{return initialReportDraft(s);}
+}
+/** Storage events can arrive after a local keystroke. Re-read, retaining only
+ * still-pending edits; never write merely because another tab notified us. */
+export function refreshReportDraft(s:LabReportSnapshot,current:ReportDraft,pending:Partial<ReportDraft>,storage:Pick<Storage,'getItem'>):ReportDraft {
+  try{return {...readReportBase(s,storage,current),...pending};}
+  catch{return {...current,...pending};}
 }
 type WritableReportStorage=Pick<Storage,'getItem'|'setItem'>&Partial<Pick<Storage,'removeItem'>>;
 export function saveReportDraft(s:LabReportSnapshot,draft:ReportDraft,storage:WritableReportStorage):boolean {
@@ -49,7 +60,7 @@ export function saveReportDraft(s:LabReportSnapshot,draft:ReportDraft,storage:Wr
     if(value.length>MAX_BYTES)return false;
     // Reset also writes a scoped default rather than removing the key:
     // otherwise a stale matching legacy draft could resurrect cleared text.
-    const key=reportDraftKey(s),oldKey=legacyKey(s);
+    const key=reportDraftKey(s),oldKey=legacyReportDraftKey(s);
     const oldRaw=storage.getItem(key)===null?storage.getItem(oldKey):null;
     storage.setItem(key,value);
     if(storage.getItem(key)!==value)return false;
@@ -67,8 +78,10 @@ export function saveReportDraft(s:LabReportSnapshot,draft:ReportDraft,storage:Wr
  * has changed for the same evidence. Failed local edits can be replayed as
  * pending changes; different snapshots never contribute fields. */
 export function mergeReportDraft(s:LabReportSnapshot,local:ReportDraft,changes:Partial<ReportDraft>,storage:WritableReportStorage):{draft:ReportDraft;saved:boolean} {
-  const draft={...(storedReportDraft(s,storage)??local),...changes};
-  return {draft,saved:saveReportDraft(s,draft,storage)};
+  try{
+    const draft={...readReportBase(s,storage,local),...changes};
+    return {draft,saved:saveReportDraft(s,draft,storage)};
+  }catch{return {draft:{...local,...changes},saved:false};}
 }
 
 export interface ArchivedReportText {
@@ -82,7 +95,7 @@ export interface ArchivedReportText {
  * into the current report. Include the legacy slot, never other lab IDs;
  * validate the scoped key against its payload before exposing the text. */
 export function archivedReportTexts(s:LabReportSnapshot,storage:Pick<Storage,'getItem'|'key'|'length'>):ArchivedReportText[] {
-  const old=legacyKey(s),prefix='fizlab:report:2:'+s.meta.id+':'+s.mode+':';
+  const old=legacyReportDraftKey(s),prefix='fizlab:report:2:'+s.meta.id+':'+s.mode+':';
   const evidence=reportEvidence(s);
   const found=new Map<string,ArchivedReportText>();
   try{

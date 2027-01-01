@@ -410,3 +410,12 @@ body:has(.workspace-sidebar[open]) { overflow: hidden; }
  .workspace-bench-actions>.workspace-task-link{font-size:11px;padding-inline:4px}
  .workspace-record-action{font-size:11px;padding-inline:5px}
 }
+
+/* Give the back arrow an actual touch target, not just a 17 px icon. */
+@media (max-width: 750px) {
+  .workspace-header > button { min-width: 44px; min-height: 44px; justify-content: center; }
+}
+@media (max-width: 360px) {
+  .workspace-header { padding-inline: 8px; gap: 4px; }
+  .workspace-header .workspace-menu-button { gap: 5px; padding-inline: 6px; }
+}

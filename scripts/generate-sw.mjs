@@ -20,7 +20,8 @@ for (const file of files) {
   hash.update(bytes);
   digests[file]=createHash('sha256').update(bytes).digest('hex');
 }
-hash.update('fizlab-core-optional-v3');
+// An update to worker code alone must not write into the active release's cache.
+hash.update(await readFile(new URL(import.meta.url)));
 const version = hash.digest('hex').slice(0, 20);
 const sw = `/* Generated from the production build. */
 const SCOPE = self.registration.scope;
@@ -99,13 +100,18 @@ self.addEventListener('message', event => {
 // cache is full. A newer index may bootstrap the current online release but
 // must never become this worker's offline index.
 async function serveAsset(url,allowNewShell) {
-  const cache=await caches.open(CACHE);
-  const hit=await cache.match(url);
-  if(hit)return hit;
+  let cache;
+  try {
+    cache=await caches.open(CACHE);
+    const hit=await cache.match(url);
+    // A bad shell or bundle prevents the repair UI itself from starting.
+    // Refill it on normal navigation; never execute mismatched cached bytes.
+    if(hit && await matchesRelease(url,hit))return hit;
+  } catch {/* Storage may be unavailable even when the network works. */}
   if(self.navigator.onLine===false)return Response.error();
   const response=await fetch(new Request(url,{cache:'reload'}));
   if(await matchesRelease(url,response)) {
-    try{await cache.put(url,response.clone());}catch{/* best-effort refill */}
+    try{if(cache)await cache.put(url,response.clone());}catch{/* best-effort refill */}
     return response;
   }
   return allowNewShell || !response.ok ? response : Response.error();

@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FileText, Printer, X } from 'lucide-react';
 import { snapshotLabReport, reportDataKind, suggestedCalculation, suggestedConclusion, type LabReportSnapshot, type ReportMeta } from './labReport';
-import { archivedReportTexts, loadReportDraft, mergeReportDraft, reportDraftKey, saveReportDraft, type ReportDraft } from './reportDraft';
+import { archivedReportTexts, legacyReportDraftKey, loadReportDraft, mergeReportDraft, refreshReportDraft, reportDraftKey, saveReportDraft, type ReportDraft } from './reportDraft';
 import { RealComparison } from './RealComparison';
 import './LabReport.css';
 
@@ -65,8 +65,12 @@ function ReportDialog({snapshot,onClose}:{snapshot:LabReportSnapshot;onClose:()=
   // Keep unsaved local fields, but don't print an out-of-date saved field.
   useEffect(()=>{
     const sync=(e:StorageEvent)=>{
-      if(e.key!==draftKey)return;
-      try{setDraft({...loadReportDraft(snapshot,window.localStorage),...pendingEdits.current});}catch{/* leave the local text intact */}
+      if(e.key!==null&&e.key!==draftKey&&e.key!==legacyReportDraftKey(snapshot))return;
+      try{
+        const storage=window.localStorage;
+        setDraft(current=>refreshReportDraft(snapshot,current,pendingEdits.current,storage));
+        if(!Object.keys(pendingEdits.current).length)setSaved(null);
+      }catch{/* leave the local text intact */}
     };
     window.addEventListener('storage',sync);
     return ()=>window.removeEventListener('storage',sync);

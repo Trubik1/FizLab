@@ -1,6 +1,6 @@
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { waves as draftSchemas } from '../../utils/generatedDraftSchemas';
-import { useEffect, useRef, useState, type PointerEvent, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type KeyboardEvent } from 'react';
 import { Focus, Move, Pause, Play, RotateCcw, Waves } from 'lucide-react';
 import { amplitudeAt,clampSource,combinedAmplitude,DEFAULT_SOURCES,periodSeconds,TAU,TANK_WIDTH,TANK_HEIGHT,WALL_X,type Point,type WaveMode,type WaveParams } from './wavePhysics';
 import { challengeKey, measureInterference, moveProbe, START_PROBE } from './waveChallenge';
@@ -19,6 +19,23 @@ const MODES:{id:WaveMode;label:string}[]=[
 ];
 const format=(v:number,d=1)=>v.toFixed(d).replace('.',',');
 type RenderState={params:WaveParams;speed:number;paused:boolean;overlay:boolean;active:number|null;preview:boolean;probe:Point|null;revision:number};
+
+type SourcePair=WaveParams['sources'];
+type BasinDrag={pointerId:number;element:HTMLCanvasElement;index:number|null;mode:WaveMode;point:Point|null};
+
+function moveSource(pair:SourcePair,mode:WaveMode,idx:number,p:Point):SourcePair{
+  let candidate=clampSource({x:Math.round(p.x*10)/10,y:Math.round(p.y*10)/10},mode);
+  if(mode==='double'){
+    const other=pair[1-idx],dist=Math.hypot(candidate.x-other.x,candidate.y-other.y);
+    if(dist<8){
+      const angle=dist>.01?Math.atan2(candidate.y-other.y,candidate.x-other.x):Math.atan2(pair[idx].y-other.y,pair[idx].x-other.x);
+      candidate=clampSource({x:other.x+8*Math.cos(angle),y:other.y+8*Math.sin(angle)},mode);
+      if(Math.hypot(candidate.x-other.x,candidate.y-other.y)<7.99)return pair;
+    }
+  }
+  if(pair[idx].x===candidate.x&&pair[idx].y===candidate.y)return pair;
+  return idx===0?[candidate,pair[1]]:[pair[0],candidate];
+}
 
 function drawProbe(ctx:CanvasRenderingContext2D,l:Layout,probe:Point,params:WaveParams){
   const q=worldToScreen(l,probe);
@@ -42,7 +59,8 @@ function drawProbe(ctx:CanvasRenderingContext2D,l:Layout,probe:Point,params:Wave
 export function WavesLab() {
   const box=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null);
   const phase=useRef(0), layout=useRef<Layout|null>(null);
-  const captured=useRef<{pointerId:number;index:number|null}|null>(null);
+  const captured=useRef<BasinDrag|null>(null);
+  const [preview,setPreview]=useState<BasinDrag|null>(null);
   const [portrait,setPortrait]=useState(false);
   const [measurementHost,setMeasurementHost]=useState<HTMLDivElement|null>(null);
   const [mode,setMode]=useSavedLabState<WaveMode>('wave-interference','mode','double',draftSchemas.mode);
@@ -52,12 +70,18 @@ export function WavesLab() {
   const [opening,setOpening]=useSavedLabState('wave-interference','opening',20,draftSchemas.opening);
   const [paused,setPaused]=useState(false);
   const [overlay,setOverlay]=useState(false);
-  const [active,setActive]=useState<number|null>(null);
   const [adjusting,setAdjusting]=useState(false);
-  const [probe,setProbe]=useSavedLabState<Point|null>('wave-interference','probe',null,draftSchemas.probe);
+  const [savedProbe,setProbe]=useSavedLabState<Point|null>('wave-interference','probe',null,draftSchemas.probe);
   const [notice,setNotice]=useState('');
   const [attempt,setAttempt]=useSavedLabState('wave-interference','attempt',0,draftSchemas.attempt);
-  const sources=positions[mode], params:WaveParams={mode,wavelength,sources,opening};
+  const drag=preview?.mode===mode?preview:null,active=drag?.index??null;
+  const probe=drag?.index===null&&drag.point?drag.point:savedProbe;
+  const savedSources=positions[mode];
+  const sources=useMemo(()=>drag&&drag.index!==null&&drag.point?moveSource(savedSources,mode,drag.index,drag.point):savedSources,[drag,mode,savedSources]);
+  const params:WaveParams={mode,wavelength,sources,opening};
+  // Keep the journal scoped to the released geometry, not every passing pixel.
+  const recordedParams:WaveParams={mode,wavelength,sources:savedSources,opening};
+  const recordedKey=challengeKey(recordedParams,speed)+':'+attempt;
   const stateRef=useRef<RenderState>({params,speed,paused,overlay,active,preview:false,probe,revision:0});
   useEffect(()=>{
     stateRef.current={params:{mode,wavelength,sources,opening},speed,paused,overlay,active,preview:active!==null||adjusting,probe,revision:stateRef.current.revision+1};
@@ -125,27 +149,34 @@ export function WavesLab() {
     return()=>{cancelAnimationFrame(request);obs.disconnect();intersection.disconnect();layout.current=null;};
   },[]);
 
-  const updateSource=(idx:number,p:Point)=>{
+  const saveSource=useCallback((m:WaveMode,index:number,p:Point)=>{
     setPositions(prev=>{
-      const pair=[...prev[mode]] as [Point,Point];
-      let candidate=clampSource({x:Math.round(p.x*10)/10,y:Math.round(p.y*10)/10},mode);
-      if(mode==='double'){
-        const other=pair[1-idx],dist=Math.hypot(candidate.x-other.x,candidate.y-other.y);
-        if(dist<8){
-          const angle=dist>.01?Math.atan2(candidate.y-other.y,candidate.x-other.x):Math.atan2(pair[idx].y-other.y,pair[idx].x-other.x);
-          candidate=clampSource({x:other.x+8*Math.cos(angle),y:other.y+8*Math.sin(angle)},mode);
-          if(Math.hypot(candidate.x-other.x,candidate.y-other.y)<7.99)return prev;
-        }
-      }
-      pair[idx]=candidate;return {...prev,[mode]:pair};
+      const pair=moveSource(prev[m],m,index,p);
+      return pair===prev[m]?prev:{...prev,[m]:pair};
     });
-  };
+  },[setPositions]);
+  const stopDrag=useCallback((save:'all'|'source'|'none')=>{
+    const d=captured.current;
+    if(!d)return;
+    // Invalidate ownership before release: lostpointercapture may arrive later.
+    captured.current=null;
+    if(d.element.hasPointerCapture(d.pointerId))d.element.releasePointerCapture(d.pointerId);
+    if(d.point){
+      if(d.index===null&&save==='all')setProbe(d.point);
+      if(d.index!==null&&save!=='none')saveSource(d.mode,d.index,d.point);
+    }
+    setPreview(null);
+  },[saveSource,setProbe]);
+  useLayoutEffect(()=>{
+    const finish=()=>stopDrag('all');
+    const onVisibility=()=>{if(document.hidden)finish();};
+    window.addEventListener('pagehide',finish);document.addEventListener('visibilitychange',onVisibility);
+    return ()=>{window.removeEventListener('pagehide',finish);document.removeEventListener('visibilitychange',onVisibility);finish();};
+  },[stopDrag]);
+  function showDrag(next:BasinDrag){captured.current=next;setPreview(next);}
   const local=(e:PointerEvent<HTMLCanvasElement>)=>{
     const rect=e.currentTarget.getBoundingClientRect();return {x:e.clientX-rect.left,y:e.clientY-rect.top};
   };
-  function setProbeAt(l:Layout,pos:Point){
-    setProbe(screenToProbe(l,pos));
-  }
   function pointerDown(e:PointerEvent<HTMLCanvasElement>){
     const l=layout.current;if(!l||captured.current||e.button!==0)return;
     const pos=local(e),count=mode==='double'?2:1;
@@ -154,49 +185,45 @@ export function WavesLab() {
       const q=worldToScreen(l,sources[i]),d=Math.hypot(q.x-pos.x,q.y-pos.y);
       if(d<closest){closest=d;idx=i;}
     }
-    if(idx>=0){
-      e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);
-      captured.current={pointerId:e.pointerId,index:idx};setActive(idx);
-      setNotice(`Перемещение источника S${idx+1}`);
-    }else if(pos.x>=l.x&&pos.x<=l.x+l.w&&pos.y>=l.y&&pos.y<=l.y+l.h){
-      e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);
-      captured.current={pointerId:e.pointerId,index:null};
-      setProbeAt(l,pos);setNotice('Щуп: перемещайте по воде');
-    }
+    if(idx<0&&(pos.x<l.x||pos.x>l.x+l.w||pos.y<l.y||pos.y>l.y+l.h))return;
+    e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);
+    showDrag({pointerId:e.pointerId,element:e.currentTarget,mode,index:idx<0?null:idx,point:idx<0?screenToProbe(l,pos):null});
+    setNotice(idx<0?'Щуп: перемещайте по воде':`Перемещение источника S${idx+1}`);
   }
   function pointerMove(e:PointerEvent<HTMLCanvasElement>){
-    if(captured.current?.pointerId!==e.pointerId||!layout.current)return;
+    const d=captured.current,l=layout.current;
+    if(!d||d.pointerId!==e.pointerId||d.mode!==mode||!l)return;
     e.preventDefault();
-    if(captured.current.index===null)setProbeAt(layout.current,local(e));
-    else updateSource(captured.current.index,screenToWorld(layout.current,local(e)));
+    const pos=local(e);
+    showDrag({...d,point:d.index===null?screenToProbe(l,pos):screenToWorld(l,pos)});
   }
   function finish(e:PointerEvent<HTMLCanvasElement>){
     if(captured.current?.pointerId!==e.pointerId)return;
     const wasProbe=captured.current.index===null;
-    captured.current=null;
-    if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
-    setActive(null);setNotice(wasProbe?'Контрольная точка выбрана':'Источник перемещён');
+    if(e.type==='lostpointercapture'&&e.currentTarget.hasPointerCapture(e.pointerId))return; // newer capture, same ID
+    stopDrag('all');setNotice(wasProbe?'Контрольная точка выбрана':'Источник перемещён');
   }
   const protectRecorded=()=>!box.current?.closest('[data-lab]')?.querySelector('[data-wave-finding][data-completed="true"]')||window.confirm('Сбросить записанные точки мини-опыта?');
   const reset=()=>{
     if(!protectRecorded())return;
+    stopDrag('none');
     setAttempt(a=>a+1);setPositions(INITIAL);setMode('double');setWavelength(18);setSpeed(24);setOpening(20);setProbe(null);setOverlay(false);setPaused(false);phase.current=0;setNotice('Исходные параметры восстановлены');
   };
-  const switchMode=(m:WaveMode)=>{if(m===mode||!protectRecorded())return;setMode(m);setProbe(null);setAttempt(v=>v+1);setNotice(MODES.find(x=>x.id===m)!.label);};
+  const switchMode=(m:WaveMode)=>{if(m===mode||!protectRecorded())return;stopDrag('source');setMode(m);setProbe(null);setAttempt(v=>v+1);setNotice(MODES.find(x=>x.id===m)!.label);};
   function placeProbe(){
-    setProbe({...START_PROBE});
+    stopDrag('source');setProbe({...START_PROBE});
     canvas.current?.focus();
   }
   function keyboardProbe(e:KeyboardEvent<HTMLCanvasElement>){
-    if(e.key==='Enter'||e.key===' '){e.preventDefault();setProbe(p=>p??{...START_PROBE});return;}
+    if(e.key==='Enter'||e.key===' '){e.preventDefault();stopDrag('all');setProbe(p=>p??{...START_PROBE});return;}
     if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))return;
-    e.preventDefault();setProbe(p=>moveProbe(p,e.key,!!layout.current?.portrait,e.shiftKey?5:1));
+    e.preventDefault();stopDrag('all');setProbe(p=>moveProbe(p,e.key,!!layout.current?.portrait,e.shiftKey?5:1));
   }
   const reading=probe?measureInterference(params,probe):null;
   const dist=Math.hypot(sources[0].x-sources[1].x,sources[0].y-sources[1].y);
   const readProbe=probe&&!(mode==='slit'&&Math.abs(probe.x-WALL_X)<2&&Math.abs(probe.y-TANK_HEIGHT/2)>opening/2)?combinedAmplitude(amplitudeAt(params,probe.x,probe.y)):null;
   const inputStyle='block h-2 w-full cursor-pointer accent-sky-700';
-  const sliderInteraction={onPointerDown:()=>setAdjusting(true),onPointerUp:()=>setAdjusting(false),onPointerCancel:()=>setAdjusting(false),onBlur:()=>setAdjusting(false)};
+  const sliderInteraction={onPointerDown:()=>{stopDrag('all');setAdjusting(true);},onPointerUp:()=>setAdjusting(false),onPointerCancel:()=>setAdjusting(false),onBlur:()=>setAdjusting(false)};
   return (
     <section className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
       <div className="min-w-0 space-y-3">
@@ -214,7 +241,7 @@ export function WavesLab() {
               {MODES.map(m=><button type="button" key={m.id} aria-pressed={mode===m.id} onClick={()=>switchMode(m.id)} className={`min-h-11 rounded-lg border px-1.5 py-1.5 text-[11px] font-semibold leading-tight sm:px-2.5 sm:text-xs ${mode===m.id?'border-sky-700 bg-sky-50 text-sky-900':'border-slate-200 text-slate-700 hover:bg-slate-50'}`}>{m.label}</button>)}
             </div>
           </div>
-          {mode==='double'&&<div ref={setMeasurementHost} className="wave-measure-host"/>}
+          {mode==='double'&&<div ref={setMeasurementHost} inert={active!==null} className="wave-measure-host"/>}
           <div ref={box} data-portrait={portrait} className="wave-basin relative w-full overflow-hidden bg-slate-900">
             <canvas ref={canvas} className="absolute inset-0 block h-full w-full select-none" style={{touchAction:'none',cursor:active===null?'grab':'grabbing'}} role="group" tabIndex={0} aria-describedby="wave-probe-help" onKeyDown={keyboardProbe} aria-label={`Волновой бассейн. ${mode==='double'?'Два когерентных источника S1 и S2, которые можно перемещать.':mode==='slit'?'Источник и стенка со щелью.':'Один круговой источник.'} Коснитесь воды и перетаскивайте щуп для измерения.`} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}/>
 
@@ -223,7 +250,7 @@ export function WavesLab() {
             <label className="flex min-h-9 cursor-pointer items-center gap-2 font-semibold text-slate-800"><input type="checkbox" checked={overlay} onChange={e=>setOverlay(e.target.checked)} className="size-4 accent-amber-600"/>Показать узлы и пучности</label>
 
           </div>}
-          {mode==='double'&&<WaveChallenge key={challengeKey(params,speed)+':'+attempt} contextKey={challengeKey(params,speed)+':'+attempt} params={params} reading={reading} onPlaceProbe={placeProbe} measurementHost={measurementHost}/>}
+          {mode==='double'&&<WaveChallenge key={recordedKey} contextKey={recordedKey} params={recordedParams} reading={reading} onPlaceProbe={placeProbe} measurementHost={measurementHost}/>}
           <figcaption className="space-y-2 border-t border-slate-200 px-3 py-3 text-xs leading-relaxed text-slate-700 sm:px-4">
             <p className="flex items-start gap-1.5"><Move className="mt-0.5 size-4 shrink-0 text-sky-700"/><span>Перетащите {mode==='double'?'S₁ или S₂':'S₁'} мышью или пальцем. Коснитесь воды и ведите щуп пальцем, чтобы измерить амплитуду в любой точке.</span></p>
             <p id="wave-probe-help" className="text-[11px] text-slate-600">Клавиатура: Enter — поставить щуп, стрелки — перемещать; Shift + стрелка — крупный шаг.</p>
@@ -236,7 +263,7 @@ export function WavesLab() {
           </figcaption>
         </figure>
         {probe&&mode!=='double'&&<section className="rounded-2xl border border-slate-200 bg-white p-3 text-xs shadow-sm sm:p-4">
-          <div className="flex items-center justify-between gap-2"><h3 className="flex items-center gap-1.5 font-bold text-slate-900"><Focus className="size-4 text-sky-700"/>Контрольная точка</h3><button type="button" onClick={()=>setProbe(null)} className="rounded border border-slate-200 px-2 py-1 text-slate-700">Убрать</button></div>
+          <div className="flex items-center justify-between gap-2"><h3 className="flex items-center gap-1.5 font-bold text-slate-900"><Focus className="size-4 text-sky-700"/>Контрольная точка</h3><button type="button" onClick={()=>{stopDrag('source');setProbe(null);}} className="rounded border border-slate-200 px-2 py-1 text-slate-700">Убрать</button></div>
           <p className="mt-2 tabular-nums text-slate-700">x = {format(probe.x)} см, y = {format(probe.y)} см{readProbe!==null?<><br/>Расчётная амплитуда AΣ/A = <strong className="text-sky-800">{format(readProbe,2)}</strong></>:<> · точка находится на стенке.</>}</p>
         </section>}
       </div>
@@ -268,7 +295,7 @@ export function WavesLab() {
           {(mode==='double'?[0,1]:[0]).map(i=><div key={i} className="mb-3 rounded-lg border border-slate-200 px-3 py-2.5 last:mb-0">
             <h4 className="mb-2 flex items-center gap-1.5 text-xs font-bold"><span className={`size-2 rounded-full ${i===0?'bg-amber-400':'bg-emerald-500'}`}/>Источник S{i+1}</h4>
             {(['x','y'] as const).map(axis=><label key={axis} className="mb-2 block space-y-1.5 text-xs last:mb-0"><span className="flex justify-between gap-2 text-slate-700">{axis} <strong className="tabular-nums">{format(sources[i][axis])} см</strong></span>
-              <input aria-label={`Источник S${i+1}, координата ${axis}, см`} type="range" min={10} max={axis==='x'?(mode==='slit'?WALL_X-12:TANK_WIDTH-10):TANK_HEIGHT-10} step={.1} value={sources[i][axis]} {...sliderInteraction} onChange={e=>updateSource(i,{...sources[i],[axis]:e.target.valueAsNumber})} className={inputStyle}/>
+              <input aria-label={`Источник S${i+1}, координата ${axis}, см`} type="range" min={10} max={axis==='x'?(mode==='slit'?WALL_X-12:TANK_WIDTH-10):TANK_HEIGHT-10} step={.1} value={sources[i][axis]} {...sliderInteraction} onChange={e=>{stopDrag('all');saveSource(mode,i,{...sources[i],[axis]:e.target.valueAsNumber});}} className={inputStyle}/>
             </label>)}
           </div>)}
         </section>

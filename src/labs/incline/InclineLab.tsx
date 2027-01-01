@@ -85,10 +85,14 @@ export const InclineLab: React.FC = () => {
     const d=rampDragRef.current;if(!d||d.id!==e.pointerId)return;
     setAngleDeg(Math.round(Math.min(60,Math.max(5,d.startAngle+(d.startY-e.clientY)*d.degreesPerPixel))));
   };
-  const finishRamp=(e:React.PointerEvent<HTMLDivElement>)=>{
-    if(rampDragRef.current?.id!==e.pointerId)return;
+  // An accepted toolbar action ends the old gesture before changing the stand.
+  // Ignore a delayed lost-capture event if a new pointer has since taken over.
+  const finishRamp=(e?:React.PointerEvent<HTMLDivElement>)=>{
+    const d=rampDragRef.current;
+    if(!d||(e&&d.id!==e.pointerId))return;
     rampDragRef.current=null;setDraggingRamp(false);
-    if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
+    const handle=rampHandleRef.current;
+    if(handle?.hasPointerCapture(d.id))handle.releasePointerCapture(d.id);
   };
   const motionRef = useRef<InclineState>(motion);
   const startMovingRef = useRef(false);
@@ -323,6 +327,7 @@ export const InclineLab: React.FC = () => {
   }, []);
 
   const handleApplyPreset = (presetId: string): void => {
+    finishRamp();
     labAudio.playClick();
     setIsPaused(false);
     startMovingRef.current = false;
@@ -353,7 +358,7 @@ export const InclineLab: React.FC = () => {
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
-              if(m===mode)return;setMode(m);setRecords([]);
+              if(m===mode)return;finishRamp();setMode(m);setRecords([]);
             }}
             presets={INCLINE_PRESETS}
             onApplyPreset={handleApplyPreset}
@@ -374,14 +379,14 @@ export const InclineLab: React.FC = () => {
             }}
             onReset={() => {
               if(mode==='labwork'){setRecords([]);handleApplyPreset('climb');}
-              else {labAudio.playClick();setResetSignal((n) => n + 1);}
+              else {finishRamp();labAudio.playClick();setResetSignal((n) => n + 1);}
             }}
           />
 
           <div role="group" aria-label="Ракурс экспериментальной установки" className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-slate-50 px-3 py-2">
-            <button type="button" aria-pressed={spatial} onClick={()=>setSpatial(true)} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>3D-стенд</button>
-            <button type="button" aria-pressed={!spatial} onClick={()=>setSpatial(false)} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${!spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>Шкала и схема</button>
-            {spatial&&<button type="button" aria-label="Повернуть 3D-стенд" onClick={()=>setCameraTurn(a=>a===0?-.63:0)} className="min-h-9 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700">Ракурс</button>}
+            <button type="button" aria-pressed={spatial} onClick={()=>{if(!spatial){finishRamp();setSpatial(true);}}} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>3D-стенд</button>
+            <button type="button" aria-pressed={!spatial} onClick={()=>{if(spatial){finishRamp();setSpatial(false);}}} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${!spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>Шкала и схема</button>
+            {spatial&&<button type="button" aria-label="Повернуть 3D-стенд" onClick={()=>{finishRamp();setCameraTurn(a=>a===0?-.63:0);}} className="min-h-9 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700">Ракурс</button>}
           </div>
           <div ref={containerRef} className="relative min-h-[360px] flex-1 lg:min-h-[410px]">
             <canvas role="img" aria-label="Брусок на наклонной плоскости с углом наклона, силами и направлением движения" ref={canvasRef} className="block h-full w-full" />

@@ -8,10 +8,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, ClipboardCheck, Eye, Plus, Ruler, Trash2, X } from 'lucide-react';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
-import { evaluateAnswer, parseMeasurement, type AnswerEvaluation } from '../../physics/answerValidation';
+import { parseMeasurement } from '../../physics/answerValidation';
+import { alignedRow, assessSchoolAnswers } from './schoolAssessment';
 import {
   apparentSpectralPositionCm, completedSchoolDistances, meanBilateralDisplacementCm,
-  meanSchoolEdgeWavelength, gratingMarkToDensity, isModeledGratingDensity, type GratingMarkUnit, schoolGratingPeriodNm, SCHOOL_PLATE_HALF_CM,
+  gratingMarkToDensity, isModeledGratingDensity, type GratingMarkUnit, schoolGratingPeriodNm, SCHOOL_PLATE_HALF_CM,
   SCHOOL_RED_NM, SCHOOL_VIOLET_NM, type SchoolSpectralEdge, type SchoolSpectralMeasurement,
 } from '../../physics/diffraction';
 import { labAudio } from '../../utils/sound';
@@ -30,14 +31,12 @@ type MarkerState=Record<SchoolSpectralEdge,Reticles>;
 const initialMarkers=():MarkerState=>({violet:{left:1,right:1},red:{left:1,right:1}});
 const initialFlags=():MoveFlags=>({violet:{left:false,right:false},red:{left:false,right:false}});
 const edgeLabel=(e:SchoolSpectralEdge)=>e==='violet'?'Фиолетовый':'Красный';
-const edgeNm=(e:SchoolSpectralEdge)=>e==='violet'?SCHOOL_VIOLET_NM:SCHOOL_RED_NM;
 const fmt=(n:number,d=1)=>n.toFixed(d).replace('.',',');
 const densityText=(n:number)=>String(Number(n.toFixed(4))).replace('.',',');
 const periodText=(n:number)=>fmt(n,2).replace(/,00$/,'');
 const schoolRecordSchema:DraftSchema={object:{...draftSchemas.recordsByMode.object.free.array.object,id:'string'},optional:['id']};
 const schoolRecordsSchema:DraftSchema={object:{free:{array:schoolRecordSchema},labwork:{array:schoolRecordSchema}}};
 const newMeasurementId=()=>globalThis.crypto?.randomUUID?.()??`${Date.now()}-${Math.random().toString(36).slice(2)}`;
-interface WorkResult {violet:AnswerEvaluation;red:AnswerEvaluation;measurementsGood:boolean}
 interface ReticleSliderProps {side:Side; value:number; onChange:(v:number)=>void;}
 const ReticleSlider:React.FC<ReticleSliderProps>=({side,value,onChange})=>{
   const name=side==='left'?'Левый визир x₋, см':'Правый визир x₊, см';
@@ -151,22 +150,8 @@ export const DiffractionLab:React.FC=()=>{
   const deletePair=(row:SchoolSpectralMeasurement)=>{
     setRecordsByMode(prev=>({...prev,[mode]:prev[mode].filter(r=>row.id?r.id!==row.id:r!==row)}));setCheckedAttempt(null);
   };
-  const alignedRow=(r:SchoolSpectralMeasurement)=>{
-    const correct=apparentSpectralPositionCm(edgeNm(r.edge),r.linesPerMm,r.distanceCm,r.order);
-    if(correct===null)return false;
-    const tol=Math.max(.12,correct*.065);
-    return Math.abs(Math.abs(r.leftCm)-correct)<=tol&&Math.abs(r.rightCm-correct)<=tol;
-  };
   const validDistances=completedSchoolDistances(records.filter(alignedRow));
-  const evaluateWork=():WorkResult=>{
-    const use=records.filter(r=>r.order===1);
-    const violetMean=meanSchoolEdgeWavelength(use,'violet'),redMean=meanSchoolEdgeWavelength(use,'red');
-    const measurementsGood=violetMean!==null&&redMean!==null&&use.every(alignedRow)
-      &&evaluateAnswer(violetAnswer,violetMean,{relativePercent:7}).status==='ok'
-      &&evaluateAnswer(redAnswer,redMean,{relativePercent:7}).status==='ok';
-    const violet=evaluateAnswer(violetAnswer,SCHOOL_VIOLET_NM,{relativePercent:7}),red=evaluateAnswer(redAnswer,SCHOOL_RED_NM,{relativePercent:7});
-    return {violet,red,measurementsGood};
-  };
+  const evaluateWork=()=>assessSchoolAnswers(records,violetAnswer,redAnswer);
   const attempt=JSON.stringify([records,violetAnswer,redAnswer]);
   const checked=working&&ready&&checkedAttempt===attempt?evaluateWork():null;
   const resultOk=checked?.violet.status==='ok'&&checked.red.status==='ok'&&checked.measurementsGood;
@@ -319,7 +304,7 @@ export const DiffractionLab:React.FC=()=>{
             {resultOk?<><CheckCircle2 className="mr-1 inline h-4 w-4"/>Отлично! Обе длины волн и снятые отсчёты согласуются.</>:<>
               {checked.violet.status==='ok'?'Фиолетовая граница: верно. ':'Проверьте расчёт фиолетовой границы. '}
               {checked.red.status==='ok'?'Красная граница: верно. ':'Проверьте расчёт красной границы. '}
-              {!checked.measurementsGood?'Сравните вводимые ответы со своими замерами; уточните положение обоих визиров и переснимите пары при необходимости.':''}
+              {!checked.measurementsGood?'В одной или нескольких строках визир не совпадает с краем спектра. Уточните оба отсчёта и переснимите пару.':''}
             </>}
           </div>}
         </form>
@@ -328,7 +313,7 @@ export const DiffractionLab:React.FC=()=>{
         {label:`Границы спектра порядка m = ${m}`,symbolic:'|x| = L·tan(arcsin(m·λ/d))',substituted:'λ = 400…760 нм',result:selectedV===null||selectedR===null?'—':fmt(selectedV,2)+'…'+fmt(selectedR,2)+' см'},
         {label:'Вычисление по визирам',symbolic:'λ = d·x/(m·√(L²+x²))',substituted:`${fmt(periodNm,0)}·${fmt(centerMarker,2)} / (${m}·√(${L}²+${fmt(centerMarker,2)}²))`,result:fmt(periodNm*centerMarker/(m*Math.hypot(L,centerMarker)),0)+' нм'},
       ]}/>}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div data-retained-measurements={recordsByMode[mode].length>0} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-slate-900">Таблица измерений</h3>
           <button type="button" aria-label="Очистить текущие измерения" onClick={()=>{setRecordsByMode(prev=>({...prev,[mode]:prev[mode].filter(r=>r.linesPerMm!==N)}));setCheckedAttempt(null);}} className="rounded border border-slate-200 p-1.5 text-slate-600"><Trash2 className="h-4 w-4"/></button>

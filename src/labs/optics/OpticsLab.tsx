@@ -51,6 +51,10 @@ export const OpticsLab: React.FC = () => {
   const [showRays, setShowRays] = useState<boolean>(true);
   const [view, setView] = useState<'3d' | 'diagram'>('3d');
   const [flipped, setFlipped] = useState(false);
+  // A new setup owns a new canvas. Removing the old canvas releases its
+  // pointer capture, so movement from the previous setup cannot change d or b.
+  const [setupRevision,setSetupRevision]=useState(0);
+  const benchKey=`${mode}:${flipped}:${setupRevision}`;
   const [recordsByMode, setRecordsByMode] = useSavedLabState<Record<LabMode, OpticsRecord[]>>('optics','recordsByMode',{ free: [], labwork: [] },draftSchemas.recordsByMode);
   const effectiveF = mode === 'labwork' ? HIDDEN_LAB_F_CM : focalLengthAbsCm;
   const params: OpticsParams = {
@@ -74,6 +78,7 @@ export const OpticsLab: React.FC = () => {
     }));
 
   const handleApplyPreset = (presetId: string): void => {
+    setSetupRevision(n=>n+1);
     labAudio.playClick();
     setMode('free');
     setLensType('converging');
@@ -139,6 +144,7 @@ export const OpticsLab: React.FC = () => {
               setShowRays((v) => !v);
             }}
             onReset={() => {
+              setSetupRevision(n=>n+1);
               labAudio.playClick();
               setRecords([]);
               setObjectHeightCm(5);
@@ -163,8 +169,8 @@ export const OpticsLab: React.FC = () => {
             {view === '3d' && <button type="button" onClick={() => setFlipped(v => !v)} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700">Сменить ракурс</button>}
           </div>
           <div className="min-h-[340px] flex-1 lg:min-h-[430px]">
-            {view === '3d' ? <OpticsBench3D params={params} showRays={showRays} hideFocalMarkers={mode === 'labwork'} flipped={flipped} onChangeObjectDist={setObjectDistanceCm} onChangeScreenDist={setScreenDistanceCm} />
-              : <OpticsCanvas params={params} showRays={showRays} hideFocalMarkers={mode === 'labwork'} onChangeObjectDist={setObjectDistanceCm} onChangeScreenDist={setScreenDistanceCm} />}
+            {view === '3d' ? <OpticsBench3D key={benchKey} params={params} showRays={showRays} hideFocalMarkers={mode === 'labwork'} flipped={flipped} onChangeObjectDist={setObjectDistanceCm} onChangeScreenDist={setScreenDistanceCm} />
+              : <OpticsCanvas key={benchKey} params={params} showRays={showRays} hideFocalMarkers={mode === 'labwork'} onChangeObjectDist={setObjectDistanceCm} onChangeScreenDist={setScreenDistanceCm} />}
           </div>
           <p className="border-t border-slate-100 px-3 py-1.5 text-xs text-slate-600">{view === '3d' ? 'Пространственный вид установки; форма стекла иллюстрирует тип тонкой линзы. Для точного построения выберите схему лучей.' : 'Боковая схема: рейка показывает координаты относительно линзы (0 см); отдельный масштаб высот сохраняется при перемещениях.'} Предмет и экран перемещаются по скамье или ползунками. Пунктир — геометрическое продолжение луча.</p>
           {focus==='sharp'&&projection?.clipped&&<p role="status" className="border-t border-amber-100 bg-amber-50 px-3 py-2 text-xs text-amber-900">Изображение резкое, но не помещается на экран. Уменьшите высоту предмета, если нужно увидеть его полностью; расстояние b при этом не изменится.</p>}
