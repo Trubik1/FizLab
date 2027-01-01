@@ -230,6 +230,7 @@ export const SpectraLab: React.FC = () => {
                     aria-pressed={n === nFrom}
                     disabled={n === nTo || (working && n <= nTo)}
                     onClick={() => {
+                      if(n===nFrom)return;
                       labAudio.playClick();
                       setNFrom(n);setObserved(null);
                     }}
@@ -258,6 +259,7 @@ export const SpectraLab: React.FC = () => {
                     aria-pressed={n === nTo}
                     disabled={n === nFrom || (working && n!==2)}
                     onClick={() => {
+                      if(n===nTo)return;
                       labAudio.playClick();
                       setNTo(n);setObserved(null);
                     }}
@@ -283,14 +285,14 @@ export const SpectraLab: React.FC = () => {
               {
                 label: '1. Разность энергий',
                 symbolic: 'ΔE = |−13.6/n₁² − (−13.6/n₂²)|',
-                substituted: `|${energyLevelEv(nFrom).toFixed(2)} − (${energyLevelEv(nTo).toFixed(2)})|`,
-                result: `${transition.energyEv.toFixed(2)} эВ`,
+                substituted: `|${energyLevelEv(nFrom).toFixed(4)} − (${energyLevelEv(nTo).toFixed(4)})|`,
+                result: `${transition.energyEv.toFixed(4)} эВ`,
                 accentClass: 'text-emerald-600',
               },
               {
                 label: '2. Длина волны фотона',
                 symbolic: 'λ = hc / ΔE',
-                substituted: `1239.8 / ${transition.energyEv.toFixed(2)}`,
+                substituted: `1239.842 / ${transition.energyEv.toFixed(4)}`,
                 result: `${transition.wavelengthNm.toFixed(1)} нм`,
                 accentClass: 'text-sky-700',
               },

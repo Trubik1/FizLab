@@ -1,3 +1,4 @@
+import { InstrumentNumber } from '../classical/InstrumentNumber';
 import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { refraction as draftSchemas } from '../../utils/generatedDraftSchemas';
@@ -43,6 +44,7 @@ export const RefractionLab: React.FC = () => {
   const [incidentDeg, setIncidentDeg] = useSavedLabState<number>('refraction','incidentDeg',45,draftSchemas.incidentDeg);
   const [showAngles, setShowAngles] = useState<boolean>(true);
   const [spatial,setSpatial]=useState(true);
+  const [setupRevision,setSetupRevision]=useState(0);
   const [recordsByMode, setRecordsByMode] = useSavedLabState<Record<LabMode, RefractionRecord[]>>('refraction','recordsByMode',{ free: [], labwork: [] },draftSchemas.recordsByMode);
   const allRecords = recordsByMode[mode];
 
@@ -67,6 +69,7 @@ export const RefractionLab: React.FC = () => {
 
   const handleApplyPreset = (presetId: string): void => {
     labAudio.playClick();
+    setSetupRevision(n=>n+1);
     setMode('free');
     if (presetId === 'air-glass') {
       setN1(1.0);
@@ -123,6 +126,7 @@ export const RefractionLab: React.FC = () => {
             }}
             onReset={() => {
               labAudio.playClick();
+              setSetupRevision(n=>n+1);
               setRecords([]);
               setN1(1.0);
               setN2(1.5);
@@ -139,7 +143,7 @@ export const RefractionLab: React.FC = () => {
             <span className="text-xs text-slate-600">Перетащите лазер. Цвета лучей условно различают направления, а не длины волн; точнее углы видны на схеме сверху.</span>
           </div>
           <div className="min-h-[380px] flex-1 lg:min-h-[430px]">
-            <RefractionCanvas
+            <RefractionCanvas key={`${mode}:${spatial}:${effectiveN1}:${effectiveN2}:${setupRevision}`}
               params={{ n1: effectiveN1, n2: effectiveN2, incidentDeg }}
               spatial={spatial}
               showAngles={showAngles}
@@ -210,19 +214,8 @@ export const RefractionLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Угол падения α (°)</span>
-                <input
-                  type="number"
-                  aria-label="Угол падения α (°)"
-                  min={0}
-                  max={89.9}
-                  step={0.01}
-                  value={incidentDeg}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 0) setIncidentDeg(Math.min(v, 89.9));
-                  }}
-                  className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-red-600"
-                />
+                <InstrumentNumber label="Угол падения α (°)" min={0} max={89.9} step={0.1} value={incidentDeg} onCommit={setIncidentDeg}
+                    className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-red-600"/>
               </div>
               <input
                 type="range"

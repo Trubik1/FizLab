@@ -8,7 +8,7 @@ import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { computeCapacitor } from '../../physics/capacitor';
-import { capacitorReadingPf, instrumentReading } from '../../physics/electrothermoMeasurements';
+import { canWriteMeasurement, capacitorReadingPf, instrumentReading, MEASUREMENT_JOURNAL_LIMIT, writeMeasurement } from '../../physics/electrothermoMeasurements';
 import { labAudio } from '../../utils/sound';
 import { drawCapacitor3D } from '../electrical/scene3d';
 import { switchTapGesture } from '../electrical/switchTap';
@@ -70,6 +70,8 @@ export const CapacitorLab: React.FC = () => {
     isolatedChargeNc,
   });
 
+  const sameReading=(r:CapRecord)=>r.key===seriesKey&&r.gapMm===gapMm&&r.voltage===instrumentReading(metrics.voltageV,2);
+  const journalFull=!canWriteMeasurement(allRecords,sameReading);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hits=useRef<{x:number,y:number,radius:number}[]>([]);
@@ -449,9 +451,9 @@ export const CapacitorLab: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
+                  if(journalFull)return;
                   labAudio.playRecord();
-                  setRecords((prev) => [
-                    {
+                  setRecords(prev=>writeMeasurement(prev,{
                       id: Math.max(Date.now(),...prev.map(r=>r.id+1)),
                       key: seriesKey,
                       voltage: instrumentReading(metrics.voltageV,2),
@@ -459,12 +461,10 @@ export const CapacitorLab: React.FC = () => {
                       gapMm,
                       invGap: 1 / gapMm,
                       capPf: metrics.capacitancePf,
-                    },
-                    ...prev.filter(r=>r.key!==seriesKey),
-                    ...prev.filter(r=>r.key===seriesKey).filter(r=>r.gapMm!==gapMm || r.voltage!==instrumentReading(metrics.voltageV,2)).slice(0,29),
-                  ]);
+                    },sameReading));
                 }}
-                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+                disabled={journalFull}
+                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-600"
               >
                 <Plus className="h-3.5 w-3.5" />
                 В таблицу
@@ -483,6 +483,7 @@ export const CapacitorLab: React.FC = () => {
               )}
             </div>
           </div>
+          {journalFull&&<p role="status" className="mb-2 text-xs text-slate-700">Журнал заполнен ({MEASUREMENT_JOURNAL_LIMIT} замеров). Удалите ненужную запись в текущей или другой серии измерений, чтобы добавить новую.</p>}
           <div className="overflow-x-auto"><MeasurementTable labId="capacitor" mode={mode} recordCount={records.length} contextLabel={`Площадь пластин S = ${areaCm2} см²; относительная диэлектрическая проницаемость εᵣ = ${epsilonR}`} className="w-full text-left text-xs tabular-nums">
             <thead>
               <tr className="border-b border-slate-200 text-[11px] text-slate-500">

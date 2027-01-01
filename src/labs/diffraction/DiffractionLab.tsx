@@ -9,7 +9,7 @@ import { CheckCircle2, ClipboardCheck, Eye, Plus, Ruler, Trash2, X } from 'lucid
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { parseMeasurement } from '../../physics/answerValidation';
-import { alignedRow, assessSchoolAnswers } from './schoolAssessment';
+import { alignedRow, assessSchoolAnswers, schoolAttemptEvidence, schoolAttemptMatches } from './schoolAssessment';
 import {
   apparentSpectralPositionCm, completedSchoolDistances, meanBilateralDisplacementCm,
   gratingMarkToDensity, isModeledGratingDensity, type GratingMarkUnit, schoolGratingPeriodNm, SCHOOL_PLATE_HALF_CM,
@@ -75,7 +75,7 @@ export const DiffractionLab:React.FC=()=>{
   const [recordsByMode,setRecordsByMode]=useSavedLabState<Record<LabMode,SchoolSpectralMeasurement[]>>('diffraction','recordsByMode',{free:[],labwork:[]},schoolRecordsSchema);
   const records=recordsByMode[mode].filter(r=>r.linesPerMm===N);
   const [violetAnswer,setVioletAnswer]=useSavedLabState('diffraction','violetAnswer','',draftSchemas.violetAnswer),[redAnswer,setRedAnswer]=useSavedLabState('diffraction','redAnswer','',draftSchemas.redAnswer);
-  const [checkedAttempt,setCheckedAttempt]=useSavedLabState<string|null>('diffraction','checkedAttempt',null,{anyOf:['null','string']});
+  const [checkedAttempt,setCheckedAttempt]=useSavedLabState<string|string[]|null>('diffraction','checkedAttempt',null,{anyOf:['null','string',{array:'string'}]});
   const completeDistances=completedSchoolDistances(records);
   const ready=completeDistances.length>=2;
   const pairReady=moved[edge].left&&moved[edge].right&&markers[edge].left>0&&markers[edge].right>0;
@@ -87,10 +87,14 @@ export const DiffractionLab:React.FC=()=>{
   const geometry=useRef<EyeGeometry|null>(null),dragging=useRef<{id:number;side:Side}|null>(null);
   const benchCamera=useRef<Camera|null>(null);
   const plateDrag=useRef<{id:number;startX:number;distanceAt:(dx:number)=>number}|null>(null);
+  const stopDrag=()=>{
+    const pointerId=dragging.current?.id??plateDrag.current?.id;
+    dragging.current=null;plateDrag.current=null;
+    if(pointerId!==undefined&&canvasRef.current?.hasPointerCapture(pointerId))canvasRef.current.releasePointerCapture(pointerId);
+  };
   const finishDrag=(e:React.PointerEvent<HTMLCanvasElement>)=>{
     if(dragging.current?.id!==e.pointerId && plateDrag.current?.id!==e.pointerId)return;
-    dragging.current=null;plateDrag.current=null;
-    if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
+    stopDrag();
   };
   const ensureEye=()=>{setView('eye');setShowMarkers(true);};
   const clearMoves=()=>{setMoved(initialFlags());setCheckedAttempt(null);};
@@ -98,6 +102,7 @@ export const DiffractionLab:React.FC=()=>{
   const applyMark=(density:number)=>{
     if(!isModeledGratingDensity(density))return;
     if(density!==labN){
+      stopDrag();
       setLabN(density);clearMoves();setVioletAnswer('');setRedAnswer('');
       setMarkers(initialMarkers());
     }
@@ -110,13 +115,14 @@ export const DiffractionLab:React.FC=()=>{
   };
   const changeMode=(next:LabMode)=>{
     if(next===mode)return;
-    labAudio.playClick();setMode(next);setCheckedAttempt(null);ensureEye();setEdge('violet');setMarkers(initialMarkers());setMoved(initialFlags());
+    stopDrag();labAudio.playClick();setMode(next);setCheckedAttempt(null);ensureEye();setEdge('violet');setMarkers(initialMarkers());setMoved(initialFlags());
   };
   const applyPreset=(id:string)=>{
-    labAudio.playClick();if(!working){setFreeN(100);setFreeM(1);}
+    stopDrag();labAudio.playClick();if(!working){setFreeN(100);setFreeM(1);}
     changeL(id==='closer'?40:50);ensureEye();
   };
   const reset=()=>{
+    stopDrag();
     (working?setLabL:setFreeL)(50);if(!working){setFreeN(100);setFreeM(1);}
     setEdge('violet');setMarkers(initialMarkers());clearMoves();
     setRecordsByMode(prev=>({...prev,[mode]:[]}));
@@ -152,8 +158,8 @@ export const DiffractionLab:React.FC=()=>{
   };
   const validDistances=completedSchoolDistances(records.filter(alignedRow));
   const evaluateWork=()=>assessSchoolAnswers(records,violetAnswer,redAnswer);
-  const attempt=JSON.stringify([records,violetAnswer,redAnswer]);
-  const checked=working&&ready&&checkedAttempt===attempt?evaluateWork():null;
+  const attempt=schoolAttemptEvidence(records,violetAnswer,redAnswer);
+  const checked=working&&ready&&schoolAttemptMatches(checkedAttempt,attempt)?evaluateWork():null;
   const resultOk=checked?.violet.status==='ok'&&checked.red.status==='ok'&&checked.measurementsGood;
   const verificationSteps=[
     `Виртуальная решётка: N = ${densityText(N)} штр/мм. Установите расстояние L (например, 50 см).`,
@@ -179,16 +185,16 @@ export const DiffractionLab:React.FC=()=>{
           onToggleVectors={()=>view==='eye'?setShowMarkers(v=>!v):setShowLight(v=>!v)} onReset={reset} compactTask/>
         <div data-workspace-bench-start className="diffraction-views flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-3 py-2">
           <div className="inline-flex gap-1 rounded-lg border border-slate-200 bg-white p-0.5" role="group" aria-label="Точка наблюдения">
-            <button type="button" aria-pressed={view==='eye'} onClick={()=>setView('eye')} className={`inline-flex items-center gap-1 rounded-md px-3 py-2 text-xs font-semibold ${view==='eye'?'bg-sky-700 text-white':'text-slate-700'}`}><Eye className="h-4 w-4"/>Через решётку</button>
-            <button type="button" aria-pressed={view==='bench'} onClick={()=>setView('bench')} className={`rounded-md px-3 py-2 text-xs font-semibold ${view==='bench'?'bg-sky-700 text-white':'text-slate-700'}`}>3D-стенд</button>
+            <button type="button" aria-pressed={view==='eye'} onClick={()=>{stopDrag();setView('eye');}} className={`inline-flex items-center gap-1 rounded-md px-3 py-2 text-xs font-semibold ${view==='eye'?'bg-sky-700 text-white':'text-slate-700'}`}><Eye className="h-4 w-4"/>Через решётку</button>
+            <button type="button" aria-pressed={view==='bench'} onClick={()=>{stopDrag();setView('bench');}} className={`rounded-md px-3 py-2 text-xs font-semibold ${view==='bench'?'bg-sky-700 text-white':'text-slate-700'}`}>3D-стенд</button>
           </div>
-          {view==='eye'&&m===1&&<button type="button" aria-pressed={zoom} onClick={()=>setMagnify(v=>!v)} className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800">{zoom?'Вся шкала':'Увеличить ×2'}</button>}
+          {view==='eye'&&m===1&&<button type="button" aria-pressed={zoom} onClick={()=>{stopDrag();setMagnify(v=>!v);}} className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800">{zoom?'Вся шкала':'Увеличить ×2'}</button>}
           <span className="text-xs text-slate-600 diffraction-view-help">{view==='eye'?(edge==='violet'?`Внутренние края полос ±${m}`:`Внешние края полос ±${m}`):'Перетащите пластинку со щелью вдоль линейки.'}</span>
         </div>
         <div className="diffraction-measure-strip">
           <div className="diffraction-measure-row">
             <div className="diffraction-edge-group" role="group" aria-label="Граница спектра">
-              {(['violet','red'] as const).map(e=><button key={e} type="button" aria-pressed={edge===e} onClick={()=>{setEdge(e);ensureEye();}} className={edge===e?'border-sky-500 bg-sky-50 text-sky-950':'border-slate-300 text-slate-700'}><span className={e==='violet'?'spectral-dot bg-violet-600':'spectral-dot bg-red-600'}/>{edgeLabel(e)}</button>)}
+              {(['violet','red'] as const).map(e=><button key={e} type="button" aria-pressed={edge===e} onClick={()=>{if(e!==edge)stopDrag();setEdge(e);ensureEye();}} className={edge===e?'border-sky-500 bg-sky-50 text-sky-950':'border-slate-300 text-slate-700'}><span className={e==='violet'?'spectral-dot bg-violet-600':'spectral-dot bg-red-600'}/>{edgeLabel(e)}</button>)}
             </div>
             <button type="button" disabled={!pairReady} onClick={recordPair} className="diffraction-record rounded-lg bg-sky-700 px-3 py-2 text-xs font-semibold text-white"><Plus className="h-4 w-4"/>Записать пару</button>
           </div>
@@ -198,13 +204,13 @@ export const DiffractionLab:React.FC=()=>{
             <span>x̄ <strong>{fmt(centerMarker,2)} см</strong></span>
             <span>m = <strong>{m}</strong> · d = <strong>{fmt(periodNm/1000,2)} мкм</strong></span>
           </div>
-          {working?<label data-workspace-parameters className="diffraction-distance"><span>Расстояние L <strong>{L} см</strong></span><input type="range" aria-label="Расстояние по линейке L, см" min={20} max={50} step={1} value={L} onChange={e=>changeL(Number(e.target.value))} className="accent-sky-700"/></label>:<p className="text-xs text-slate-600">Расстояние L = {L} см</p>}
+          {working?<label data-workspace-parameters className="diffraction-distance"><span>Расстояние L <strong>{L} см</strong></span><input type="range" aria-label="Расстояние по линейке L, см" min={20} max={50} step={1} value={L} onChange={e=>{stopDrag();changeL(Number(e.target.value));}} className="accent-sky-700"/></label>:<p className="text-xs text-slate-600">Расстояние L = {L} см</p>}
           <div className="diffraction-record-status"><span aria-live="polite">{records.some(r=>r.edge===edge&&r.distanceCm===L&&r.order===m&&Math.abs(r.leftCm+markers[edge].left)<1e-8&&Math.abs(r.rightCm-markers[edge].right)<1e-8)?'Эта пара записана.':pairReady?'Оба отсчёта готовы.':'Установите оба визира.'} · Записано: {records.length}</span><button type="button" className="diffraction-fine-button" aria-expanded={fineOpen} aria-controls="diffraction-precise-reticles" onClick={()=>setFineOpen(v=>!v)}>{fineOpen?'Свернуть':'Точно'}</button></div>
           <div id="diffraction-precise-reticles" hidden={!fineOpen} className="diffraction-fine-controls">
                     <p className="mb-2.5 text-xs text-slate-600">{edge==='violet'?'Совместите оба визира с внутренними фиолетовыми краями полос':'Совместите оба визира с внешними красными краями полос'} порядка {m}. Слева и справа отсчёты снимаются независимо.</p>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <ReticleSlider side="left" value={markers[edge].left} onChange={v=>{ensureEye();moveMarker('left',v);}}/>
-          <ReticleSlider side="right" value={markers[edge].right} onChange={v=>{ensureEye();moveMarker('right',v);}}/>
+          <ReticleSlider side="left" value={markers[edge].left} onChange={v=>{stopDrag();ensureEye();moveMarker('left',v);}}/>
+          <ReticleSlider side="right" value={markers[edge].right} onChange={v=>{stopDrag();ensureEye();moveMarker('right',v);}}/>
         </div>
 
           </div>
@@ -245,12 +251,12 @@ export const DiffractionLab:React.FC=()=>{
         <div className="space-y-3 text-xs">
           <div>
             <label className="mb-1 flex justify-between font-semibold"><span>Расстояние по линейке L (см)</span><span className="font-mono-tech text-sky-700">{L} см</span></label>
-            <input type="range" aria-label="Расстояние по линейке L, см" min={20} max={50} step={1} value={L} onChange={e=>changeL(Number(e.target.value))} className="w-full accent-sky-700"/>
+            <input type="range" aria-label="Расстояние по линейке L, см" min={20} max={50} step={1} value={L} onChange={e=>{stopDrag();changeL(Number(e.target.value));}} className="w-full accent-sky-700"/>
             <div className="flex justify-between text-slate-500"><span>20 см</span><span>50 см — конец линейки</span></div>
           </div>
-          <div><label className="mb-1 flex justify-between font-semibold"><span>Штрихов на мм (N)</span><span className="font-mono-tech text-sky-700">{N} мм⁻¹</span></label><input type="range" aria-label="Штрихов на мм N" min={50} max={150} step={10} value={N} onChange={e=>{setFreeN(Number(e.target.value));clearMoves();}} className="w-full accent-sky-700"/></div>
+          <div><label className="mb-1 flex justify-between font-semibold"><span>Штрихов на мм (N)</span><span className="font-mono-tech text-sky-700">{N} мм⁻¹</span></label><input type="range" aria-label="Штрихов на мм N" min={50} max={150} step={10} value={N} onChange={e=>{stopDrag();setFreeN(Number(e.target.value));clearMoves();}} className="w-full accent-sky-700"/></div>
           <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold">Порядок спектра для замера</span><div className="inline-flex gap-1 rounded border border-slate-200 bg-slate-50 p-0.5" role="group" aria-label="Порядок спектра">
-            {[1,2].map(k=><button key={k} type="button" aria-pressed={m===k} onClick={()=>{setFreeM(k);clearMoves();}} className={`rounded px-2.5 py-1.5 text-xs ${m===k?'bg-sky-700 text-white':'text-slate-700'}`}>{k}</button>)}
+            {[1,2].map(k=><button key={k} type="button" aria-pressed={m===k} onClick={()=>{if(k!==m){stopDrag();setFreeM(k);clearMoves();}}} className={`rounded px-2.5 py-1.5 text-xs ${m===k?'bg-sky-700 text-white':'text-slate-700'}`}>{k}</button>)}
           </div></div>
         </div>
       </div>}

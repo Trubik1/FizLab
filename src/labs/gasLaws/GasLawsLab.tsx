@@ -10,7 +10,7 @@ import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { computeGasState, gasProcessCurve, GAS_TEMPERATURE_RANGE, GAS_VOLUME_RANGE, gasSeriesKey, readGasSeriesKey, type GasProcess, R_GAS } from '../../physics/gasLaws';
-import { gasMeasuredConstant, instrumentReading } from '../../physics/electrothermoMeasurements';
+import { gasMeasuredConstant, instrumentReading, MEASUREMENT_JOURNAL_LIMIT } from '../../physics/electrothermoMeasurements';
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 import { GasLawsCanvas } from './GasLawsCanvas';
@@ -58,6 +58,7 @@ export const GasLawsLab: React.FC = () => {
   const [showVectors, setShowVectors] = useState<boolean>(true);
   const [timeScale, setTimeScale] = useState<number>(1);
   const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [dragRevision,setDragRevision]=useState(0);
   const [allRecords, setAllRecords] = useSavedLabState<GasRecord[]>('gas-laws','records',[],recordSchema);
   const [sessions,setSessions]=useSavedLabState<Partial<Record<LabMode,{process:GasProcess;moles:number;volumeL:number;temperatureK:number;fixedPressureKpa:number;records:GasRecord[]}>>>('gas-laws','sessions',{},sessionSchema);
 
@@ -116,6 +117,7 @@ export const GasLawsLab: React.FC = () => {
 
   const handleApplyPreset = (presetId: string): void => {
     labAudio.playClick();
+    setDragRevision(v=>v+1);
     if (presetId === 'boyle') {
       setProcess('isothermal');
       setMoles(0.04);
@@ -129,8 +131,9 @@ export const GasLawsLab: React.FC = () => {
     }
   };
 
+  const journalFull=allRecords.length>=MEASUREMENT_JOURNAL_LIMIT;
   const handleAddRecord = (): void => {
-    if(inLabWork&&!validMeasurement)return;
+    if(journalFull||(inLabWork&&!validMeasurement))return;
     labAudio.playRecord();
     const pKpa=instrumentReading(metrics.pressureKpa,1);
     const vL=instrumentReading(metrics.volumeL,2);
@@ -138,8 +141,8 @@ export const GasLawsLab: React.FC = () => {
     setAllRecords(prev=>{
       // Re-recording an identical instrument reading must not invalidate an
       // actual-school reading already associated with its stable row ID.
-      if(prev.some(r=>(r.series===series||r.series===undefined)&&r.pKpa===pKpa&&r.vL===vL&&r.tK===tK))return prev;
-      return [{id:Date.now(),series,pKpa,vL,tK,pvJ:pKpa*vL},...prev];
+      if(prev.length>=MEASUREMENT_JOURNAL_LIMIT||prev.some(r=>(r.series===series||r.series===undefined)&&r.pKpa===pKpa&&r.vL===vL&&r.tK===tK))return prev;
+      return [{id:Math.max(Date.now(),...prev.map(r=>r.id+1)),series,pKpa,vL,tK,pvJ:pKpa*vL},...prev];
     });
   };
 
@@ -178,6 +181,7 @@ export const GasLawsLab: React.FC = () => {
             }}
             onReset={() => {
               labAudio.playClick();
+              setDragRevision(v=>v+1);
               setProcess('isothermal');
               setFixedPressureKpa(100);
               clearSeries();
@@ -189,7 +193,7 @@ export const GasLawsLab: React.FC = () => {
           />
 
           <div className="min-h-[380px] flex-1 lg:min-h-[430px]">
-            <GasLawsCanvas metrics={metrics} timeScale={timeScale} isPaused={isPaused} showVectors={showVectors} volumeScaleL={volumeScaleL} onChangeVolume={process==='isothermal'?setVolumeL:undefined} />
+            <GasLawsCanvas interactionKey={mode+':'+series+':'+dragRevision} metrics={metrics} timeScale={timeScale} isPaused={isPaused} showVectors={showVectors} volumeScaleL={volumeScaleL} onChangeVolume={process==='isothermal'?setVolumeL:undefined} />
           </div>
           {process==='isothermal'&&<p id="piston-drag-tip" className="border-t border-slate-100 px-3 py-1.5 text-xs text-slate-600">Потяните поршень за синюю метку или задайте объём её клавишами-стрелками: температура останется постоянной.</p>}
 
@@ -405,7 +409,7 @@ export const GasLawsLab: React.FC = () => {
               <button
                 type="button"
                 onClick={handleAddRecord}
-                disabled={inLabWork&&!validMeasurement}
+                disabled={journalFull||(inLabWork&&!validMeasurement)}
                 title={inLabWork&&!validMeasurement?'Установите объём 0,5; 1; 1,5 или 2 л.':undefined}
                 className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-600"
               >
@@ -428,6 +432,7 @@ export const GasLawsLab: React.FC = () => {
             </div>
           </div>
 
+          {journalFull&&<p role="status" className="mb-2 text-xs text-slate-700">Журнал заполнен ({MEASUREMENT_JOURNAL_LIMIT} замеров). Удалите ненужную запись в текущей или другой серии измерений, чтобы добавить новую.</p>}
           {inLabWork&&!validMeasurement&&<p className="mb-2 text-xs text-slate-600">Для записи выберите объём 0,5; 1; 1,5 или 2 л.</p>}
           <div className="overflow-x-auto">
             {hiddenCount>0&&<div className="mb-2 space-y-1 text-xs text-slate-600">

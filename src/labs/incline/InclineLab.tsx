@@ -7,7 +7,7 @@ import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
-import { computeIncline, stepIncline, type InclineState } from '../../physics/incline';
+import { computeIncline, inclinePullReadingN, sameInclineSetup, stepIncline, type InclineState } from '../../physics/incline';
 import { labAudio } from '../../utils/sound';
 import { laboratoryBench, contactShadow, finishPlate, screwHead, engravedWeight, steelFinish, darkFinish, physicalExtrusion, physicalCylinder, physicalWheel, spatialIncline } from '../mechanicsScene';
 import type { LabMode, LabPreset } from '../types';
@@ -64,10 +64,10 @@ export const InclineLab: React.FC = () => {
     pullForceN,
   }), [massKg, angleDeg, lengthM, muStatic, muKinetic, pullForceN]);
   const metrics = computeIncline(physicalParams, motion.velocityMs);
-  const matchingRecords=records.filter(r=>r.angleDeg===angleDeg && r.massKg===massKg && r.muKinetic===muKinetic && r.muStatic===muStatic && r.pullForceN===pullForceN);
+  const matchingRecords=records.filter(r=>sameInclineSetup(r,physicalParams));
   const displayedRecords=mode==='labwork'?matchingRecords:records;
   const savedLift=matchingRecords.find(r=>r.uniformUp);
-  const measuredEfficiency=savedLift?100*savedLift.massKg*9.81*Number((lengthM*Math.sin(savedLift.angleDeg*Math.PI/180)).toFixed(2))/(Number(savedLift.pullForceN.toFixed(2))*lengthM):0;
+  const measuredEfficiency=savedLift?100*savedLift.massKg*9.81*Number((lengthM*Math.sin(savedLift.angleDeg*Math.PI/180)).toFixed(2))/(inclinePullReadingN(savedLift.pullForceN)*lengthM):0;
   const uniformUp = !motion.atEnd && motion.velocityMs > 0.03 && Math.abs(metrics.accelerationMs2) < 0.02 && Math.abs(pullForceN - metrics.uniformPullN) < 0.03;
 
   const viewRef=useRef({spatial,cameraTurn});
@@ -342,7 +342,7 @@ export const InclineLab: React.FC = () => {
       setMuStatic(0.35);
       setMuKinetic(0.25);
       setAngleDeg(30);
-      setPullForceN(computeIncline({ massKg: 1, angleDeg: 30, lengthM, muStatic: 0.35, muKinetic: 0.25, pullForceN: 0 }).uniformPullN);
+      setPullForceN(inclinePullReadingN(computeIncline({ massKg: 1, angleDeg: 30, lengthM, muStatic: 0.35, muKinetic: 0.25, pullForceN: 0 }).uniformPullN));
       startMovingRef.current = true;
     }
     setResetSignal((n) => n + 1);

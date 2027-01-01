@@ -14,6 +14,18 @@ import { labStartTips } from './components/common/labStartTips';
 import { LAB_REGISTRY } from './labs/registry';
 import { labAudio } from './utils/sound';
 
+type NavigationKind = 'initial' | 'history' | 'experiment' | 'catalog' | 'topics';
+type Position = { top: number; focus: HTMLElement | null };
+let entryCounter = 0;
+const newEntryKey = () => `${Date.now().toString(36)}-${(++entryCounter).toString(36)}`;
+const ensureEntry = () => {
+  const state = window.history.state;
+  if (typeof state?.fizlabEntry === 'string') return state.fizlabEntry as string;
+  const key = newEntryKey();
+  window.history.replaceState({ ...state, fizlabEntry:key }, '');
+  return key;
+};
+
 const readRoute = (): string | null => {
   const match = /^#(?:lab\/)?([a-z-]+)(?:\?.*)?$/.exec(window.location.hash);
   const id = match?.[1] === 'prism' ? 'dispersion' : match?.[1];
@@ -23,7 +35,7 @@ const readRoute = (): string | null => {
 export function App() {
   const [route, setRoute] = useState(() => {
     const active = readRoute();
-    return {active, visited: active ? [active] : []};
+    return {active, visited: active ? [active] : [], revision:0};
   });
   const [soundEnabled, setSoundEnabled] = useState(() => {
     try { return window.localStorage.getItem('fizlab-sound') !== 'off'; }
@@ -44,24 +56,43 @@ export function App() {
   const catalogScroll = useRef(0);
   const lastCatalogCard = useRef<string | null>(null);
   const mainRef = useRef<HTMLElement>(null);
-  const routeChanged = useRef(false);
+  const currentEntry = useRef<string|null>(null);
+  const currentHash = useRef(window.location.hash);
+  const positions = useRef(new Map<string,Position>());
+  const pending = useRef<NavigationKind>('initial');
 
-  const applyRoute = (id: string | null): void => {
-    if (activeRef.current === id) return;
-    menu.current?.close();
-    if (activeRef.current === null && id !== null) {
-      catalogScroll.current = window.scrollY;
-      lastCatalogCard.current = id;
+  function rememberPosition() {
+    const key = currentEntry.current;
+    if (!key) return;
+    const element = document.activeElement;
+    const focus = element instanceof HTMLElement && mainRef.current?.contains(element) ? element : null;
+    positions.current.set(key,{top:window.scrollY,focus});
+  }
+
+  const applyRoute = (id: string | null, kind:NavigationKind) => {
+    const hash=window.location.hash;
+    const entry=ensureEntry();
+    if (kind==='history' && currentEntry.current === entry && currentHash.current === hash && activeRef.current === id) return;
+    if(kind==='history')rememberPosition();
+    if (activeRef.current !== id) {
+      menu.current?.close();
+      if (activeRef.current === null && id !== null) {
+        catalogScroll.current = positions.current.get(currentEntry.current??'')?.top ?? window.scrollY;
+        lastCatalogCard.current = id;
+      }
     }
     activeRef.current = id;
-    routeChanged.current = true;
-    setRoute(prev => ({active:id, visited:id !== null && !prev.visited.includes(id) ? [...prev.visited,id] : prev.visited}));
+    currentEntry.current=entry;
+    currentHash.current=hash;
+    pending.current=kind;
+    setRoute(prev => ({active:id, visited:id !== null && !prev.visited.includes(id) ? [...prev.visited,id] : prev.visited, revision:prev.revision+1}));
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    currentEntry.current=ensureEntry();
     const restore = window.history.scrollRestoration;
     window.history.scrollRestoration = 'manual';
-    const onHistory = () => applyRoute(readRoute());
+    const onHistory = () => applyRoute(readRoute(),'history');
     window.addEventListener('popstate',onHistory);
     window.addEventListener('hashchange',onHistory);
     return () => {
@@ -72,31 +103,67 @@ export function App() {
   }, []);
 
   useLayoutEffect(() => {
-    if (!routeChanged.current && activeLabId === null) return;
-    if (activeLabId !== null) {
+    const kind=pending.current;
+    const main=mainRef.current;
+    const page=activeLabId===null
+      ? main?.querySelector<HTMLElement>('[data-catalog]')
+      : main?.querySelector<HTMLElement>(`[data-lab="${activeLabId}"][data-active="true"]`);
+    if(!page)return;
+    const heading=page.querySelector<HTMLElement>(activeLabId===null?'[data-catalog-heading]':'[data-workspace-heading]');
+    const saved=kind==='history' ? positions.current.get(currentEntry.current??'') : undefined;
+    if(saved){
+      // A history entry is distinct even when revisiting the same experiment.
+      // Keep the current measurement state; restore only navigation position.
+      window.scrollTo({top:saved.top,behavior:'instant'});
+      const top=document.querySelector<HTMLElement>('.workspace-header')?.getBoundingClientRect().bottom??0;
+      const bottom=document.querySelector<HTMLElement>('[data-lab-nav]')?.getBoundingClientRect().top??window.innerHeight;
+      const inView=(element:HTMLElement|null|undefined)=>{
+        if(!element || !page.contains(element) || !element.isConnected || element.matches('[data-lab-heading]'))return false;
+        const rect=element.getBoundingClientRect();
+        return rect.width>0 && rect.height>0 && rect.bottom>top && rect.top<bottom;
+      };
+      const card=activeLabId===null && lastCatalogCard.current
+        ? page.querySelector<HTMLElement>(`[data-catalog-card="${lastCatalogCard.current}"]`) : null;
+      const visibleLabel=[...page.querySelectorAll<HTMLElement>('h1,h2,h3,h4')].find(inView);
+      const visibleControl=[...page.querySelectorAll<HTMLElement>('button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,[tabindex="0"]')].find(inView);
+      const target=inView(saved.focus)?saved.focus:inView(card)?card:visibleLabel??visibleControl??heading;
+      if(target){
+        if(!target.matches('a,button,input,select,textarea,summary')&&!target.hasAttribute('tabindex'))target.tabIndex=-1;
+        target.focus({preventScroll:true});
+      }
+    } else if(activeLabId!==null){
       window.scrollTo(0,0);
-      // A direct URL load does not need programmatic focus (which draws a
-      // keyboard outline over the heading on phones). Route changes still
-      // focus the new title for keyboard and assistive-technology navigation.
-      if(routeChanged.current)mainRef.current?.querySelector<HTMLElement>(`[data-lab="${activeLabId}"][data-active="true"] [data-workspace-heading]`)?.focus({preventScroll:true});
-    } else {
+      if(kind!=='initial')heading?.focus({preventScroll:true});
+    } else if(kind==='catalog' || (kind==='history' && lastCatalogCard.current)){
       window.scrollTo(0,catalogScroll.current);
-      // Restore the card that actually opened the catalog visit, not the
-      // last experiment visited from the sidebar. Direct URLs have no prior
-      // catalog position: focus and show the experiment list instead.
-      const card = lastCatalogCard.current ? mainRef.current?.querySelector<HTMLButtonElement>(`[data-catalog-card="${lastCatalogCard.current}"]`) : undefined;
-      const target=card??mainRef.current?.querySelector<HTMLElement>('[data-catalog-heading]');
+      const card = lastCatalogCard.current ? page.querySelector<HTMLButtonElement>(`[data-catalog-card="${lastCatalogCard.current}"]`) : undefined;
+      const target=card??heading;
       target?.focus({preventScroll:true});
       target?.scrollIntoView({block:card?'nearest':'start',behavior:'instant'});
+    } else if(currentHash.current==='#topics'){
+      heading?.focus({preventScroll:true});
+      heading?.scrollIntoView({block:'start',behavior:'instant'});
+    } else if(kind==='history'){
+      window.scrollTo(0,0);
+      page.querySelector<HTMLElement>('.home-copy a')?.focus({preventScroll:true});
     }
-    routeChanged.current = false;
-  }, [activeLabId]);
+  }, [activeLabId,route.revision]);
 
   const openLab = (id:string): void => {
     if (!LAB_REGISTRY.some(lab => lab.id===id && lab.component)) return;
     if (activeRef.current===id) return;
-    window.history.pushState({fizlabFromCatalog:activeRef.current===null},'',`#lab/${id}`);
-    applyRoute(id);
+    rememberPosition();
+    window.history.pushState({fizlabEntry:newEntryKey(),fizlabFromCatalog:activeRef.current===null},'',`#lab/${id}`);
+    applyRoute(id,'experiment');
+  };
+
+  const openTopics = ():void => {
+    if(activeRef.current!==null)return;
+    if(window.location.hash!=='#topics'){
+      rememberPosition();
+      window.history.pushState({fizlabEntry:newEntryKey()},'','#topics');
+    }
+    applyRoute(null,'topics');
   };
 
   const openCatalog = (): void => {
@@ -105,10 +172,9 @@ export function App() {
     if (window.history.state?.fizlabFromCatalog) {
       window.history.back();
     } else {
-      const url=new URL(window.location.href);
-      url.hash='';
-      window.history.pushState({fizlabFromCatalog:false},'',url);
-      applyRoute(null);
+      rememberPosition();
+      window.history.pushState({fizlabEntry:newEntryKey()},'','#topics');
+      applyRoute(null,'catalog');
     }
   };
 
@@ -147,7 +213,7 @@ export function App() {
       <DraftStorageWarning/>
       <main ref={mainRef} className={activeLab ? "workspace-main" : ""}>
         <Activity mode={activeLabId===null?'visible':'hidden'}>
-          <div data-catalog><HomeCatalog onSelectLab={openLab}/></div>
+          <div data-catalog><HomeCatalog onSelectLab={openLab} onShowTopics={openTopics}/></div>
         </Activity>
         {route.visited.map(id=>{
           const lab=LAB_REGISTRY.find(l=>l.id===id);

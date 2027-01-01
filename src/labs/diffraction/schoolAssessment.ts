@@ -22,3 +22,18 @@ export function assessSchoolAnswers(records:readonly SchoolSpectralMeasurement[]
     measurementsGood:completedSchoolDistances(first).length>=2&&first.every(alignedRow),
   };
 }
+
+/** The journal may contain 62 pairs (31 integer distances × two edges).
+ * A single JSON string would exceed the draft's per-string limit of 2048. */
+export function schoolAttemptEvidence(records:readonly SchoolSpectralMeasurement[],violetInput:string,redInput:string):string[]{
+  const serialized=JSON.stringify([records,violetInput,redInput]);
+  const chunks:string[]=[];
+  for(let i=0;i<serialized.length;i+=1000)chunks.push(serialized.slice(i,i+1000));
+  return chunks;
+}
+export function schoolAttemptMatches(saved:string|string[]|null,evidence:readonly string[]):boolean{
+  // Accept older saved short attempts without silently validating a changed
+  // row or answer. New attempts use bounded chunks with exact comparison.
+  if(typeof saved==='string')return saved===evidence.join('');
+  return saved!==null&&saved.length===evidence.length&&saved.every((chunk,i)=>chunk===evidence[i]);
+}

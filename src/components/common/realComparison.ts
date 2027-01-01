@@ -84,31 +84,31 @@ export function comparisonSummary(pairs:ReturnType<typeof comparisonDifference>[
   const valid=pairs.filter((p):p is NonNullable<typeof p>=>p!==null),relative=valid.flatMap(p=>p.relative===null?[]:[p.relative]);
   return {count:valid.length,relativeCount:relative.length,meanAbsolute:valid.length?valid.reduce((sum,p)=>sum+p.absolute/valid.length,0):null,meanRelative:relative.length?relative.reduce((sum,p)=>sum+p/relative.length,0):null};
 }
-const storageKey=(point:ComparisonPoint)=>'fizlab:real-comparison:1:'+point.key;
-export function readRealValue(point:ComparisonPoint,storage:Pick<Storage,'getItem'>):string{
-  try {const value=storage.getItem(storageKey(point));return typeof value==='string'&&value.length<=48?value:'';}catch{return ''}
+export const realValueStorageKey=(point:ComparisonPoint)=>'fizlab:real-comparison:1:'+point.key;
+export function readRealValue(point:ComparisonPoint,storage:Pick<Storage,'getItem'>,lastGood=''):string{
+  try {const value=storage.getItem(realValueStorageKey(point));return typeof value==='string'&&value.length<=48?value:'';}catch{return lastGood}
 }
 // An old positional entry may be tied to a deleted/replaced row. Show it as
 // an explicitly unverified suggestion; a user must choose to re-enter it.
-export function readLegacyRealValue(point:ComparisonPoint,storage:Pick<Storage,'getItem'>):string{
+export function readLegacyRealValue(point:ComparisonPoint,storage:Pick<Storage,'getItem'>,lastGood=''):string{
   try {
-    if((!point.legacyKey&&!point.formerKeys?.length)||storage.getItem(storageKey(point))!==null)return '';
+    if((!point.legacyKey&&!point.formerKeys?.length)||storage.getItem(realValueStorageKey(point))!==null)return '';
     for(const key of [point.legacyKey,...(point.formerKeys??[])]){
       if(!key)continue;
-      const value=storage.getItem(storageKey({...point,key}));
+      const value=storage.getItem(realValueStorageKey({...point,key}));
       if(value!==null)return typeof value==='string'&&value.length<=48?value:'';
     }
     return '';
-  }catch{return ''}
+  }catch{return lastGood}
 }
 export function saveRealValue(point:ComparisonPoint,value:string,storage:Pick<Storage,'getItem'|'setItem'>):boolean{
-  try{if(value.length>48)return false;const key=storageKey(point);storage.setItem(key,value);return storage.getItem(key)===value;}catch{return false;}
+  try{if(value.length>48)return false;const key=realValueStorageKey(point);storage.setItem(key,value);return storage.getItem(key)===value;}catch{return false;}
 }
 export interface RealProtocol { apparatus:string; resolution:string; uncertainty:string }
 export const protocolLimits={apparatus:400,resolution:80,uncertainty:100} as const;
 export const emptyRealProtocol=():RealProtocol=>({apparatus:'',resolution:'',uncertainty:''});
 export const hasRealProtocol=(notes:RealProtocol)=>Object.values(notes).some(s=>s.trim()!=='');
-const protocolKey=(series:ComparisonSeries)=>'fizlab:real-protocol:1:'+series.id;
+export const realProtocolStorageKey=(series:ComparisonSeries)=>'fizlab:real-protocol:1:'+series.id;
 function validProtocol(value:unknown):value is RealProtocol{
   if(!value||typeof value!=='object')return false;
   return Object.entries(protocolLimits).every(([key,limit])=>{
@@ -117,31 +117,68 @@ function validProtocol(value:unknown):value is RealProtocol{
   });
 }
 type StoredProtocol={notes:RealProtocol; anchors:string[]};
-export function readRealProtocol(series:ComparisonSeries,storage:Pick<Storage,'getItem'>):RealProtocol{
-  try{
-    const raw=storage.getItem(protocolKey(series));
-    if(!raw||raw.length>500_000)return emptyRealProtocol();
-    const saved=JSON.parse(raw) as Partial<StoredProtocol>;
-    if(!saved||!validProtocol(saved.notes)||!Array.isArray(saved.anchors)||!saved.anchors.every(key=>typeof key==='string'))return emptyRealProtocol();
-    // A completely replaced journal starts a new comparison, even if its
-    // apparatus context is the same. Appending a row does not discard notes.
-    const anchors=new Set(saved.anchors);
-    if(!series.points.some(p=>anchors.has(p.key)))return emptyRealProtocol();
-    const {apparatus,resolution,uncertainty}=saved.notes;
-    return {apparatus,resolution,uncertainty};
-  }catch{return emptyRealProtocol();}
+function protocolRecord(value:unknown):value is StoredProtocol{
+  if(!value||typeof value!=='object')return false;
+  const item=value as Partial<StoredProtocol>;
+  return validProtocol(item.notes)&&Array.isArray(item.anchors)&&item.anchors.every(key=>typeof key==='string');
 }
-export function saveRealProtocol(series:ComparisonSeries,notes:RealProtocol,storage:Pick<Storage,'getItem'|'setItem'>):boolean{
+const copyNotes=({apparatus,resolution,uncertainty}:RealProtocol):RealProtocol=>({apparatus,resolution,uncertainty});
+function protocolRecords(raw:string|null):StoredProtocol[]{
+  if(!raw||raw.length>500_000)return [];
   try{
-    if(!validProtocol(notes)||!series.points.length)return false;
-    const {apparatus,resolution,uncertainty}=notes;
-    const record:StoredProtocol={notes:{apparatus,resolution,uncertainty},anchors:series.points.map(p=>p.key)};
-    const raw=JSON.stringify(record);
-    if(raw.length>500_000)return false;
-    const key=protocolKey(series);
-    storage.setItem(key,raw);
-    return storage.getItem(key)===raw;
-  }catch{return false;}
+    const saved=JSON.parse(raw);
+    if(!protocolRecord(saved))return [];
+    // The original record stays the top-level format. Earlier versions
+    // neither need migration on read nor lose access to their last entry.
+    const history=(saved as StoredProtocol&{history?:unknown}).history;
+    const older=Array.isArray(history)?history.filter(protocolRecord):[];
+    return [saved,...older].map(({notes,anchors})=>({notes:copyNotes(notes),anchors}));
+  }catch{return [];}
+}
+function currentProtocolIndex(series:ComparisonSeries,records:StoredProtocol[]):number{
+  const keys=new Set(series.points.map(p=>p.key));
+  let exact=-1,overlap=-1,multiple=false;
+  records.forEach((record,i)=>{
+    const anchors=new Set(record.anchors);
+    if(anchors.size===keys.size&&[...keys].every(key=>anchors.has(key))){if(exact<0)exact=i;return;}
+    if([...keys].some(key=>anchors.has(key))){if(overlap>=0)multiple=true;else overlap=i;}
+  });
+  // An exact snapshot wins. A unique overlapping lineage permits ordinary
+  // append/delete. Ambiguous old notes must not migrate automatically.
+  return exact>=0?exact:multiple?-1:overlap;
+}
+function currentNotes(series:ComparisonSeries,records:StoredProtocol[]):RealProtocol {
+  return records[currentProtocolIndex(series,records)]?.notes??emptyRealProtocol();
+}
+export function readRealProtocol(series:ComparisonSeries,storage:Pick<Storage,'getItem'>,lastGood?:RealProtocol):RealProtocol{
+  try{return currentNotes(series,protocolRecords(storage.getItem(realProtocolStorageKey(series))));}
+  catch{return lastGood??emptyRealProtocol();}
+}
+type ProtocolStorage=Pick<Storage,'getItem'|'setItem'>;
+function persistProtocol(series:ComparisonSeries,notes:RealProtocol,storage:ProtocolStorage,records:StoredProtocol[]):boolean{
+  if(!validProtocol(notes)||!series.points.length)return false;
+  const index=currentProtocolIndex(series,records);
+  const anchors=[...new Set([...(records[index]?.anchors??[]),...series.points.map(p=>p.key)])];
+  const record={notes:copyNotes(notes),anchors};
+  const history=records.filter((_,i)=>i!==index);
+  const raw=JSON.stringify({...record,...(history.length?{history}:{})});
+  if(raw.length>500_000)return false; // never evict earlier valid notes to fit quota
+  const key=realProtocolStorageKey(series);
+  storage.setItem(key,raw);
+  return storage.getItem(key)===raw;
+}
+export function saveRealProtocol(series:ComparisonSeries,notes:RealProtocol,storage:ProtocolStorage):boolean{
+  try{return persistProtocol(series,notes,storage,protocolRecords(storage.getItem(realProtocolStorageKey(series))));}
+  catch{return false;}
+}
+/** Editing one note in an older tab must not overwrite the other fields:
+ * merge with the matching persisted attempt, not the last-written attempt. */
+export function mergeRealProtocol(series:ComparisonSeries,local:RealProtocol,changes:Partial<RealProtocol>,storage:ProtocolStorage):{notes:RealProtocol;saved:boolean}{
+  try{
+    const records=protocolRecords(storage.getItem(realProtocolStorageKey(series)));
+    const notes={...currentNotes(series,records),...changes};
+    return {notes,saved:persistProtocol(series,notes,storage,records)};
+  }catch{return {notes:{...local,...changes},saved:false};}
 }
 
 /** Normalize by magnitude first, including very small nonzero school values.

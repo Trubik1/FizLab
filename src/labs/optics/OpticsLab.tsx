@@ -1,3 +1,4 @@
+import { InstrumentNumber } from '../classical/InstrumentNumber';
 import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { optics as draftSchemas } from '../../utils/generatedDraftSchemas';
@@ -270,19 +271,8 @@ export const OpticsLab: React.FC = () => {
               <div>
                 <div className="mb-1 flex justify-between">
                   <span className="font-semibold text-slate-700">Фокус |F| (см)</span>
-                  <input
-                    type="number"
-                    aria-label="Фокус |F| (см)"
-min={10}
-                    max={50}
-                    step={0.1}
-                    value={focalLengthAbsCm}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      if (Number.isFinite(v) && v >= 10) setFocalLengthAbsCm(Math.min(v, 50));
-                    }}
-                    className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
-                  />
+                  <InstrumentNumber label="Фокус |F| (см)" min={10} max={50} step={0.1} value={focalLengthAbsCm} onCommit={setFocalLengthAbsCm}
+                    className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"/>
                 </div>
                 <input
                   type="range"
@@ -300,19 +290,8 @@ min={10}
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Предмет d (см)</span>
-                <input
-                  type="number"
-                  aria-label="Предмет d (см)"
-min={5}
-                  max={150}
-                  step={0.1}
-                  value={objectDistanceCm}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 5) setObjectDistanceCm(Math.min(v, 150));
-                  }}
-                  className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-red-600"
-                />
+                <InstrumentNumber label="Предмет d (см)" min={5} max={150} step={0.1} value={objectDistanceCm} onCommit={setObjectDistanceCm}
+                    className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-red-600"/>
               </div>
               <input
                 type="range"
@@ -329,19 +308,8 @@ min={5}
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Экран (см)</span>
-                <input
-                  type="number"
-                  aria-label="Экран (см)"
-min={10}
-                  max={150}
-                  step={0.1}
-                  value={screenDistanceCm}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 10) setScreenDistanceCm(Math.min(v, 150));
-                  }}
-                  className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700"
-                />
+                <InstrumentNumber label="Экран (см)" min={10} max={150} step={0.1} value={screenDistanceCm} onCommit={setScreenDistanceCm}
+                    className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700"/>
               </div>
               <input
                 type="range"

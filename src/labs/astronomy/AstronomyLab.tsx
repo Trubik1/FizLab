@@ -7,9 +7,10 @@ import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
-import { computeOrbitSummary, type OrbitParams } from '../../physics/astronomy';
+import { computeOrbitSummary, recordedKeplerRatios, type OrbitParams } from '../../physics/astronomy';
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
+import { journalHasRoom, recordModernMeasurement } from '../modernMeasurements';
 import { OrbitNumberField } from './OrbitNumberField';
 import { AstronomyCanvas, type AstronomyTelemetry } from './AstronomyCanvas';
 
@@ -87,7 +88,10 @@ export const AstronomyLab: React.FC = () => {
     setRequestedMeasurement(`${resetSignal+1}|false|${starMassSolar}|${semiMajorAu}|${eccentricity}`);
     setResetSignal(n=>n+1);setIsPaused(false);setTimeScale(1);
   };
-  const averageK=currentRecords.length?currentRecords.reduce((sum,r)=>sum+r.t2/r.a3,0)/currentRecords.length:0;
+  const assignedRatios=recordedKeplerRatios(currentRecords);
+  const averageK=assignedRatios.length?assignedRatios.reduce((sum,k)=>sum+k,0)/assignedRatios.length:0;
+  const replacesOrbit=(r:OrbitRecord)=>r.aAu===semiMajorAu&&r.massSolar===starMassSolar;
+  const capacityReached=!journalHasRoom(records,working?replacesOrbit:undefined);
 
   const handleTelemetry = useCallback((data: AstronomyTelemetry) => {
     setTelemetry(data);
@@ -116,21 +120,17 @@ export const AstronomyLab: React.FC = () => {
   };
 
   const handleAddRecord = (): void => {
-    if (isRadialFall||(working&&measuredT===null)) return;
+    if (isRadialFall||capacityReached||(working&&measuredT===null)) return;
     labAudio.playRecord();
     const T = working?Number(measuredT!.toFixed(3)):summary.periodYears;
-    setRecords((prev) => [
-      {
-        id: Date.now(),
+    setRecords((prev) => recordModernMeasurement(prev,{
         massSolar: starMassSolar,
         aAu: semiMajorAu,
         e: eccentricity,
         periodYr: T,
         t2: T * T,
         a3: semiMajorAu * semiMajorAu * semiMajorAu,
-      },
-      ...(working?prev.filter(r=>r.aAu!==semiMajorAu):prev).slice(0, 9),
-    ]);
+      },working?replacesOrbit:undefined));
   };
 
   const keplerK = (summary.periodYears * summary.periodYears) / Math.pow(semiMajorAu, 3);
@@ -340,7 +340,7 @@ export const AstronomyLab: React.FC = () => {
               {
                 label: '1. Перицентр и апоцентр',
                 symbolic: 'rₚ = a(1−e), rₐ = a(1+e)',
-                substituted: `${semiMajorAu.toFixed(2)}·(1∓${eccentricity.toFixed(2)})`,
+                substituted: `${semiMajorAu.toFixed(2)}·(1∓${eccentricity.toFixed(3)})`,
                 result: `${summary.periapsisAu.toFixed(2)} / ${summary.apoapsisAu.toFixed(2)} а.е.`,
                 accentClass: 'text-sky-700',
               },
@@ -361,18 +361,18 @@ export const AstronomyLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel automaticSteps={[currentRecords.some(r=>[1,1.6,2].some(a=>Math.abs(r.aAu-a)<.001)),[1,1.6,2].every(a=>currentRecords.some(r=>Math.abs(r.aAu-a)<.001)),false]} automaticAnswerStep
+          <LabWorkPanel automaticSteps={[assignedRatios.length>0,assignedRatios.length===3,false]} automaticAnswerStep
             goal="Проверить третий закон Кеплера K = T² / a³ для звезды массы 1 M☉ на трёх орбитах (a = 1; 1.6; 2 а.е.)."
             steps={[
               'Задайте одну из орбит a = 1, 1,6 или 2 а.е. при M = 1 M☉. После полного оборота запишите период.',
               'Повторите полный оборот и запись периода для двух остальных заданных орбит.',
-              'Для каждого замера вычислите K = T² / a³ и найдите среднее; введите его для проверки.',
+              'Для трёх заданных орбит вычислите K = T² / a³ и найдите среднее; введите его для проверки.',
             ]}
             targetLabel="Постоянная Кеплера K = T² / a³"
             targetUnit="год²/а.е.³"
             referenceValue={averageK}
             tolerancePercent={2}
-            disabledReason={![1, 1.6, 2].every((a) => currentRecords.some((r) => Math.abs(r.aAu - a) < 0.001)) ? "Запишите замеры на трёх заданных орбитах: a = 1; 1,6 и 2 а.е." : undefined}
+            disabledReason={assignedRatios.length!==3 ? "Запишите замеры на трёх заданных орбитах: a = 1; 1,6 и 2 а.е." : undefined}
             hintText="Используйте измеренные T, а не формулу самого периода. Проверьте согласие трёх отношений и найдите среднее."
           />
         )}
@@ -384,8 +384,8 @@ export const AstronomyLab: React.FC = () => {
               <button
                 type="button"
                 onClick={handleAddRecord}
-                disabled={working&&measuredT===null}
-                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+                disabled={capacityReached||(working&&measuredT===null)}
+                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" />
                 В таблицу
@@ -406,6 +406,8 @@ export const AstronomyLab: React.FC = () => {
             </div>
           </div>
 
+          {capacityReached&&<p className="mb-2 text-xs text-amber-800">Журнал заполнен. Скачайте таблицу в CSV и удалите лишний замер, чтобы продолжить.</p>}
+          {working&&<p className="mb-2 text-xs text-slate-600">Повторный замер для той же полуоси обновляет соответствующую строку. Дополнительные орбиты не входят в среднее по трём заданным.</p>}
           <div className="overflow-x-auto">
             <MeasurementTable labId="astronomy" mode={mode} recordCount={records.length} contextLabel={working?'Период T измерен виртуальным секундомером по прохождению метки после полного оборота':'Период T рассчитан аналитически по моделируемой орбите; не измерен секундомером'} dataKind={working?'measured':'calculated'} className="w-full text-left text-xs tabular-nums">
               <thead>
@@ -436,7 +438,7 @@ export const AstronomyLab: React.FC = () => {
                       </td>
                       <td className="py-1 pr-2">{r.a3.toFixed(3)}</td>
                       <td className="py-1 pr-2 text-emerald-600">{r.t2.toFixed(3)}</td>
-                      <td className="py-1 pr-2">{r.e.toFixed(2)}</td>
+                      <td className="py-1 pr-2">{r.e.toFixed(3)}</td>
                       <td className="py-1 text-right">
                         <button
                           aria-label="Удалить замер"

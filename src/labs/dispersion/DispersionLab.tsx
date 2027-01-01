@@ -23,10 +23,12 @@ const PRESETS:LabPreset[]=[
 ];
 interface AngleRecord {target:Target;angle:number;context:string}
 const one=(x:number)=>x.toFixed(1);
-function Slider({label,value,min,max,step,unit,onChange}:{label:string;value:number;min:number;max:number;step:number;unit:string;onChange:(v:number)=>void}){
+function Slider({label,value,min,max,step,unit,onChange}:{label:string;value:number;min:number;max:number;step:number;unit:string;onChange:(v:number)=>void|boolean}){
+ const blocked=useRef(false);
+ const allow=()=>{blocked.current=false;};
  return <label className="block">
   <span className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-700"><span>{label}</span><output className="font-mono-tech font-bold text-sky-700">{Number(value.toFixed(2))} {unit}</output></span>
-  <input aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={e=>onChange(Number(e.target.value))} className="mt-2 h-2 w-full cursor-pointer accent-sky-600"/>
+  <input aria-label={label} type="range" min={min} max={max} step={step} value={value} onPointerDown={allow} onKeyDown={allow} onChange={e=>{if(!blocked.current&&onChange(Number(e.target.value))===false)blocked.current=true;}} className="mt-2 h-2 w-full cursor-pointer accent-sky-600"/>
  </label>;
 }
 function AngleMeter({rays,lo,hi,reticle,target,enabled,onChange}:{rays:PrismRay[];lo:number;hi:number;reticle:number;target:Target;enabled:boolean;onChange?:(value:number)=>void}){
@@ -87,8 +89,14 @@ export const DispersionLab:React.FC=()=>{
    draw();const observer=new ResizeObserver(draw);observer.observe(container);return()=>observer.disconnect();
  },[params,rays,distance,spatial,showLabels]);
  const clearCurrent=()=>setRecords(prev=>prev.filter(row=>!row.context.startsWith(`${mode}:`)));
- const change=(next:PrismParams)=>{setParamsByMode(prev=>({...prev,[mode]:next}));clearCurrent();setTarget('red');const m=tracePrism(next,550);setCursor(m.deviationDeg===null?39:Math.round(m.deviationDeg));};
- const preset=(id:string)=>{labAudio.playClick();change(id==='flint'?{...DEFAULT,glass:'F2'}:id==='tir'?{...DEFAULT,incidenceDeg:20}:id==='mixed'?{...DEFAULT,incidenceDeg:30}:DEFAULT);};
+ const change=(next:PrismParams,confirmed=false)=>{
+   if(!confirmed&&next.glass===params.glass&&next.apexDeg===params.apexDeg&&next.incidenceDeg===params.incidenceDeg)return;
+   // Toolbar resets/presets already confirm; a direct parameter change must
+   // independently protect readings before replacing the entire mode's series.
+   if(!confirmed&&records.some(row=>row.context.startsWith(`${mode}:`))&&!window.confirm('Изменить параметры и начать новую серию? Текущие замеры будут удалены.'))return false;
+   setParamsByMode(prev=>({...prev,[mode]:next}));clearCurrent();setTarget('red');const m=tracePrism(next,550);setCursor(m.deviationDeg===null?39:Math.round(m.deviationDeg));
+ };
+ const preset=(id:string)=>{labAudio.playClick();change(id==='flint'?{...DEFAULT,glass:'F2'}:id==='tir'?{...DEFAULT,incidenceDeg:20}:id==='mixed'?{...DEFAULT,incidenceDeg:30}:DEFAULT,true);};
  const recordAngle=()=>{
    if(!aligned)return;
    labAudio.playRecord();setRecords(prev=>[{target,angle:Number(reticle.toFixed(1)),context},...prev.filter(r=>r.target!==target||r.context!==context)]);
@@ -119,7 +127,7 @@ export const DispersionLab:React.FC=()=>{
     <div className="mb-3 grid grid-cols-2 gap-2">
      {(Object.keys(TARGETS) as Target[]).map(key=><button type="button" key={key} aria-pressed={key===target} onClick={()=>setTarget(key)} className={`min-h-10 rounded-lg border px-2 text-xs font-bold ${key===target?'border-sky-600 bg-sky-50':'border-slate-200 bg-white'}`}><span aria-hidden="true" className="mr-1 inline-block size-2 rounded-full" style={{background:TARGETS[key].css}}/>{TARGETS[key].label} {TARGETS[key].nm} нм</button>)}
     </div>
-    <AngleMeter rays={rays} lo={lo} hi={hi} reticle={reticle} target={target} enabled={values.length>0} onChange={targetRay.deviationDeg!==null?setCursor:undefined}/>
+    <AngleMeter key={`${context}:${target}`} rays={rays} lo={lo} hi={hi} reticle={reticle} target={target} enabled={values.length>0} onChange={targetRay.deviationDeg!==null?setCursor:undefined}/>
     {targetRay.deviationDeg!==null&&<p className="mt-1 text-[11px] text-slate-600">Передвиньте белый визир пальцем по шкале; ползунок ниже позволяет настроить угол точнее.</p>}
     <div className="mt-3 space-y-2">
       <label className="block">
@@ -156,7 +164,7 @@ export const DispersionLab:React.FC=()=>{
     steps={['Установите стекло BK7 или F2 и параметры, при которых обе цветные линии выходят на экран угломера.','Выберите красный луч. Совместите визир с его линией и запишите угол δк.','Переключите на фиолетовый, совместите визир с новой линией, запишите δф.','Вычислите |δф − δк| в градусах.']}
     targetLabel="Разность отклонений Δδ" targetUnit="°" referenceValue={redMeasured&&violetMeasured?Math.abs(violetMeasured.angle-redMeasured.angle):0} absoluteTolerance={.11} hintText="Вычти измеренный угол красного луча из угла фиолетового. Не складывай углы падения."
     disabledReason={spread===null?'Нужны два выходящих луча. Измени угол падения или стекло.':!redMeasured||!violetMeasured?'Сначала измерь оба угла визиром и запиши их.':undefined}/>}
-   <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+   <section data-retained-measurements={records.some(row=>row.context.startsWith(`${mode}:`))} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
     <div className="mb-3 flex justify-between gap-2"><h3 className="text-sm font-bold text-slate-900">Таблица измерений</h3><button aria-label="Очистить таблицу измерений" type="button" onClick={clearCurrent} disabled={!active.length} className="rounded-lg border border-slate-200 p-1.5 text-slate-600 disabled:opacity-40"><Trash2 size={15}/></button></div>
     <MeasurementTable labId="dispersion" mode={mode} recordCount={active.length} omitLastColumn={false} contextLabel={`A = ${params.apexDeg}°; i = ${params.incidenceDeg}°; стекло ${params.glass}`} className="w-full text-left text-xs"><thead><tr className="border-b border-slate-200 text-slate-500"><th className="py-2">Цвет</th><th className="py-2">λ, нм</th><th className="py-2 text-right">δ, °</th></tr></thead><tbody>{(Object.keys(TARGETS) as Target[]).map(key=>{const row=active.find(r=>r.target===key);return <tr data-measurement-row={Boolean(row)} key={key} className="border-b border-slate-100"><td className="py-2">{TARGETS[key].label}</td><td className="font-mono-tech">{TARGETS[key].nm}</td><td className="text-right font-mono-tech font-bold">{row?one(row.angle):'—'}</td></tr>;})}</tbody></MeasurementTable>
     <p className="mt-2 text-[11px] text-slate-600">A = {params.apexDeg}°, i = {params.incidenceDeg}°, стекло {params.glass}. Изменение параметров начинает новое измерение.</p>

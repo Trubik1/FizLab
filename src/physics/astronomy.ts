@@ -161,3 +161,16 @@ export function observedMarkerCrossing(
   const fraction=-before.yAu/(after.yAu-before.yAu);
   return before.timeYears+fraction*(after.timeYears-before.timeYears);
 }
+
+export const KEPLER_TARGET_AXES = [1,1.6,2] as const;
+
+/** Grade the three assigned orbits, not arbitrary supplemental observations.
+ * Use the same displayed numerical resolution as the exported journal. */
+export function recordedKeplerRatios(rows:readonly {massSolar:number;aAu:number;periodYr:number}[]):number[] {
+  return KEPLER_TARGET_AXES.flatMap(axis=>{
+    const row=rows.find(r=>Math.abs(r.aAu-axis)<.001&&Math.abs(r.massSolar-1)<.001&&r.periodYr>0);
+    if(!row)return [];
+    const a=Number(row.aAu.toFixed(2)),T=Number(row.periodYr.toFixed(3));
+    return [T*T/(a*a*a)];
+  });
+}

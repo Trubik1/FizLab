@@ -320,6 +320,7 @@ export const LeverLab: React.FC = () => {
             onChangeMode={(m) => {
               labAudio.playClick();
               if(m===mode)return;
+              finishDrag();
               setMode(m);
               if(m==='labwork'){setFreeSetup({m1Kg,l1M,m2Kg,l2M});loadWork();}
               else {const v=freeSetup;setM1Kg(v.m1Kg);setL1M(v.l1M);setM2Kg(v.m2Kg);setL2M(v.l2M);setRecords([]);}

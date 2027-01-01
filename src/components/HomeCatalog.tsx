@@ -21,6 +21,7 @@ import { matchesCatalogSearch } from './catalogSearch';
 
 interface HomeCatalogProps {
   onSelectLab: (labId: string) => void;
+  onShowTopics: () => void;
 }
 
 const CATEGORIES: {
@@ -69,7 +70,7 @@ const CATEGORIES: {
 
 type GradeFilter = 'Все' | '9 класс' | '10 класс' | '11 класс';
 
-export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
+export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab, onShowTopics }) => {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [gradeFilter, setGradeFilter] = useState<GradeFilter>('Все');
   const [search, setSearch] = useState<string>('');
@@ -101,7 +102,12 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
           <div className="home-copy">
             <h1>Виртуальная<br/>лаборатория<br/><em>по физике</em></h1>
             <p>Меняйте условия опыта и сразу смотрите, как меняются движение, силы и свет. Сверяйте расчёты с показаниями приборов.</p>
-            <a href="#topics" onClick={clearFilters}>Выбрать опыт <ArrowDown size={19}/></a>
+            <a href="#topics" onClick={event=>{
+              if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+              event.preventDefault();
+              clearFilters();
+              onShowTopics();
+            }}>Выбрать опыт <ArrowDown size={19}/></a>
           </div>
           <PrismScene/>
         </div>

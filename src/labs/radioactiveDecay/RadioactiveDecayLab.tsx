@@ -15,6 +15,7 @@ import {
   generateDecayTimes,
 } from '../../physics/radioactiveDecay';
 import { labAudio } from '../../utils/sound';
+import { journalHasRoom, recordModernMeasurement } from '../modernMeasurements';
 import type { LabMode, LabPreset } from '../types';
 
 interface DecaySample { x: number; y: number }
@@ -61,6 +62,7 @@ export const RadioactiveDecayLab: React.FC = () => {
   const [halfObservation,setHalfObservation]=useSavedLabState<number|null>('radioactive-decay','halfObservation',null,draftSchemas.halfObservation);
   const [records, setRecords] = useSavedLabState<DecayRecord[]>('radioactive-decay','records',[],draftSchemas.records);
 
+  const capacityReached=!journalHasRoom(records);
   const effectiveT = mode === 'labwork' ? HIDDEN_HALF_LIFE_S : halfLifeS;
   const [firstDecayTimes] = useState(() => generateDecayTimes(initialCount, effectiveT, seed));
   const decayTimesRef = useRef<Float32Array>(firstDecayTimes);
@@ -404,18 +406,16 @@ export const RadioactiveDecayLab: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
+                  if(capacityReached)return;
                   labAudio.playRecord();
-                  setRecords((prev) => [
-                    {
-                      id: Math.max(Date.now(),...prev.map(row=>row.id+1)),
-                      timeS: simTimeS,
-                      remaining: remainingCount,
-                      expected: expN,
-                    },
-                    ...prev.slice(0, 9),
-                  ]);
+                  setRecords((prev) => recordModernMeasurement(prev,{
+                    timeS: simTimeS,
+                    remaining: remainingCount,
+                    expected: expN,
+                  }));
                 }}
-                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+                disabled={capacityReached}
+                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" />
                 В таблицу
@@ -435,6 +435,7 @@ export const RadioactiveDecayLab: React.FC = () => {
               )}
             </div>
           </div>
+          {capacityReached&&<p className="mb-2 text-xs text-amber-800">Журнал заполнен. Скачайте таблицу в CSV и удалите лишний замер, чтобы продолжить.</p>}
           <MeasurementTable labId="radioactive-decay" mode={mode} recordCount={records.length} contextLabel={
             `N₀ = ${initialCount} ядер; ${mode === 'labwork' ? 'период полураспада неизвестен' : `T½ = ${halfLifeS} с`}; одна виртуальная случайная серия № ${seed}`
           } className="w-full text-left text-xs tabular-nums">

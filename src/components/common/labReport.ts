@@ -346,7 +346,19 @@ export function suggestedCalculation(s:LabReportSnapshot):string {
       }return '';
     }
     case 'radioactive-decay':return reading('Зафиксированный отсчёт полураспада')?`T½ ≈ ${reading('Зафиксированный отсчёт полураспада')}.`:'';
-    case 'astronomy':return first?show('Для записанной орбиты: K = ',[cell(first,2),cell(first,1)],([period,axis])=>axis>0?`${fmt(period)}² / ${fmt(axis)}³ ≈ ${fmt(period**2/axis**3)} год²/а.е.³`:''):'';
+    case 'astronomy':{
+      const used=[1,1.6,2].flatMap(axis=>{
+        // Match the guided task's newest row for each of the prescribed axes.
+        // Extra trials at other stellar masses or axes never enter its answer.
+        const row=rows.find(r=>Math.abs((cell(r,0)??Infinity)-1)<.001&&Math.abs((cell(r,1)??Infinity)-axis)<.001);
+        const period=row?cell(row,2):null;
+        return period===null||period<=0?[]:[{axis,period,k:period**2/axis**3}];
+      });
+      if(s.mode!=='labwork')return first?show('Для записанной рассчитанной орбиты: K = ',[cell(first,2),cell(first,1)],([period,axis])=>axis>0?`${fmt(period)}² / ${fmt(axis)}³ ≈ ${fmt(period**2/axis**3)} год²/а.е.³`:''):'';
+      const lines=used.map(({axis,period,k})=>`При a = ${fmt(axis)} а.е.: K = ${fmt(period)}² / ${fmt(axis)}³ ≈ ${fmt(k,4)} год²/а.е.³.`);
+      if(used.length===3)lines.push(`Среднее по трём заданным орбитам: Kср ≈ (${used.map(r=>fmt(r.k,4)).join(' + ')}) / 3 ≈ ${fmt(used.reduce((sum,r)=>sum+r.k,0)/3,4)} год²/а.е.³.`);
+      return lines.join('\n');
+    }
     case 'eclipses':return show('',[numberReading('Диски перекрываются'),numberReading('Диски разошлись')],([a,b])=>`δконт ≈ (${fmt(a)} + ${fmt(b)})/2 = ${fmt((a+b)/2,4)}°.\nθL ≈ ${fmt((a+b)/2,4)} − 0,266 ≈ ${fmt((a+b)/2-.266,4)}°.`);
     default:return '';
   }

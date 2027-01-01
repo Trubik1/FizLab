@@ -8,6 +8,6 @@ export function DraftStorageWarning(){
   if(!problem)return null;
   return <aside className="draft-storage-warning" data-storage-problem={problem} role="alert">
     <AlertTriangle size={18} aria-hidden="true"/>
-    <span><strong>{problem==='unsaved'?'Не удалось сохранить параметры или замеры.':'Локальное хранилище недоступно.'}</strong> Данные могут потеряться при обновлении страницы. Сохраните отчёт (PDF) до выхода.</span>
+    <span><strong>{problem==='unsaved'?'Не удалось сохранить параметры или замеры.':'Локальное хранилище недоступно.'}</strong> До обновления страницы сохраните текущие замеры в CSV или отчёт в PDF. При конфликте с другой вкладкой сохранённый журнал остаётся без изменений: после экспорта обновите страницу, чтобы его открыть.</span>
   </aside>;
 }

@@ -1,7 +1,7 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Download, GitCompareArrows } from 'lucide-react';
 import type { LabReportSnapshot } from './labReport';
-import { comparisonCsv,comparisonDifference,comparisonSeries,comparisonSummary,readRealValue,readLegacyRealValue,saveRealValue,comparisonAxis,formatComparisonNumber,relativeNotAvailable,emptyRealProtocol,hasRealProtocol,readRealProtocol,saveRealProtocol,protocolLimits,type RealProtocol,type ComparisonPoint,type ComparisonSeries } from './realComparison';
+import { comparisonCsv,comparisonDifference,comparisonSeries,comparisonSummary,readRealValue,readLegacyRealValue,saveRealValue,comparisonAxis,formatComparisonNumber,relativeNotAvailable,emptyRealProtocol,hasRealProtocol,readRealProtocol,mergeRealProtocol,realProtocolStorageKey,realValueStorageKey,protocolLimits,type RealProtocol,type ComparisonPoint,type ComparisonSeries } from './realComparison';
 import './RealComparison.css';
 
 const fmt=formatComparisonNumber;
@@ -37,31 +37,79 @@ export function RealComparison({snapshot,onSaveStatus}:{snapshot:LabReportSnapsh
   const [protocols,setProtocols]=useState<Record<string,RealProtocol>>(()=>Object.fromEntries(series.map(s=>{
     try{return [s.id,readRealProtocol(s,window.localStorage)]}catch{return [s.id,emptyRealProtocol()]}
   })));
-  const [failed,setFailed]=useState<Set<string>>(new Set());
+  const pendingValues=useRef(new Map<string,string>());
+  const pendingProtocols=useRef(new Map<string,Partial<RealProtocol>>());
+  const [failedCount,setFailedCount]=useState(0);
+  const points=useMemo(()=>series.flatMap(s=>s.points),[series]);
   const selectId=useId();
   const active=series.find(s=>s.id===selected);
   const pairs=active?.points.map(p=>comparisonDifference(p.reference,values[p.key]??''))??[];
   const summary=comparisonSummary(pairs);
   const protocol=active?(protocols[active.id]??emptyRealProtocol()):emptyRealProtocol();
-  const saveStatus=(key:string,saved:boolean)=>{
-    const next=new Set(failed);if(saved)next.delete(key);else next.add(key);
-    setFailed(next);onSaveStatus(next.size===0);
+  const publishSaveStatus=()=>{
+    const failed=pendingValues.current.size+pendingProtocols.current.size;
+    setFailedCount(failed);onSaveStatus(failed===0);
   };
+  // The virtual snapshot is intentionally frozen. Manually entered real
+  // readings/notes are live shared fields for those exact frozen observations.
+  // Refresh only matching keys; a blocked read cannot erase local pending input.
+  useEffect(()=>{
+    const keys=new Set([...points.flatMap(p=>[p.key,p.legacyKey,...(p.formerKeys??[])].filter((key):key is string=>Boolean(key)).map(key=>realValueStorageKey({...p,key}))),...series.map(realProtocolStorageKey)]);
+    const refresh=()=>{
+      try{
+        const local=window.localStorage;
+        setValues(old=>Object.fromEntries(points.map(p=>[p.key,pendingValues.current.get(p.key)??readRealValue(p,local,old[p.key])])));
+        setLegacy(old=>Object.fromEntries(points.map(p=>[p.key,pendingValues.current.has(p.key)?'':readLegacyRealValue(p,local,old[p.key])])));
+        setProtocols(old=>Object.fromEntries(series.map(s=>[s.id,{...readRealProtocol(s,local,old[s.id]),...pendingProtocols.current.get(s.id)}])));
+      }catch{/* access denied: keep local snapshots */}
+    };
+    const storage=(event:StorageEvent)=>{if(event.key===null||keys.has(event.key))refresh();};
+    window.addEventListener('storage',storage);
+    window.addEventListener('pageshow',refresh);
+    refresh();
+    return()=>{window.removeEventListener('storage',storage);window.removeEventListener('pageshow',refresh);};
+  },[series,points]);
   const edit=(point:ComparisonPoint,value:string)=>{
     setValues(prev=>({...prev,[point.key]:value}));
     setLegacy(prev=>({...prev,[point.key]:''}));
-    let saved=false;try{saved=saveRealValue(point,value,window.localStorage)}catch{/* local storage may be blocked */}
-    saveStatus(point.key,saved);
+    pendingValues.current.set(point.key,value);
+    try{if(saveRealValue(point,value,window.localStorage))pendingValues.current.delete(point.key);}catch{/* local storage may be blocked */}
+    publishSaveStatus();
+  };
+  const saveProtocolEdits=(s:ComparisonSeries,base:RealProtocol,changes:Partial<RealProtocol>)=>{
+    const edits={...pendingProtocols.current.get(s.id),...changes};
+    pendingProtocols.current.set(s.id,edits);
+    let next={...base,...edits};
+    try{
+      const result=mergeRealProtocol(s,base,edits,window.localStorage);
+      next=result.notes;
+      if(result.saved)pendingProtocols.current.delete(s.id);
+    }catch{/* local notes and pending fields remain */}
+    setProtocols(old=>({...old,[s.id]:next}));
   };
   const editProtocol=(field:keyof RealProtocol,value:string)=>{
     if(!active)return;
-    const next={...protocol,[field]:value};
-    setProtocols(old=>({...old,[active.id]:next}));
-    let saved=false;try{saved=saveRealProtocol(active,next,window.localStorage)}catch{/* storage optional */}
-    saveStatus('protocol:'+active.id,saved);
+    saveProtocolEdits(active,protocol,{[field]:value});
+    publishSaveStatus();
+  };
+  const retry=()=>{
+    for(const point of points){
+      const value=pendingValues.current.get(point.key);
+      if(value===undefined)continue;
+      try{if(saveRealValue(point,value,window.localStorage))pendingValues.current.delete(point.key);}catch{/* retry later */}
+    }
+    for(const s of series)if(pendingProtocols.current.has(s.id))saveProtocolEdits(s,protocols[s.id]??emptyRealProtocol(),{});
+    publishSaveStatus();
   };
   const exportCsv=()=>{
-    if(!active)return;const csv=comparisonCsv(active,values,protocol);if(!csv)return;
+    if(!active)return;
+    let latest=values,notes=protocol;
+    try{
+      const local=window.localStorage;
+      latest={...values,...Object.fromEntries(active.points.map(p=>[p.key,pendingValues.current.get(p.key)??readRealValue(p,local,values[p.key])]))};
+      notes={...readRealProtocol(active,local,protocol),...pendingProtocols.current.get(active.id)};
+    }catch{/* export unsaved local edits if storage is unavailable */}
+    const csv=comparisonCsv(active,latest,notes);if(!csv)return;
     const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
     const a=document.createElement('a');a.href=url;a.download='FizLab-'+snapshot.meta.id+'-comparison.csv';document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
@@ -110,7 +158,7 @@ export function RealComparison({snapshot,onSaveStatus}:{snapshot:LabReportSnapsh
         </div>}
         <ComparisonChart series={active} values={values}/>
         <p className="real-comparison-foot">Разница = |реальное − модель|. Процент рассчитывается относительно модуля виртуального значения; при нуле не определяется, слишком большой процент вне числового диапазона. Это расхождение с моделью, а не установленная погрешность прибора.{summary.relativeCount<summary.count?' Средний процент учитывает только определённые значения.':''} Реальные замеры введены вами, ФизЛаб их не проверяет.</p>
-        {failed.size>0&&<p role="alert" className="real-comparison-invalid">Браузер не сохраняет некоторые реальные замеры или заметки. Сохраните CSV или PDF перед закрытием.</p>}
+        {failedCount>0&&<><p role="alert" className="real-comparison-invalid">Браузер не сохраняет некоторые реальные замеры или заметки. Сохраните CSV или PDF перед закрытием.</p><button className="real-comparison-download" type="button" onClick={retry}>Повторить сохранение замеров и заметок</button></>}
         <button className="real-comparison-download" type="button" disabled={!summary.count} onClick={exportCsv}><Download size={16}/> Скачать сравнение CSV</button>
       </div>
       <div className="fizlab-print-only">

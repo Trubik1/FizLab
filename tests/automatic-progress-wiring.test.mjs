@@ -38,7 +38,7 @@ test('diffraction and wave challenge expose measurement-based progress and next 
   }
   const diffraction=text(join(labsRoot,'diffraction/DiffractionLab.tsx'));
   assert.match(diffraction,/completedSchoolDistances\(records\.filter\(alignedRow\)\)/u);
-  assert.match(diffraction,/ready&&checkedAttempt===attempt\?evaluateWork\(\):null/u);
+  assert.match(diffraction,/ready&&schoolAttemptMatches\(checkedAttempt,attempt\)\?evaluateWork\(\):null/u);
   const waves=text(join(labsRoot,'waves/WaveChallenge.tsx'));
   assert.match(waves,/completed&&answer===0/u);
 });

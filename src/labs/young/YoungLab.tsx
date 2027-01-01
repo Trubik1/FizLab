@@ -114,7 +114,20 @@ export const YoungLab:React.FC=()=>{
 
   function clear(){setRecords([]);setMessage(null);setXmm(0);setOrder(0);}
   function preset(id:string){labAudio.playClick();setFree(CASES[id]??DEFAULT);setRange(id==='close'?5:id==='wide'?30:15);clear();}
-  function change(p:Partial<YoungParams>){setFree(prev=>({...prev,...p}));clear();}
+  const blockedSlider=useRef<HTMLInputElement|null>(null);
+  const allowSlider=()=>{blockedSlider.current=null;};
+  const sliderInteraction={onPointerDown:allowSlider,onKeyDown:allowSlider};
+  function change(p:Partial<YoungParams>,slider:HTMLInputElement){
+    if(blockedSlider.current===slider)return;
+    const next={...free,...p};
+    if(next.wavelengthNm===free.wavelengthNm&&next.separationMm===free.separationMm&&next.distanceM===free.distanceM)return;
+    // A parameter edit starts a new series: do not erase a journal merely
+    // because a pupil brushed against a slider.
+    if(records.length&&!window.confirm('Изменить параметры и начать новую серию? Текущие замеры будут удалены.')){
+      blockedSlider.current=slider;return;
+    }
+    setFree(next);clear();
+  }
   function selectX(v:number){setXmm(clampX(v,range));setMessage(null);}
   function record(){
     labAudio.playClick();
@@ -195,13 +208,13 @@ export const YoungLab:React.FC=()=>{
           {inWork ? <p className="rounded-lg bg-sky-50 p-3 text-slate-700">Используется неизвестный когерентный источник. Расстояние L = {WORK.distanceM} м и d = {WORK.separationMm} мм зафиксированы на время этой серии.</p> :
             <>
               <label className="block space-y-1"><span className="flex justify-between font-semibold">Длина волны λ <strong>{params.wavelengthNm} нм</strong></span>
-                <input type="range" aria-label="Длина волны, нм" min={380} max={700} step={1} value={free.wavelengthNm} onChange={e=>change({wavelengthNm:Number(e.target.value)})} className="h-2 w-full accent-sky-700"/>
+                <input type="range" aria-label="Длина волны, нм" min={380} max={700} step={1} value={free.wavelengthNm} {...sliderInteraction} onChange={e=>change({wavelengthNm:Number(e.target.value)},e.currentTarget)} className="h-2 w-full accent-sky-700"/>
               </label>
               <label className="block space-y-1"><span className="flex justify-between font-semibold">Расстояние d между щелями <strong>{fmt(free.separationMm)} мм</strong></span>
-                <input type="range" aria-label="Расстояние между щелями, мм" min={.15} max={.50} step={.01} value={free.separationMm} onChange={e=>change({separationMm:Number(e.target.value)})} className="h-2 w-full accent-sky-700"/>
+                <input type="range" aria-label="Расстояние между щелями, мм" min={.15} max={.50} step={.01} value={free.separationMm} {...sliderInteraction} onChange={e=>change({separationMm:Number(e.target.value)},e.currentTarget)} className="h-2 w-full accent-sky-700"/>
               </label>
               <label className="block space-y-1"><span className="flex justify-between font-semibold">Расстояние L до экрана <strong>{fmt(free.distanceM)} м</strong></span>
-                <input type="range" aria-label="Расстояние до экрана, м" min={.5} max={2} step={.05} value={free.distanceM} onChange={e=>change({distanceM:Number(e.target.value)})} className="h-2 w-full accent-sky-700"/>
+                <input type="range" aria-label="Расстояние до экрана, м" min={.5} max={2} step={.05} value={free.distanceM} {...sliderInteraction} onChange={e=>change({distanceM:Number(e.target.value)},e.currentTarget)} className="h-2 w-full accent-sky-700"/>
               </label>
               <p className="text-[11px] text-slate-600">При смене параметров начинается новая серия замеров. Масштаб шкалы не меняет установку.</p>
             </>}

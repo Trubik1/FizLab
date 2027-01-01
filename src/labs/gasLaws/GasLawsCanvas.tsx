@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PistonRig3D,thermoBackground } from '../thermoVisual';
 import { GAS_VOLUME_RANGE, snapGasSetting, type GasMetrics } from '../../physics/gasLaws';
 import { advanceMolecule, type Molecule } from './moleculeMotion';
@@ -10,6 +10,8 @@ interface GasLawsCanvasProps {
   showVectors: boolean;
   volumeScaleL: number;
   onChangeVolume?: (volumeL:number)=>void;
+  /** Mode, series, preset and reset identify independent apparatus gestures. */
+  interactionKey: string;
 }
 
 function createInitialMolecules(): Molecule[] {
@@ -29,20 +31,35 @@ function createInitialMolecules(): Molecule[] {
 export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
   metrics,
   timeScale,
-  isPaused, showVectors, volumeScaleL, onChangeVolume,
+  isPaused, showVectors, volumeScaleL, onChangeVolume, interactionKey,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const pistonRef=useRef<HTMLDivElement|null>(null);
   const scaleRef=useRef(0);
-  const dragRef=useRef<{id:number;y:number;volume:number;litresPerPixel:number}|null>(null);
+  const dragRef=useRef<{id:number;y:number;volume:number;litresPerPixel:number;element:HTMLDivElement}|null>(null);
   const [dragging,setDragging]=useState(false);
+  const cancelDrag=()=>{
+    const drag=dragRef.current;
+    if(!drag)return;
+    // Clear ownership before release; a queued lostpointercapture must not
+    // finish a replacement gesture. Keep the last reading, not the old drag.
+    dragRef.current=null;setDragging(false);
+    if(drag.element.hasPointerCapture(drag.id))drag.element.releasePointerCapture(drag.id);
+  };
   const finish=(e:React.PointerEvent<HTMLDivElement>)=>{
     if(dragRef.current?.id!==e.pointerId)return;
-    dragRef.current=null;setDragging(false);
-    if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
+    if(e.type==='lostpointercapture'&&e.currentTarget.hasPointerCapture(e.pointerId))return;
+    cancelDrag();
   };
+  useLayoutEffect(()=>{
+    // This also runs when the laboratory becomes hidden by React Activity.
+    const onVisibility=()=>{if(document.hidden)cancelDrag();};
+    document.addEventListener('visibilitychange',onVisibility);
+    window.addEventListener('pagehide',cancelDrag);
+    return ()=>{document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('pagehide',cancelDrag);cancelDrag();};
+  },[interactionKey]);
   const metricsRef = useRef(metrics);
   const timeScaleRef = useRef(timeScale);
   const isPausedRef = useRef(isPaused);
@@ -125,10 +142,10 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
       <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label="Газовый цилиндр с подвижным поршнем, манометром и термометром" />
       {onChangeVolume&&<div ref={pistonRef} role="slider" tabIndex={0} aria-label="Поршень — объём газа" aria-describedby="piston-drag-tip" aria-orientation="vertical" aria-valuemin={GAS_VOLUME_RANGE.min} aria-valuemax={GAS_VOLUME_RANGE.max} aria-valuenow={metrics.volumeL} aria-valuetext={`${metrics.volumeL.toFixed(2)} л`}
         className={`absolute grid size-11 -translate-x-1/2 -translate-y-1/2 touch-none select-none place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-sky-400 ${dragging?'cursor-grabbing':'cursor-ns-resize'}`} style={{visibility:'hidden'}}
-        onPointerDown={e=>{if(dragRef.current||e.button!==0||!(scaleRef.current>0))return;dragRef.current={id:e.pointerId,y:e.clientY,volume:metrics.volumeL,litresPerPixel:scaleRef.current};e.currentTarget.setPointerCapture(e.pointerId);setDragging(true);}}
+        onPointerDown={e=>{if(dragRef.current||e.button!==0||!(scaleRef.current>0))return;dragRef.current={id:e.pointerId,y:e.clientY,volume:metrics.volumeL,litresPerPixel:scaleRef.current,element:e.currentTarget};e.currentTarget.setPointerCapture(e.pointerId);setDragging(true);}}
         onPointerMove={e=>{const d=dragRef.current;if(!d||d.id!==e.pointerId)return;onChangeVolume(snapGasSetting(d.volume+(d.y-e.clientY)*d.litresPerPixel,GAS_VOLUME_RANGE));}}
         onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}
-        onKeyDown={e=>{const v=e.key==='Home'?GAS_VOLUME_RANGE.min:e.key==='End'?GAS_VOLUME_RANGE.max:e.key==='ArrowUp'||e.key==='ArrowRight'?metrics.volumeL+GAS_VOLUME_RANGE.step:e.key==='ArrowDown'||e.key==='ArrowLeft'?metrics.volumeL-GAS_VOLUME_RANGE.step:null;if(v===null)return;e.preventDefault();onChangeVolume(snapGasSetting(v,GAS_VOLUME_RANGE));}}>
+        onKeyDown={e=>{const v=e.key==='Home'?GAS_VOLUME_RANGE.min:e.key==='End'?GAS_VOLUME_RANGE.max:e.key==='ArrowUp'||e.key==='ArrowRight'?metrics.volumeL+GAS_VOLUME_RANGE.step:e.key==='ArrowDown'||e.key==='ArrowLeft'?metrics.volumeL-GAS_VOLUME_RANGE.step:null;if(v===null)return;e.preventDefault();cancelDrag();onChangeVolume(snapGasSetting(v,GAS_VOLUME_RANGE));}}>
         <span aria-hidden="true" className={`grid size-7 place-items-center rounded-full border-2 border-white text-sm font-bold text-white shadow-md ${dragging?'bg-sky-800':'bg-sky-600'}`}>↕</span>
       </div>}
     </div>
