@@ -4,13 +4,19 @@ import { suggestedCalculation, suggestedConclusion, type LabReportSnapshot } fro
 export interface ReportDraft { name:string; calculation:string; conclusion:string }
 interface StoredDraft { evidence:string; draft:ReportDraft; savedAt?:string }
 export const legacyReportDraftKey=(s:LabReportSnapshot)=>'fizlab:report:1:'+s.meta.id+':'+s.mode;
-// An edit is attached to these exact observations, not the lab's current
-// live sensor values. Do not copy a conclusion to a different experiment.
-export const reportEvidence=(s:LabReportSnapshot)=>JSON.stringify([s.tables.map(({rowIds:_rowIds,...table})=>({...table,headers:stableReportHeaders(s.meta.id,table.headers)})),s.readings,s.answers,s.goal,s.formula]);
-// Use the full evidence as part of the key. Unlike a truncated hash this
-// cannot collide with another set of observations. Reports are already
-// bounded (see MAX_BYTES below); browser quota is handled without eviction.
-export const reportDraftKey=(s:LabReportSnapshot)=>'fizlab:report:2:'+s.meta.id+':'+s.mode+':'+reportEvidence(s);
+// Legacy formats did not know observation identities. Keep that evidence
+// encoding readable, but new observations must not reopen an old student's
+// report merely because a different attempt produced the same numbers.
+export const reportEvidence=(s:LabReportSnapshot)=>JSON.stringify([s.tables.map(({rowIds:_rowIds,...table})=>({...table,headers:stableReportHeaders(s.meta.id,table.headers)})),s.readings.map(({id:_id,...reading})=>reading),s.answers,s.goal,s.formula]);
+const identified=(s:LabReportSnapshot)=>s.tables.some(t=>t.rowIds?.some(Boolean))||s.readings.some(r=>Boolean(r.id));
+const reportIdentity=(s:LabReportSnapshot)=>identified(s)?JSON.stringify([
+  s.tables.map(({rowIds,...table})=>({...table,headers:stableReportHeaders(s.meta.id,table.headers),rowIds:table.rows.map((_,i)=>rowIds?.[i]??null)})),
+  s.readings.map(({label,value,id})=>({label,value,id:id??null})),s.answers,s.goal,s.formula
+]):reportEvidence(s);
+const reportKeyPrefix=(s:LabReportSnapshot,version:2|3)=>'fizlab:report:'+version+':'+s.meta.id+':'+s.mode+':';
+// Full exact evidence prevents cross-attempt collisions; saved v1 and v2
+// entries without recorded identities remain recoverable in the archive.
+export const reportDraftKey=(s:LabReportSnapshot)=>reportKeyPrefix(s,identified(s)?3:2)+reportIdentity(s);
 const MAX_BYTES=250_000;
 const isDraft=(v:unknown):v is ReportDraft=>{
   if(!v||typeof v!=='object')return false;
@@ -32,12 +38,16 @@ const initialReportDraft=(s:LabReportSnapshot):ReportDraft=>({name:'',calculatio
  * no current draft is evidence that another tab cleared it. Let read errors
  * propagate to the caller so an edit cannot blindly overwrite unread text. */
 function readReportBase(s:LabReportSnapshot,storage:Pick<Storage,'getItem'>,lastGood?:ReportDraft):ReportDraft {
-  const evidence=reportEvidence(s);
+  const evidence=reportIdentity(s);
   const raw=storage.getItem(reportDraftKey(s));
   const current=parseStored(raw,evidence);
   if(current)return current; // includes a deliberately saved empty/reset draft
-  const backup=parseStored(storage.getItem(legacyReportDraftKey(s)),evidence);
-  if(backup)return backup;
+  // The old format cannot prove that the text belongs to this particular
+  // re-recorded attempt. Preserve it as a separate archive entry instead.
+  if(!identified(s)){
+    const backup=parseStored(storage.getItem(legacyReportDraftKey(s)),evidence);
+    if(backup)return backup;
+  }
   // Damaged primary bytes cannot invalidate a previously good session
   // snapshot. A genuinely absent primary, on the other hand, means default.
   return (raw!==null?lastGood:undefined)??initialReportDraft(s);
@@ -55,13 +65,13 @@ type WritableReportStorage=Pick<Storage,'getItem'|'setItem'>&Partial<Pick<Storag
 export function saveReportDraft(s:LabReportSnapshot,draft:ReportDraft,storage:WritableReportStorage):boolean {
   try {
     if(!isDraft(draft))return false;
-    const evidence=reportEvidence(s);
+    const evidence=reportIdentity(s);
     const value=JSON.stringify({evidence,draft,savedAt:new Date().toISOString()});
     if(value.length>MAX_BYTES)return false;
     // Reset also writes a scoped default rather than removing the key:
     // otherwise a stale matching legacy draft could resurrect cleared text.
     const key=reportDraftKey(s),oldKey=legacyReportDraftKey(s);
-    const oldRaw=storage.getItem(key)===null?storage.getItem(oldKey):null;
+    const oldRaw=!identified(s)&&storage.getItem(key)===null?storage.getItem(oldKey):null;
     storage.setItem(key,value);
     if(storage.getItem(key)!==value)return false;
     // Only after verified persistence, a matching v1 record may be retired.
@@ -95,26 +105,26 @@ export interface ArchivedReportText {
  * into the current report. Include the legacy slot, never other lab IDs;
  * validate the scoped key against its payload before exposing the text. */
 export function archivedReportTexts(s:LabReportSnapshot,storage:Pick<Storage,'getItem'|'key'|'length'>):ArchivedReportText[] {
-  const old=legacyReportDraftKey(s),prefix='fizlab:report:2:'+s.meta.id+':'+s.mode+':';
-  const evidence=reportEvidence(s);
+  const old=legacyReportDraftKey(s),prefix=reportKeyPrefix(s,2),identifiedPrefix=reportKeyPrefix(s,3);
+  const evidence=reportIdentity(s);
   const found=new Map<string,ArchivedReportText>();
   try{
     for(let i=0;i<storage.length;i++){
       const key=storage.key(i);
-      if(!key||(key!==old&&!key.startsWith(prefix)))continue;
+      if(!key||(key!==old&&!key.startsWith(prefix)&&!key.startsWith(identifiedPrefix)))continue;
       const raw=storage.getItem(key);
       if(!raw||raw.length>MAX_BYTES)continue;
       try{
         const parsed=JSON.parse(raw) as StoredDraft;
         if(!parsed||typeof parsed.evidence!=='string'||parsed.evidence===evidence||!isDraft(parsed.draft))continue;
-        if(key!==old&&key!==prefix+parsed.evidence)continue;
+        if(key!==old&&key!==prefix+parsed.evidence&&key!==identifiedPrefix+parsed.evidence)continue;
         if(!Object.values(parsed.draft).some(value=>value.trim()))continue;
         const [tables,readings,answers]=JSON.parse(parsed.evidence);
         if(!Array.isArray(tables)||!Array.isArray(readings)||!Array.isArray(answers))continue;
         const rows=tables.reduce((sum,t)=>sum+(Array.isArray(t?.rows)?t.rows.length:0),0);
         const conditions=tables.flatMap(t=>typeof t?.context==='string'?[t.context]:[]);
         const priorAnswers=answers.flatMap(a=>typeof a?.value==='string'?[a.value]:[]);
-        const summary=[`Строк в таблицах: ${rows}; отдельных отсчётов: ${readings.length}.`,conditions.join('; '),priorAnswers.length?'Ответы: '+priorAnswers.join('; '):''].filter(Boolean).join(' ');
+        const summary=[key.startsWith(identifiedPrefix)?'':'Старый формат: идентификатор попытки не записан.',`Строк в таблицах: ${rows}; отдельных отсчётов: ${readings.length}.`,conditions.join('; '),priorAnswers.length?'Ответы: '+priorAnswers.join('; '):''].filter(Boolean).join(' ');
         const savedAt=typeof parsed.savedAt==='string'&&Number.isFinite(Date.parse(parsed.savedAt))?parsed.savedAt:null;
         // If both formats survive, prefer the evidence-specific save.
         if(key!==old||!found.has(parsed.evidence))found.set(parsed.evidence,{key,savedAt,summary,draft:parsed.draft});

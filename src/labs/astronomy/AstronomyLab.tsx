@@ -44,15 +44,21 @@ const ASTRONOMY_PRESETS: LabPreset[] = [
 
 export const AstronomyLab: React.FC = () => {
   const [mode, setMode] = useSavedLabState<LabMode>('astronomy','mode','free',draftSchemas.mode);
-  const [starMassSolar, setStarMassSolar] = useSavedLabState<number>('astronomy','starMassSolar',1.0,draftSchemas.starMassSolar);
+  const [freeStarMassSolar, setStarMassSolar] = useSavedLabState<number>('astronomy','starMassSolar',1.0,draftSchemas.starMassSolar);
   const [semiMajorAu, setSemiMajorAu] = useSavedLabState<number>('astronomy','semiMajorAu',1.6,draftSchemas.semiMajorAu);
   const [eccentricity, setEccentricity] = useSavedLabState<number>('astronomy','eccentricity',0.6,draftSchemas.eccentricity);
-  const [isRadialFall, setIsRadialFall] = useSavedLabState<boolean>('astronomy','isRadialFall',false,draftSchemas.isRadialFall);
+  const [freeIsRadialFall, setIsRadialFall] = useSavedLabState<boolean>('astronomy','isRadialFall',false,draftSchemas.isRadialFall);
+
+  // The guided Kepler task always uses an orbit about a one-solar-mass
+  // star, even if independently restored free-mode fields say otherwise.
+  const working=mode==='labwork';
+  const starMassSolar=working?1:freeStarMassSolar;
+  const isRadialFall=!working&&freeIsRadialFall;
 
   const [showVectors, setShowVectors] = useState<boolean>(true);
   const [showSectors, setShowSectors] = useState<boolean>(true);
   const [timeScale, setTimeScale] = useState<number>(0.5);
-  const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [isPaused, setIsPaused] = useState<boolean>(working);
   const [resetSignal, setResetSignal] = useState<number>(0);
   const [requestedMeasurement,setRequestedMeasurement]=useState('');
 
@@ -80,12 +86,18 @@ export const AstronomyLab: React.FC = () => {
   const records = recordsByMode[mode];
   const setRecords = (update:OrbitRecord[]|((prev:OrbitRecord[])=>OrbitRecord[])) => setRecordsByMode(prev=>({...prev,[mode]:typeof update==='function'?update(prev[mode]):update}));
   const currentRecords = records.filter((r) => Math.abs(r.massSolar - starMassSolar) < 1e-8);
-  const working=mode==='labwork';
-  const resetKey=`${resetSignal}|${isRadialFall}|${starMassSolar}|${semiMajorAu}|${eccentricity}`;
+  const resetKey=`${resetSignal}|${working}|${isRadialFall}|${starMassSolar}|${semiMajorAu}|${eccentricity}`;
+  // Clear a previous measurement before rendering a new geometry. Returning
+  // to the former settings should never resurrect an unrequested clock.
+  const [lastMeasurementKey,setLastMeasurementKey]=useState(resetKey);
+  if(lastMeasurementKey!==resetKey){
+    setLastMeasurementKey(resetKey);
+    if(requestedMeasurement!==resetKey)setRequestedMeasurement('');
+  }
   const armed=working&&requestedMeasurement===resetKey;
   const measuredT=armed&&telemetry.measurementKey===resetKey?telemetry.measuredPeriodYears??null:null;
   const startMeasurement=()=>{
-    setRequestedMeasurement(`${resetSignal+1}|false|${starMassSolar}|${semiMajorAu}|${eccentricity}`);
+    setRequestedMeasurement(`${resetSignal+1}|true|false|${starMassSolar}|${semiMajorAu}|${eccentricity}`);
     setResetSignal(n=>n+1);setIsPaused(false);setTimeScale(1);
   };
   const assignedRatios=recordedKeplerRatios(currentRecords);
@@ -151,10 +163,7 @@ export const AstronomyLab: React.FC = () => {
               setRequestedMeasurement('');
               setResetSignal(n => n + 1);
               setIsPaused(m === 'labwork');
-              if (m === 'labwork') {
-                setIsRadialFall(false);
-                setStarMassSolar(1.0);
-              }
+
             }}
             presets={working?[]:ASTRONOMY_PRESETS}
             onApplyPreset={handleApplyPreset}

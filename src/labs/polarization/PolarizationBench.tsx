@@ -230,11 +230,15 @@ export const PolarizationBench:React.FC<Props>=({angle,incident,showAxes,flipped
     changeAngle.current(Math.round(degrees));
     return true;
   };
+  const finishDrag=(event:React.PointerEvent<HTMLCanvasElement>)=>{
+    if(drag.current!==event.pointerId)return;
+    drag.current=null;
+    if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);
+  };
   return <div ref={holder} className="relative min-h-[340px] w-full flex-1 select-none overflow-hidden bg-slate-900 lg:min-h-[430px]">
     <canvas ref={canvas} className="block h-full w-full cursor-grab touch-none active:cursor-grabbing" role="img" aria-label="Трёхмерная оптическая скамья. Лампа, поляризатор П, поворотный анализатор А и экран. Перетаскивание оси анализатора меняет угол."
-      onPointerDown={e=>{if(drag.current!==null||!toAngle(e,true))return;drag.current=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);}}
+      onPointerDown={e=>{if(e.button!==0||!e.isPrimary||drag.current!==null||!toAngle(e,true))return;drag.current=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);}}
       onPointerMove={e=>{if(drag.current===e.pointerId)toAngle(e);}}
-      onPointerUp={e=>{if(drag.current===e.pointerId)drag.current=null;}}
-      onPointerCancel={e=>{if(drag.current===e.pointerId)drag.current=null;}}/>
+      onPointerUp={finishDrag} onPointerCancel={finishDrag} onLostPointerCapture={finishDrag}/>
   </div>;
 };

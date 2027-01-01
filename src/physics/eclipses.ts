@@ -78,6 +78,18 @@ export function computeEclipse(params: EclipseParams): EclipseResult {
 
 
 export function measuredContact(inside:number|null,outside:number|null):number|null {
-  if(inside===null||outside===null||outside<=inside||outside-inside>.01200001)return null;
+  if(inside===null||outside===null||!Number.isFinite(inside)||!Number.isFinite(outside)||inside<0||outside<=inside||outside-inside>.01200001)return null;
   return (inside+outside)/2;
+}
+
+/** Only a real bracket of the *current* model at conjunction can certify a
+ * recorded contact. Independently saved inside/outside values may belong to
+ * an old apparatus or be interrupted drafts; closeness alone isn't evidence. */
+export function observedSolarContact(inside:number|null,outside:number|null,moonRadiusDeg:number,sunRadiusDeg:number):number|null {
+  const midpoint=measuredContact(inside,outside);
+  if(midpoint===null||inside===null||outside===null)return null;
+  const params={phaseDeg:0,moonRadiusDeg,sunRadiusDeg};
+  if(computeEclipse({...params,offsetDeg:inside}).eclipseType!=='partial'||
+    computeEclipse({...params,offsetDeg:outside}).eclipseType!=='none')return null;
+  return midpoint;
 }

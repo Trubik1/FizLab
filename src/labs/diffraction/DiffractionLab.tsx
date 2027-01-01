@@ -299,10 +299,10 @@ export const DiffractionLab:React.FC=()=>{
         <p className="mt-2 text-xs font-medium text-slate-700">Дистанций с обеими границами: {Math.min(completeDistances.length,2)}/2</p>
         <form onSubmit={verify} className="mt-3 space-y-2 border-t border-slate-100 pt-3">
           <label className="block text-xs font-semibold text-violet-800">Средняя длина волны фиолетового света λ, нм
-            <input type="text" inputMode="decimal" value={violetAnswer} onChange={e=>{setVioletAnswer(e.target.value);setCheckedAttempt(null);}} placeholder="Введите результат" className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm text-slate-900"/>
+            <input type="text" inputMode="decimal" maxLength={2048} data-diffraction-answer="violet" data-report-verification={checked?.violet.status??'unchecked'} value={violetAnswer} onChange={e=>{setVioletAnswer(e.target.value);setCheckedAttempt(null);}} placeholder="Введите результат" className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm text-slate-900"/>
           </label>
           <label className="block text-xs font-semibold text-red-800">Средняя длина волны красного света λ, нм
-            <input type="text" inputMode="decimal" value={redAnswer} onChange={e=>{setRedAnswer(e.target.value);setCheckedAttempt(null);}} placeholder="Введите результат" className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm text-slate-900"/>
+            <input type="text" inputMode="decimal" maxLength={2048} data-diffraction-answer="red" data-report-verification={checked?.red.status??'unchecked'} value={redAnswer} onChange={e=>{setRedAnswer(e.target.value);setCheckedAttempt(null);}} placeholder="Введите результат" className="mt-1 w-full rounded-md border border-slate-300 p-2 text-sm text-slate-900"/>
           </label>
           <button type="submit" disabled={!ready} className="w-full rounded-lg bg-sky-700 px-3 py-2 text-sm font-semibold text-white disabled:bg-slate-200 disabled:text-slate-600">Проверить оба результата</button>
           {!ready&&<p className="text-xs text-slate-600">Сначала снимите обе границы на двух разных расстояниях.</p>}
@@ -310,7 +310,7 @@ export const DiffractionLab:React.FC=()=>{
             {resultOk?<><CheckCircle2 className="mr-1 inline h-4 w-4"/>Отлично! Обе длины волн и снятые отсчёты согласуются.</>:<>
               {checked.violet.status==='ok'?'Фиолетовая граница: верно. ':'Проверьте расчёт фиолетовой границы. '}
               {checked.red.status==='ok'?'Красная граница: верно. ':'Проверьте расчёт красной границы. '}
-              {!checked.measurementsGood?'В одной или нескольких строках визир не совпадает с краем спектра. Уточните оба отсчёта и переснимите пару.':''}
+              {!checked.measurementsGood&&<span data-report-missing>В одной или нескольких строках визир не совпадает с краем спектра. Уточните оба отсчёта и переснимите пару.</span>}
             </>}
           </div>}
         </form>

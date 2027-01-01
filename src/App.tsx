@@ -8,6 +8,7 @@ import { HomeCatalog } from './components/HomeCatalog';
 import { WorkDraftProvider } from './components/common/LabWorkPanel';
 import { MobileWorkspaceNav } from './components/common/MobileWorkspaceNav';
 import { WorkspaceExperience } from './components/common/WorkspaceExperience';
+import { releaseHiddenLabCanvases } from './components/common/workspaceCanvas';
 import { LabReportButton } from './components/common/LabReport';
 import { DraftStorageWarning } from './components/DraftStorageWarning';
 import { labStartTips } from './components/common/labStartTips';
@@ -177,6 +178,12 @@ export function App() {
       applyRoute(null,'catalog');
     }
   };
+
+  useEffect(() => {
+    // Activity has disconnected the previous stand's drawing effects.
+    // Free its canvas backing stores without unmounting model state or drafts.
+    if(mainRef.current)releaseHiddenLabCanvases(mainRef.current);
+  },[activeLabId]);
 
   useEffect(() => {
     document.title = activeLab ? `${activeLab.title} · ФизЛаб` : 'ФизЛаб · Виртуальная лаборатория по физике';

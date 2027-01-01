@@ -44,6 +44,20 @@ export function computeHookeForces(state: HookeState, params: HookeParams): Hook
   };
 }
 
+/** Both force arrows use a common scale. Available room constrains the scale,
+ * never an individual arrow or its sign; equal force readings stay equal. */
+export function hookeVectorLengths(gravityN: number, elasticN: number, gravityRoomPx: number, elasticRoomPx: number) {
+  const maxForce = Math.max(gravityN, elasticN);
+  if (!(maxForce > 0)) return { gravityPx: 0, elasticPx: 0 };
+  const scale = Math.max(0, Math.min(
+    72 / maxForce,
+    Math.max(11, 24 / maxForce),
+    gravityN > 0 ? gravityRoomPx / gravityN : Infinity,
+    elasticN > 0 ? elasticRoomPx / elasticN : Infinity,
+  ));
+  return { gravityPx: gravityN * scale, elasticPx: elasticN * scale };
+}
+
 export function stepHooke(
   state: HookeState,
   params: HookeParams,

@@ -1,5 +1,7 @@
 import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
+import { freshObservationId } from '../classical/observationId';
+import type { DraftSchema } from '../../utils/savedLabStorage';
 import { dispersion as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import { BookOpen, Box, Crosshair, Triangle as PrismIcon, Target, Trash2 } from 'lucide-react';
@@ -21,7 +23,8 @@ const PRESETS:LabPreset[]=[
  {id:'mixed',label:'Часть спектра — ПВО',description:'Красный выходит, для коротких волн на второй грани ПВО.'},
  {id:'tir',label:'Полное отражение',description:'Уменьшение угла падения даёт полное внутреннее отражение на второй грани.'},
 ];
-interface AngleRecord {target:Target;angle:number;context:string}
+interface AngleRecord {id?:string;target:Target;angle:number;context:string}
+const angleRecordsSchema:DraftSchema={array:{object:{...draftSchemas.records.array.object,id:'string'},optional:['id']}};
 const one=(x:number)=>x.toFixed(1);
 function Slider({label,value,min,max,step,unit,onChange}:{label:string;value:number;min:number;max:number;step:number;unit:string;onChange:(v:number)=>void|boolean}){
  const blocked=useRef(false);
@@ -62,7 +65,7 @@ export const DispersionLab:React.FC=()=>{
  const [targets,setTargets]=useSavedLabState<Record<LabMode,Target>>('dispersion','targets',{free:'red',labwork:'red'},draftSchemas.targets);
  const target=targets[mode];
  const setTarget=(value:Target)=>setTargets(prev=>({...prev,[mode]:value}));
- const [records,setRecords]=useSavedLabState<AngleRecord[]>('dispersion','records',[],draftSchemas.records);
+ const [records,setRecords]=useSavedLabState<AngleRecord[]>('dispersion','records',[],angleRecordsSchema);
  const rays=useMemo(()=>DISPERSION_LINES.map(w=>tracePrism(params,w)),[params]);
  const red=rays.find(r=>r.wavelengthNm===RED_NM)!,violet=rays.find(r=>r.wavelengthNm===VIOLET_NM)!;
  const spread=angularSpread(red,violet);
@@ -99,7 +102,7 @@ export const DispersionLab:React.FC=()=>{
  const preset=(id:string)=>{labAudio.playClick();change(id==='flint'?{...DEFAULT,glass:'F2'}:id==='tir'?{...DEFAULT,incidenceDeg:20}:id==='mixed'?{...DEFAULT,incidenceDeg:30}:DEFAULT,true);};
  const recordAngle=()=>{
    if(!aligned)return;
-   labAudio.playRecord();setRecords(prev=>[{target,angle:Number(reticle.toFixed(1)),context},...prev.filter(r=>r.target!==target||r.context!==context)]);
+   labAudio.playRecord();setRecords(prev=>[{id:freshObservationId(),target,angle:Number(reticle.toFixed(1)),context},...prev.filter(r=>r.target!==target||r.context!==context)]);
  };
  return <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
   <div className="flex min-w-0 flex-col gap-4 lg:col-span-7 xl:col-span-8">
@@ -166,7 +169,7 @@ export const DispersionLab:React.FC=()=>{
     disabledReason={spread===null?'Нужны два выходящих луча. Измени угол падения или стекло.':!redMeasured||!violetMeasured?'Сначала измерь оба угла визиром и запиши их.':undefined}/>}
    <section data-retained-measurements={records.some(row=>row.context.startsWith(`${mode}:`))} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
     <div className="mb-3 flex justify-between gap-2"><h3 className="text-sm font-bold text-slate-900">Таблица измерений</h3><button aria-label="Очистить таблицу измерений" type="button" onClick={clearCurrent} disabled={!active.length} className="rounded-lg border border-slate-200 p-1.5 text-slate-600 disabled:opacity-40"><Trash2 size={15}/></button></div>
-    <MeasurementTable labId="dispersion" mode={mode} recordCount={active.length} omitLastColumn={false} contextLabel={`A = ${params.apexDeg}°; i = ${params.incidenceDeg}°; стекло ${params.glass}`} className="w-full text-left text-xs"><thead><tr className="border-b border-slate-200 text-slate-500"><th className="py-2">Цвет</th><th className="py-2">λ, нм</th><th className="py-2 text-right">δ, °</th></tr></thead><tbody>{(Object.keys(TARGETS) as Target[]).map(key=>{const row=active.find(r=>r.target===key);return <tr data-measurement-row={Boolean(row)} key={key} className="border-b border-slate-100"><td className="py-2">{TARGETS[key].label}</td><td className="font-mono-tech">{TARGETS[key].nm}</td><td className="text-right font-mono-tech font-bold">{row?one(row.angle):'—'}</td></tr>;})}</tbody></MeasurementTable>
+    <MeasurementTable labId="dispersion" mode={mode} recordCount={active.length} omitLastColumn={false} contextLabel={`A = ${params.apexDeg}°; i = ${params.incidenceDeg}°; стекло ${params.glass}`} className="w-full text-left text-xs"><thead><tr className="border-b border-slate-200 text-slate-500"><th className="py-2">Цвет</th><th className="py-2">λ, нм</th><th className="py-2 text-right">δ, °</th></tr></thead><tbody>{(Object.keys(TARGETS) as Target[]).map(key=>{const row=active.find(r=>r.target===key);return <tr data-measurement-row={Boolean(row)} data-measurement-id={row?.id} key={key} className="border-b border-slate-100"><td className="py-2">{TARGETS[key].label}</td><td className="font-mono-tech">{TARGETS[key].nm}</td><td className="text-right font-mono-tech font-bold">{row?one(row.angle):'—'}</td></tr>;})}</tbody></MeasurementTable>
     <p className="mt-2 text-[11px] text-slate-600">A = {params.apexDeg}°, i = {params.incidenceDeg}°, стекло {params.glass}. Изменение параметров начинает новое измерение.</p>
    </section>
    <section className="rounded-2xl border border-slate-200 bg-white p-4 text-xs leading-relaxed text-slate-600 shadow-sm">

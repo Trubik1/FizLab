@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { type CircuitMetrics, type CircuitParams } from '../../physics/circuits';
-import { switchTapGesture } from '../electrical/switchTap';
+import { useSwitchTapGesture } from '../electrical/useSwitchTapGesture';
 import { labAudio } from '../../utils/sound';
 import { drawCircuit3D, type CircuitCache } from '../electrical/scene3d';
 import { bench, casing, digitalMeter, fastener, groundedShadow, knife, path, roundBox, shade, terminal, text, wire, type Point } from '../electrical/bench';
@@ -12,6 +12,7 @@ interface CircuitsCanvasProps {
   spatial: boolean;
   hideSourceLabels?: boolean;
   onToggleSwitch: () => void;
+  interactionKey: string;
 }
 
 export const CircuitsCanvas: React.FC<CircuitsCanvasProps> = (props) => {
@@ -22,7 +23,7 @@ export const CircuitsCanvas: React.FC<CircuitsCanvasProps> = (props) => {
   const switchPos = useRef({ x: 0, y: 0, half:20 });
   const hit3D=useRef<{x:number;y:number;radius:number}|null>(null);
   const phase = useRef(0);
-  const [gesture]=React.useState(switchTapGesture);
+  const gesture=useSwitchTapGesture(props.interactionKey);
   const onSwitch=(e:React.PointerEvent<HTMLCanvasElement>)=>{
     const rect=e.currentTarget.getBoundingClientRect();
     const x=e.clientX-rect.left,y=e.clientY-rect.top,hit=hit3D.current;

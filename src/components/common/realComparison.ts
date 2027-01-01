@@ -3,7 +3,7 @@ import type { LabReportSnapshot } from './labReport.ts';
 
 export interface ComparisonPoint { key:string; legacyKey?:string; formerKeys?:string[]; row:number; reference:number; condition:string }
 export interface ComparisonSeries { id:string; label:string; context:string; points:ComparisonPoint[]; preferred:boolean }
-const preferred:Record<string,string[]>={pendulum:['t, с','T, с'],hooke:['Δx, см','F, Н'],diffraction:['x̄, см','x₋, см'],optics:['b, см','F, см'],lever:['l₂, м'],refraction:['β, °'],circuits:['U, В'],capacitor:['q, нКл'],archimedes:['P, Н']};
+const preferred:Record<string,string[]>={pendulum:['t, с','T, с'],hooke:['Δx, см','F, Н'],diffraction:['x̄, см','x₋, см'],optics:['b, см','F, см'],lever:['l₂, м'],refraction:['β, °'],circuits:['U, В'],capacitor:['q, нКл'],archimedes:['P, Н'],young:['x, мм'],dispersion:['δ, °']};
 
 /** Only parse an actual explicit number, never coerce a blank, dash, or a
  * composite observation to zero. Accept decimal commas and scientific notation. */
@@ -68,9 +68,12 @@ export function comparisonSeries(s:LabReportSnapshot):ComparisonSeries[]{
     const match=reading.value.match(/^\s*≈?\s*([+−-]?(?:\d+(?:[.,]\d+)?|[.,]\d+))\s*(нм|°C|°|с)\s*$/);
     if(!match)continue;
     const value=comparisonNumber(match[1]);if(value===null)continue;
-    const id=JSON.stringify([s.meta.id,s.mode,reading.label,reading.value,s.readings]);
+    const legacyId=JSON.stringify([s.meta.id,s.mode,reading.label,reading.value,s.readings.map(({id:_id,...r})=>r)]);
+    const key=reading.id?JSON.stringify([legacyId,'record',reading.id]):legacyId;
     const context=s.readings.filter(r=>r!==reading).map(r=>r.label+': '+r.value).join('; ');
-    result.push({id,label:reading.label+', '+match[2],context,preferred:false,points:[{key:id,row:1,reference:value,condition:context||'Условия см. на стенде'}]});
+    // Keep the series family, but bind an observed real value to its actual
+    // recorded attempt. Old positional values can only be unverified hints.
+    result.push({id:legacyId,label:reading.label+', '+match[2],context,preferred:false,points:[{key,...(key!==legacyId?{legacyKey:legacyId}:{}),row:1,reference:value,condition:context||'Условия см. на стенде'}]});
   }
   return result;
 }

@@ -31,10 +31,10 @@ const HIDDEN_WORK_EV = 2.4;
 
 export const PhotoelectricLab: React.FC = () => {
   const [mode, setMode] = useSavedLabState<LabMode>('photoelectric','mode','free',draftSchemas.mode);
-  const [wavelengthNm, setWavelengthNm] = useSavedLabState<number>('photoelectric','wavelengthNm',400,draftSchemas.wavelengthNm);
+  const [freeWavelengthNm, setWavelengthNm] = useSavedLabState<number>('photoelectric','wavelengthNm',400,draftSchemas.wavelengthNm);
   const [wavelengthDraft, setWavelengthDraft] = useState<string | null>(null);
   const [workFunctionEv, setWorkFunctionEv] = useSavedLabState<number>('photoelectric','workFunctionEv',2.3,draftSchemas.workFunctionEv);
-  const [intensityPct, setIntensityPct] = useSavedLabState<number>('photoelectric','intensityPct',70,draftSchemas.intensityPct);
+  const [freeIntensityPct, setIntensityPct] = useSavedLabState<number>('photoelectric','intensityPct',70,draftSchemas.intensityPct);
   const [voltageV, setVoltageV] = useSavedLabState<number>('photoelectric','voltageV',1.5,draftSchemas.voltageV);
 
   const [showVectors, setShowVectors] = useState<boolean>(true);
@@ -42,6 +42,10 @@ export const PhotoelectricLab: React.FC = () => {
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [legacyRecords] = useSavedLabState<PhotoRecord[]>('photoelectric','records',[],draftSchemas.records);
 
+  // These are prescribed apparatus settings for the guided task. They
+  // cannot depend on separately restored/free-mode fields.
+  const wavelengthNm=mode==='labwork'?360:freeWavelengthNm;
+  const intensityPct=mode==='labwork'?80:freeIntensityPct;
   const effectiveWork = mode === 'labwork' ? HIDDEN_WORK_EV : workFunctionEv;
   const params = {
     wavelengthNm,
@@ -91,11 +95,7 @@ export const PhotoelectricLab: React.FC = () => {
               setRecords(prev=>[...prev]);
               setMode(m);
               setWavelengthDraft(null);
-              if (m === 'labwork') {
-                setWavelengthNm(360);
-                setVoltageV(0);
-                setIntensityPct(80);
-              }
+              if (m === 'labwork') setVoltageV(0);
             }}
             presets={mode==='free'?PHOTO_PRESETS:[]}
             onApplyPreset={handleApplyPreset}
@@ -117,9 +117,11 @@ export const PhotoelectricLab: React.FC = () => {
             }}
             onReset={() => {
               labAudio.playClick();
-              setWavelengthNm(mode==='labwork'?360:400);
-              setWorkFunctionEv(2.3);
-              setIntensityPct(mode==='labwork'?80:70);
+              if(mode==='free'){
+                setWavelengthNm(400);
+                setWorkFunctionEv(2.3);
+                setIntensityPct(70);
+              }
               setVoltageV(mode==='labwork'?0:1.5);
               clearCurrentSeries();
               setWavelengthDraft(null);

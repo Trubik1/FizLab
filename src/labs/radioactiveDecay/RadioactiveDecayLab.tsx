@@ -1,7 +1,7 @@
 import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { radioactiveDecay as draftSchemas } from '../../utils/generatedDraftSchemas';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Activity, Atom, Plus, Trash2, X, RotateCw } from 'lucide-react';
 import { DecayChamberView, sampleGrid } from './DecayChamber';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
@@ -44,7 +44,8 @@ const HIDDEN_HALF_LIFE_S = 6.0;
 
 export const RadioactiveDecayLab: React.FC = () => {
   const [mode, setMode] = useSavedLabState<LabMode>('radioactive-decay','mode','free',draftSchemas.mode);
-  const [initialCount, setInitialCount] = useSavedLabState<number>('radioactive-decay','initialCount',1024,draftSchemas.initialCount);
+  const [freeInitialCount, setInitialCount] = useSavedLabState<number>('radioactive-decay','initialCount',1024,draftSchemas.initialCount);
+  const initialCount=mode==='labwork'?1024:freeInitialCount;
   const [halfLifeS, setHalfLifeS] = useSavedLabState<number>('radioactive-decay','halfLifeS',4.0,draftSchemas.halfLifeS);
   const [seed, setSeed] = useSavedLabState<number>('radioactive-decay','seed',42,draftSchemas.seed);
   const [showVectors, setShowVectors] = useState<boolean>(true);
@@ -64,6 +65,8 @@ export const RadioactiveDecayLab: React.FC = () => {
 
   const capacityReached=!journalHasRoom(records);
   const effectiveT = mode === 'labwork' ? HIDDEN_HALF_LIFE_S : halfLifeS;
+  const sampleKey=[mode,initialCount,effectiveT,seed].join('|');
+  const liveSampleKey=useRef(sampleKey);
   const [firstDecayTimes] = useState(() => generateDecayTimes(initialCount, effectiveT, seed));
   const decayTimesRef = useRef<Float32Array>(firstDecayTimes);
   const timeRef = useRef<number>(0);
@@ -73,7 +76,8 @@ export const RadioactiveDecayLab: React.FC = () => {
   const confirmNewSample=()=>records.length===0&&halfObservation===null ||
     window.confirm('Изменение параметров начнёт новую серию и очистит её текущие записи. Продолжить?');
 
-  const resetSample = (count: number, tHalf: number, nextSeed: number): void => {
+  const restartClock = useCallback((count: number, tHalf: number, nextSeed: number, nextMode:LabMode): void => {
+    liveSampleKey.current=[nextMode,count,tHalf,nextSeed].join('|');
     decayTimesRef.current = generateDecayTimes(count, tHalf, nextSeed);
     timeRef.current = 0;
     setSimTimeS(0);
@@ -82,6 +86,19 @@ export const RadioactiveDecayLab: React.FC = () => {
     lastSampleRef.current = 0;
     halfReachedRef.current = false;
     setHalfTime(null);
+  },[]);
+
+  // The saved controls can be refreshed by a second browser tab (or by
+  // reactivating a hidden lab). Rebind the *model*, not just its labels.
+  // This resets local animation/clock only; the journal belongs to storage.
+  useLayoutEffect(()=>{
+    if(liveSampleKey.current===sampleKey)return;
+    restartClock(initialCount,effectiveT,seed,mode);
+    setIsPaused(true);
+  },[sampleKey,initialCount,effectiveT,seed,mode,restartClock]);
+
+  const resetSample = (count: number, tHalf: number, nextSeed: number, nextMode:LabMode=mode):void=>{
+    restartClock(count,tHalf,nextSeed,nextMode);
     setHalfObservation(null);
     setRecords([]);
   };
@@ -184,7 +201,7 @@ export const RadioactiveDecayLab: React.FC = () => {
     setInitialCount(nextCnt);
     const nextSeed = seed + 1;
     setSeed(nextSeed);
-    resetSample(nextCnt, 4.0, nextSeed);
+    resetSample(nextCnt, 4.0, nextSeed,'free');
   };
 
   const lambda = decayConstant(effectiveT);
@@ -203,11 +220,10 @@ export const RadioactiveDecayLab: React.FC = () => {
               labAudio.playClick();
               setMode(m);
               if (m === 'labwork') {
-                setInitialCount(1024);
                 setIsPaused(true);
-                resetSample(1024, HIDDEN_HALF_LIFE_S, seed);
+                resetSample(1024, HIDDEN_HALF_LIFE_S, seed,'labwork');
               } else {
-                resetSample(initialCount, halfLifeS, seed);
+                resetSample(freeInitialCount, halfLifeS, seed,'free');
               }
             }}
             presets={DECAY_PRESETS}

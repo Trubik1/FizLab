@@ -4,7 +4,7 @@ export const ENHANCEMENT_MIN = 1.85;
 export const CANCELLATION_MAX = .20;
 export const START_PROBE: Point = { x: 120, y: 51 };
 export type Finding = 'enhancement' | 'cancellation';
-export interface ProbeReading { point: Point; amplitude: number; delta: number; wavelength: number }
+export interface ProbeReading { point: Point; amplitude: number; delta: number; wavelength: number; id?: string }
 
 export function measureInterference(params: WaveParams, point: Point): ProbeReading | null {
   if (params.mode !== 'double' || !Number.isFinite(point.x) || !Number.isFinite(point.y) ||

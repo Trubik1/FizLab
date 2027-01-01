@@ -1,5 +1,7 @@
 import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
+import { freshObservationId } from '../classical/observationId';
+import type { DraftSchema } from '../../utils/savedLabStorage';
 import { young as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React,{useEffect,useRef,useState} from 'react';
 import { Activity,Focus,Plus,RotateCcw,Trash2,X } from 'lucide-react';
@@ -20,7 +22,9 @@ const PRESETS:LabPreset[]=[
   {id:'wide',label:'Редкие полосы',description:'650 нм, d = 0,15 мм, L = 2 м'},
 ];
 const CASES:Record<string,YoungParams>={green:DEFAULT,red:{...DEFAULT,wavelengthNm:650},close:{wavelengthNm:480,separationMm:.45,distanceM:.6},wide:{wavelengthNm:650,separationMm:.15,distanceM:2}};
-type RecordRow={order:number;xMm:number;intensity:number};
+type RecordRow={id?:string;order:number;xMm:number;intensity:number};
+const rowSchema:DraftSchema={object:{...draftSchemas.recordsByMode.object.free.array.object,id:'string'},optional:['id']};
+const recordsSchema:DraftSchema={object:{free:{array:rowSchema},labwork:{array:rowSchema}}};
 const fmt=(v:number,n=2)=>v.toFixed(n);
 const clampX=(x:number,range:number)=>Math.round(Math.max(-range,Math.min(range,x))*100)/100;
 
@@ -100,7 +104,7 @@ export const YoungLab:React.FC=()=>{
   const [range,setRange]=useSavedLabState('young','range',15,draftSchemas.range);
   const [xMm,setXmm]=useSavedLabState('young','xMm',0,draftSchemas.xMm);
   const [order,setOrder]=useSavedLabState('young','order',0,draftSchemas.order);
-  const [recordsByMode,setRecordsByMode]=useSavedLabState<Record<LabMode,RecordRow[]>>('young','recordsByMode',{free:[],labwork:[]},draftSchemas.recordsByMode);
+  const [recordsByMode,setRecordsByMode]=useSavedLabState<Record<LabMode,RecordRow[]>>('young','recordsByMode',{free:[],labwork:[]},recordsSchema);
   const records=recordsByMode[mode];
   function setRecords(update:RecordRow[]|((rows:RecordRow[])=>RecordRow[])) {
     setRecordsByMode(prev=>({...prev,[mode]:typeof update==='function'?update(prev[mode]):update}));
@@ -141,7 +145,7 @@ export const YoungLab:React.FC=()=>{
       setMessage({good:false,text:'Визир не совпадает со светлой полосой выбранного номера. Проверьте номер от центрального максимума (m = 0).'});return;
     }
     labAudio.playRecord();
-    setRecords(prev=>[...prev.filter(row=>row.order!==order),{order,xMm,intensity:I}].sort((a,b)=>a.order-b.order));
+    setRecords(prev=>[...prev.filter(row=>row.order!==order),{id:freshObservationId(),order,xMm,intensity:I}].sort((a,b)=>a.order-b.order));
     setMessage({good:true,text:`Положение полосы m = ${order} записано: ${fmt(xMm)} мм.`});
   }
   return <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -234,7 +238,7 @@ export const YoungLab:React.FC=()=>{
         </div>
         <div className="overflow-x-auto"><MeasurementTable labId="young" mode={mode} recordCount={records.length} contextLabel={`d = ${params.separationMm} мм; L = ${params.distanceM} м`} className="w-full text-left text-xs tabular-nums">
           <thead className="text-slate-600"><tr className="border-b border-slate-200"><th className="py-2">m</th><th>x, мм</th><th>I/I₀</th><th><span className="sr-only">Удаление</span></th></tr></thead>
-          <tbody>{records.map(row=><tr data-measurement-row="true" key={row.order} className="border-b border-slate-100"><td className="py-2">{row.order}</td><td>{fmt(row.xMm)}</td><td>{row.intensity.toFixed(3)}</td><td><button type="button" aria-label={`Удалить замер m = ${row.order}`} onClick={()=>setRecords(prev=>prev.filter(r=>r.order!==row.order))} className="rounded p-1 text-slate-600 hover:bg-slate-100"><X className="size-3.5"/></button></td></tr>)}</tbody>
+          <tbody>{records.map(row=><tr data-measurement-row="true" data-measurement-id={row.id} key={row.order} className="border-b border-slate-100"><td className="py-2">{row.order}</td><td>{fmt(row.xMm)}</td><td>{row.intensity.toFixed(3)}</td><td><button type="button" aria-label={`Удалить замер m = ${row.order}`} onClick={()=>setRecords(prev=>prev.filter(r=>r.order!==row.order))} className="rounded p-1 text-slate-600 hover:bg-slate-100"><X className="size-3.5"/></button></td></tr>)}</tbody>
         </MeasurementTable></div>
         {!records.length&&<p className="py-3 text-xs text-slate-600">Пока нет замеров — воспользуйтесь визиром на экране.</p>}
         {records.length>1&&<p className="mt-2 text-xs text-slate-600">Между крайними замерами: {xSpan} интервалов. Координаты записаны в миллиметрах.</p>}

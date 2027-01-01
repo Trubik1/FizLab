@@ -135,7 +135,7 @@ function ReportDialog({snapshot,onClose}:{snapshot:LabReportSnapshot;onClose:()=
       {saved===false&&<button type="button" className="fizlab-report-clear" onClick={()=>editDraft({})}>Повторить сохранение текста</button>}
       {previous&&<details ref={archiveRef} className="fizlab-report-archive">
         <summary>Текст предыдущих черновиков ({archived.length})</summary>
-        <p>Это текст к другим замерам. Он не будет автоматически перенесён в текущий отчёт. Сверьте условия, прежде чем использовать его снова.</p>
+        <p>Это текст предыдущих попыток или старого формата без идентификатора. Он не переносится автоматически. Сверьте замеры и условия, прежде чем использовать его снова.</p>
         <label>Выбрать черновик
           <select value={archiveIndex} onChange={e=>setArchiveIndex(Number(e.target.value))}>
             {archived.map((entry,i)=><option key={entry.key} value={i}>{i+1}. {entry.savedAt?new Date(entry.savedAt).toLocaleString('ru-RU'):'Без даты'}</option>)}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadReportDraft,mergeReportDraft,saveReportDraft,reportEvidence,reportDraftKey } from '../src/components/common/reportDraft.ts';
+import { archivedReportTexts,loadReportDraft,mergeReportDraft,saveReportDraft,reportEvidence,reportDraftKey } from '../src/components/common/reportDraft.ts';
 import { modeChangeMayDiscard, presetMayDiscard, hasRecordedWork, isClearMeasurementsAction, shouldConfirmMeasurementClear } from '../src/components/common/protectMeasurements.ts';
 const snapshot={meta:{id:'lever'},mode:'labwork',goal:'Равновесие',formula:'M=mgl',tables:[{rows:[['3','0,4','Равновесие']]}],readings:[],answers:[],recordedCount:1,accepted:false};
 const storage=()=>{const state=new Map();return {getItem:key=>state.get(key)??null,setItem:(key,value)=>state.set(key,value),removeItem:key=>state.delete(key)}};
@@ -101,10 +101,13 @@ test('explicit clear-table buttons require confirmation only for a nonempty reco
  assert.equal(shouldConfirmMeasurementClear({querySelector:()=>null},'Очистить таблицу'),false);
  assert.equal(shouldConfirmMeasurementClear({querySelector:()=>({})},'Удалить замер'),false);
 });
-test('adding record IDs for comparison does not hide an existing report draft',()=>{
- const local=storage(),draft={name:'Ученик',calculation:'Расчёт',conclusion:'Вывод'};
+test('adding record IDs preserves earlier report text as an unverified archive, not a new attached attempt',()=>{
+ const map=new Map(),local={get length(){return map.size},key:i=>[...map.keys()][i]??null,getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)},draft={name:'Ученик',calculation:'Расчёт',conclusion:'Вывод'};
  assert.equal(saveReportDraft(snapshot,draft,local),true);
  const withIds={...snapshot,tables:[{...snapshot.tables[0],rowIds:['100']}]};
  assert.equal(reportEvidence(withIds),reportEvidence(snapshot));
- assert.deepEqual(loadReportDraft(withIds,local),draft);
+ assert.notEqual(reportDraftKey(withIds),reportDraftKey(snapshot));
+ assert.equal(loadReportDraft(withIds,local).name,'');
+ const archived=archivedReportTexts(withIds,local);assert.equal(archived.length,1);assert.deepEqual(archived[0].draft,draft);
+ assert.match(archived[0].summary,/идентификатор попытки не записан/);
 });

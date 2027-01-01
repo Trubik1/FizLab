@@ -2,6 +2,7 @@ import { useScopedSavedLabState } from '../../utils/useSavedLabState';
 import type { DraftSchema } from '../../utils/savedLabStorage';
 import type { WaveParams } from './wavePhysics';
 import { useState } from 'react';
+import { freshObservationId } from '../classical/observationId';
 import { createPortal } from 'react-dom';
 import { CheckCircle2, Circle } from 'lucide-react';
 import { measureInterference, classifyReading, completedFindings, recordFinding, type Findings, type Finding, type ProbeReading } from './waveChallenge';
@@ -15,8 +16,8 @@ const questions = [
 const names: Record<Finding, string> = { enhancement: 'Усиление', cancellation: 'Гашение' };
 
 export function WaveChallenge({ reading, onPlaceProbe, contextKey, params, measurementHost }: { reading: ProbeReading | null; onPlaceProbe: () => void; contextKey:string; params:WaveParams; measurementHost:HTMLDivElement|null }) {
-  const readingSchema={object:{point:{object:{x:{number:[0,240]},y:{number:[0,140]}}},amplitude:{number:[0,2.01]},delta:{number:[0,300]},wavelength:{number:[8,34]}}} satisfies DraftSchema;
-  const [findings, setFindings] = useScopedSavedLabState<Findings>('wave-interference','findings',contextKey,{}, {object:{enhancement:readingSchema,cancellation:readingSchema},optional:['enhancement','cancellation']},saved=>{let verified:Findings={};for(const kind of ['enhancement','cancellation'] as const){const row=saved[kind];const actual=row?measureInterference(params,row.point):null;if(actual&&classifyReading(actual)===kind)verified=recordFinding(verified,actual);}return verified;});
+  const readingSchema={object:{point:{object:{x:{number:[0,240]},y:{number:[0,140]}}},amplitude:{number:[0,2.01]},delta:{number:[0,300]},wavelength:{number:[8,34]},id:'string'},optional:['id']} satisfies DraftSchema;
+  const [findings, setFindings] = useScopedSavedLabState<Findings>('wave-interference','findings',contextKey,{}, {object:{enhancement:readingSchema,cancellation:readingSchema},optional:['enhancement','cancellation']},saved=>{let verified:Findings={};for(const kind of ['enhancement','cancellation'] as const){const row=saved[kind];const actual=row?measureInterference(params,row.point):null;if(actual&&classifyReading(actual)===kind)verified=recordFinding(verified,{...actual,...(row?.id?{id:row.id}:{})});}return verified;});
   const [message,setMessage] = useState('');
   const [answer,setAnswer] = useScopedSavedLabState<number|null>('wave-interference','answer',contextKey,null,{anyOf:['null',{number:[0,2],integer:true}]});
   const completed = completedFindings(findings);
@@ -26,7 +27,8 @@ export function WaveChallenge({ reading, onPlaceProbe, contextKey, params, measu
     if(!reading) return;
     const type=classifyReading(reading);
     if(!type){setMessage('Ищите AΣ/A около 0 или 2.');return;}
-    setFindings(prev=>recordFinding(prev,reading));
+    const observation={...reading,id:freshObservationId()};
+    setFindings(prev=>recordFinding(prev,observation));
     setMessage(type==='enhancement'?'Записано усиление.':'Записано гашение.');
   };
   return <section data-workspace-task data-workspace-goal="Найдите места усиления и гашения волн." data-workspace-next={next} className="space-y-3 border-t border-slate-200 bg-white p-3 text-xs sm:p-4" aria-label="Мини-опыт: интерференция">
@@ -50,7 +52,7 @@ export function WaveChallenge({ reading, onPlaceProbe, contextKey, params, measu
     <div className="space-y-1.5">
       {(['enhancement','cancellation'] as const).map(kind=>{
         const finding=findings[kind];
-        return <div key={kind} data-wave-finding={kind} data-automatic-step={kind==='enhancement'?1:2} data-completed={Boolean(finding)} className="flex items-start gap-2 rounded-lg border border-slate-200 p-2.5">
+        return <div key={kind} data-wave-finding={kind} data-measurement-id={finding?.id} data-automatic-step={kind==='enhancement'?1:2} data-completed={Boolean(finding)} className="flex items-start gap-2 rounded-lg border border-slate-200 p-2.5">
           {finding?<CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-700"/>:<Circle className="mt-0.5 size-4 shrink-0 text-slate-400"/>}
           <div className="min-w-0 flex-1"><p className="font-semibold text-slate-900">{names[kind]} <span className="font-normal text-slate-600">· {kind==='enhancement'?'AΣ/A ≥ 1,85':'AΣ/A ≤ 0,20'}</span></p>
             {finding&&<p className="mt-1 tabular-nums text-slate-700">AΣ/A = {fmt(finding.amplitude)}; Δr = {fmt(finding.delta)} см · Δr/λ = {fmt(finding.delta/finding.wavelength)}</p>}

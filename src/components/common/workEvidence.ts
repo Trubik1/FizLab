@@ -11,7 +11,7 @@ export function workEvidence(labId:string,tables:readonly ReportTable[],readings
     stableReportHeaders(labId,t.headers),t.context??'',
     t.rows.map((row,i)=>JSON.stringify([t.rowIds?.[i]??null,row])).sort(),
   ])).sort();
-  const observations=readings.map(r=>JSON.stringify([r.label,r.value])).sort();
+  const observations=readings.map(r=>JSON.stringify(r.id?[r.label,r.value,r.id]:[r.label,r.value])).sort();
   const serialized=JSON.stringify([journals,observations]);
   const chunks:string[]=[];
   for(let i=0;i<serialized.length;i+=1000)chunks.push(serialized.slice(i,i+1000));

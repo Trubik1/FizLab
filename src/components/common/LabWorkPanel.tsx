@@ -179,6 +179,7 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
             id={inputId}
             data-report-student-answer
             type="text"
+            maxLength={2048}
             inputMode="decimal"
             placeholder="Введите результат"
             value={studentInput}

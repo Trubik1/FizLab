@@ -11,7 +11,7 @@ export interface ReportMeta {
   subtitle: string;
 }
 export interface ReportTable { title: string; headers: string[]; rows: string[][]; context?: string; rowIds?: (string|null)[] }
-export interface ReportReading { label: string; value: string }
+export interface ReportReading { label: string; value: string; id?: string }
 export interface ReportAnswer extends ReportReading { verification: 'accepted' | 'unchecked' | 'incorrect' }
 export interface LabReportSnapshot {
   meta: ReportMeta;
@@ -121,31 +121,39 @@ export function recordedReportTable(table: HTMLTableElement, pendulum = false): 
  * other paragraphs are copied. The fallback wording is public on the screen. */
 export function specificReportReadings(root: HTMLElement, id: string, mode: LabReportSnapshot['mode']): ReportReading[] {
   const readings: ReportReading[]=[];
-  const exactPrefix=(selector:string,pattern:RegExp)=>[...root.querySelectorAll<HTMLElement>(selector)].filter(visible).map(text).find(t=>pattern.test(t));
+  const exactNote=(selector:string,pattern:RegExp)=>[...root.querySelectorAll<HTMLElement>(selector)].filter(visible).find(node=>pattern.test(text(node)));
+  const add=(node:HTMLElement|undefined,label:string,value:string)=>{
+    const identity=node?.dataset?.measurementId;
+    readings.push({label,value,...(identity?{id:identity}:{})});
+  };
   if(mode==='labwork' && id==='humidity'){
-    const match=exactPrefix('p',/^Зафиксирована пара:/)?.match(/^Зафиксирована пара: сухое зеркало ([−-]?\d+(?:[.,]\d+)?) °C, первые капли ([−-]?\d+(?:[.,]\d+)?) °C\./);
-    if(match){readings.push({label:'Сухое зеркало',value:match[1]+' °C'},{label:'Первые капли',value:match[2]+' °C'});}
+    const note=exactNote('p',/^Зафиксирована пара:/);
+    const match=text(note).match(/^Зафиксирована пара: сухое зеркало ([−-]?\d+(?:[.,]\d+)?) °C, первые капли ([−-]?\d+(?:[.,]\d+)?) °C\./);
+    if(match){add(note,'Сухое зеркало',match[1]+' °C');add(note,'Первые капли',match[2]+' °C');}
   } else if(mode==='labwork'&&id==='spectra'){
-    const match=exactPrefix('span',/^Измерено: ≈ \d+/)?.match(/^Измерено: ≈ (\d+(?:[.,]\d+)?) нм\./);
+    const note=exactNote('span',/^Измерено: ≈ \d+/);
+    const match=text(note).match(/^Измерено: ≈ (\d+(?:[.,]\d+)?) нм\./);
     if(match){
-      readings.push({label:'Линия водорода (спектроскоп)',value:'≈ '+match[1]+' нм'});
-      const levels=exactPrefix('span',/^Измерено: ≈ \d+/)?.match(/Переход n = (\d+) → (\d+)\./);
-      if(levels)readings.push({label:'Переход электрона',value:levels[1]+' → '+levels[2]});
+      add(note,'Линия водорода (спектроскоп)','≈ '+match[1]+' нм');
+      const levels=text(note).match(/Переход n = (\d+) → (\d+)\./);
+      if(levels)add(note,'Переход электрона',levels[1]+' → '+levels[2]);
     }
   } else if(mode==='labwork'&&id==='eclipses'){
-    const match=exactPrefix('p',/^Перекрываются:/)?.match(/^Перекрываются: (—|\d+(?:[.,]\d+)?°) · разошлись: (—|\d+(?:[.,]\d+)?°)$/);
-    if(match){if(match[1]!=='—')readings.push({label:'Диски перекрываются',value:match[1]});if(match[2]!=='—')readings.push({label:'Диски разошлись',value:match[2]});}
+    const note=exactNote('p',/^Перекрываются:/);
+    const match=text(note).match(/^Перекрываются: (—|\d+(?:[.,]\d+)?°) · разошлись: (—|\d+(?:[.,]\d+)?°)$/);
+    if(match){if(match[1]!=='—')add(note,'Диски перекрываются',match[1]);if(match[2]!=='—')add(note,'Диски разошлись',match[2]);}
   } else if(mode==='mini'&&id==='wave-interference'){
     for(const node of root.querySelectorAll<HTMLElement>('[data-wave-finding]')){
       const value=[...node.querySelectorAll('p')].map(text).find(t=>/^AΣ\/A = [\d.,]+; Δr = [\d.,]+ см · Δr\/λ = [\d.,]+$/.test(t));
-      if(value)readings.push({label:node.dataset.waveFinding==='enhancement'?'Усиление':'Гашение',value});
+      if(value)add(node,node.dataset.waveFinding==='enhancement'?'Усиление':'Гашение',value);
     }
   }
   // The radioactive-decay panel also permits a separate, recorded half-life
   // observation. Deliberately omit the theoretical reference printed beside it.
   if(mode==='labwork'&&id==='radioactive-decay'){
-    const match=exactPrefix('p',/^Зафиксированный отсчёт этой случайной серии:/)?.match(/^Зафиксированный отсчёт этой случайной серии: (\d+(?:[.,]\d+)?) с\./);
-    if(match)readings.push({label:'Зафиксированный отсчёт полураспада',value:match[1]+' с'});
+    const note=exactNote('p',/^Зафиксированный отсчёт этой случайной серии:/);
+    const match=text(note).match(/^Зафиксированный отсчёт этой случайной серии: (\d+(?:[.,]\d+)?) с\./);
+    if(match)add(note,'Зафиксированный отсчёт полураспада',match[1]+' с');
   }
   return readings;
 }
@@ -164,8 +172,17 @@ function studentAnswers(root: HTMLElement, mode: LabReportSnapshot['mode'], id: 
     if(form){
       const result=text(form.querySelector('[role="status"]'));
       const passed=result.includes('Обе длины волн и снятые отсчёты согласуются');
-      for(const field of form.querySelectorAll<HTMLInputElement>('input[type="text"]')){
-        const value=tidy(field.value);if(value)answers.push({label:text(field.closest('label')),value,verification:passed?'accepted':result?'incorrect':'unchecked'});
+      const tagged=[...form.querySelectorAll<HTMLInputElement>('input[data-diffraction-answer]')];
+      const fields=tagged.length?tagged:[...form.querySelectorAll<HTMLInputElement>('input[type="text"]')];
+      for(const [index,field] of fields.entries()){
+        const value=tidy(field.value);if(!value)continue;
+        // A correct calculation of one edge does not imply correctness of
+        // the other. The separate missing-observation marker blocks overall
+        // acceptance when the recorded reticles did not match the spectrum.
+        const status=field.dataset?.reportVerification;
+        const oldAccepted=passed||result.includes(index===0?'Фиолетовая граница: верно.':'Красная граница: верно.');
+        const verification=status?status==='ok'?'accepted':status==='unchecked'?'unchecked':'incorrect':oldAccepted?'accepted':result?'incorrect':'unchecked';
+        answers.push({label:text(field.closest('label')),value,verification});
       }
     }
   } else if(id==='wave-interference'){
@@ -186,7 +203,7 @@ export function snapshotLabReport(root:HTMLElement, meta:ReportMeta, now = new D
   const readings=specificReportReadings(experience,meta.id,mode);
   const recordedCount=tables.reduce((sum,t)=>sum+t.rows.length,0)+readings.filter(r=>r.label!=='Переход электрона').length;
   const answers=studentAnswers(experience,mode,meta.id);
-  const answerAccepted=answers.length>0&&answers.every(a=>a.verification==='accepted');
+  const answerAccepted=answers.length>0&&(meta.id!=='diffraction'||answers.length===2)&&answers.every(a=>a.verification==='accepted');
   const standard=experience.querySelector<HTMLElement>('[data-workspace-task]');
   let goal=mode!=='free'?standard?.dataset.workspaceGoal??'':'';
   if(!goal&&mode==='labwork'){
@@ -318,11 +335,18 @@ export function suggestedCalculation(s:LabReportSnapshot):string {
     case 'diffraction':{
       const d=numeric(t?.context?.match(/\bd\s*=\s*([\d.,]+)\s*нм/)?.[1]);if(d===null)return '';
       const lines:string[]=[],byColor:Record<string,number[]>={};
+      const compact=rows.length>10;
       for(const row of rows){const L=cell(row,0),x=cell(row,4),m=numeric(row[1]?.split('/')[0]),color=row[1]?.split('/')[1]?.trim();if(L===null||x===null||m===null||m<=0||L<=0||!color)return '';
-        const lam=d*x/(m*Math.hypot(L,x));(byColor[color]??=[]).push(lam);
-        lines.push(`L = ${fmt(L)} см, ${color}: λ = ${fmt(d)} · ${fmt(x)}/(${fmt(m)} · √(${fmt(L)}² + ${fmt(x)}²)) ≈ ${fmt(lam,1)} нм.`);
+        const lam=d*x/(m*Math.hypot(L,x));const samples=byColor[color]??=[];
+        // A 62-row school journal formerly produced an over-4000-character
+        // default calculation, exceeding the report's 3000-char save limit.
+        // Show worked examples, keep every row in the table and every reading
+        // in the actual average.
+        if(!compact||samples.length<2)lines.push(`L = ${fmt(L)} см, ${color}: λ = ${fmt(d)} · ${fmt(x)}/(${fmt(m)} · √(${fmt(L)}² + ${fmt(x)}²)) ≈ ${fmt(lam,1)} нм.`);
+        samples.push(lam);
       }
-      for(const [color,v] of Object.entries(byColor))lines.push(`Среднее (${color}) ≈ ${fmt(v.reduce((a,b)=>a+b,0)/v.length,1)} нм.`);
+      if(compact)lines.push('Показаны примеры для каждого края. Остальные замеры — в таблице; они также входят в средние.');
+      for(const [color,v] of Object.entries(byColor))lines.push(`Среднее (${color}) по ${v.length} замерам ≈ ${fmt(v.reduce((a,b)=>a+b,0)/v.length,1)} нм.`);
       return lines.join('\n');
     }
     case 'polarization':{

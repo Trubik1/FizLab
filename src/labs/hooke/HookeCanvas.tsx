@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import {
   computeHookeForces,
+  hookeVectorLengths,
   type HookeForces,
   type HookeParams,
   type HookeState,
@@ -46,7 +47,7 @@ function drawArrow(
   pillY: number
 ): void {
   if (Math.abs(y2 - y1) < 5) return;
-  const headLen = 9;
+  const headLen = Math.min(9, Math.abs(y2-y1)*0.62);
   const angle = Math.atan2(y2 - y1, x2 - x1);
 
   ctx.save();
@@ -468,7 +469,7 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
 
       // Weight block
       const massX = centerX - massW / 2;
-      const massY = springBottomY + 10;
+      const massY = state.isBroken ? baseY - massH - 2 : springBottomY + 10;
 
       // Exactly overlay the visible block; only this handle has touch-action:none.
       // The laboratory background can still be scrolled vertically on a phone.
@@ -498,15 +499,19 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
 
       // Force Vectors — start cleanly at weight edges, pills placed outside ruler & weight
       if (showVectorsRef.current) {
-        const scale = 11;
-        const fgLen = Math.min(72, Math.max(18, forces.gravityN * scale));
-        const fgStart = massY + massH;
-        const fgEnd = Math.min(baseY - 6, fgStart + fgLen);
+        const floorLimit = baseY - 6;
+        const { gravityPx: fgLen, elasticPx: feLen } = hookeVectorLengths(
+          forces.gravityN, forces.elasticN, floorLimit - massY, massY - springTopY - 12);
+        // Near the floor, place the gravity vector beside the weight instead
+        // of clipping its end upwards through its origin.
+        const fgStart = Math.min(massY + massH, floorLimit - fgLen);
+        const fgX = fgStart < massY + massH - 1 ? massX + massW + 7 : centerX;
+        const fgEnd = fgStart + fgLen;
         drawArrow(
           ctx,
-          centerX,
+          fgX,
           fgStart,
-          centerX,
+          fgX,
           fgEnd,
           '#DC2626',
           `Fтяж = ${forces.gravityN.toFixed(2)} Н`,
@@ -514,9 +519,8 @@ export const HookeCanvas: React.FC<HookeCanvasProps> = ({
           Math.min(baseY - 26, fgStart + 8)
         );
         if (!state.isBroken && forces.elasticN > 0.1) {
-          const feLen = Math.min(72, forces.elasticN * scale);
           const feStart = massY;
-          const feEnd = Math.max(springTopY + 12, feStart - feLen);
+          const feEnd = feStart - feLen;
           const feLabel = `Fупр = ${forces.elasticN.toFixed(2)} Н`;
           ctx.font = '700 11.5px system-ui, -apple-system, sans-serif';
           const feW = ctx.measureText(feLabel).width + 14;

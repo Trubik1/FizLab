@@ -170,6 +170,7 @@ export const CircuitsLab: React.FC = () => {
           <div className="h-[340px] lg:h-[430px]">
             <CircuitsCanvas
               spatial={spatial}
+              interactionKey={JSON.stringify([mode,inputRevision,spatial,params])}
               params={params}
               metrics={metrics}
               showVectors={showVectors}

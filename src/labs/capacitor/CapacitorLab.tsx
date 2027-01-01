@@ -11,7 +11,7 @@ import { computeCapacitor } from '../../physics/capacitor';
 import { canWriteMeasurement, capacitorReadingPf, instrumentReading, MEASUREMENT_JOURNAL_LIMIT, writeMeasurement } from '../../physics/electrothermoMeasurements';
 import { labAudio } from '../../utils/sound';
 import { drawCapacitor3D } from '../electrical/scene3d';
-import { switchTapGesture } from '../electrical/switchTap';
+import { useSwitchTapGesture } from '../electrical/useSwitchTapGesture';
 import { ViewSwitch } from '../electrical/ViewSwitch';
 import { bench, casing, digitalMeter, fastener, groundedShadow, knife, path, poly, roundBox, shade, terminal, text, wire } from '../electrical/bench';
 import type { LabMode, LabPreset } from '../types';
@@ -42,6 +42,7 @@ const CAP_PRESETS: LabPreset[] = [
 export const CapacitorLab: React.FC = () => {
   const [mode, setMode] = useSavedLabState<LabMode>('capacitor','mode','free',draftSchemas.mode);
   const [spatial,setSpatial]=useState(true);
+  const [switchRevision,setSwitchRevision]=useState(0);
   const [freeArea, setAreaCm2] = useSavedLabState<number>('capacitor','freeArea',200,draftSchemas.freeArea);
   const [freeGap, setGapMm] = useSavedLabState<number>('capacitor','freeGap',1.0,draftSchemas.freeGap);
   const [freeEpsilon, setEpsilonR] = useSavedLabState<number>('capacitor','freeEpsilon',1.0,draftSchemas.freeEpsilon);
@@ -76,7 +77,7 @@ export const CapacitorLab: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hits=useRef<{x:number,y:number,radius:number}[]>([]);
 
-  const [gesture]=useState(switchTapGesture);
+  const gesture=useSwitchTapGesture(JSON.stringify([mode,switchRevision,spatial,areaCm2,gapMm,epsilonR,isConnected,sourceVoltageV,isolatedChargeNc]));
   const onSwitch=(e:React.PointerEvent<HTMLCanvasElement>)=>{
     if(mode==='labwork')return false;
     const rect=e.currentTarget.getBoundingClientRect();
@@ -217,6 +218,7 @@ export const CapacitorLab: React.FC = () => {
   const handleApplyPreset = (presetId: string): void => {
     labAudio.playClick();
     if (mode==='labwork') return;
+    setSwitchRevision(v=>v+1);
     if (presetId === 'air') {
       setAreaCm2(200);
       setGapMm(1.0);
@@ -253,7 +255,7 @@ export const CapacitorLab: React.FC = () => {
               labAudio.playClick();
               setShowField((v) => !v);
             }}
-            onReset={() => {clearSeries(); if (mode==='labwork') setLabGap(1); else handleApplyPreset('air');setShowField(true);}}
+            onReset={() => {clearSeries(); if (mode==='labwork') {setSwitchRevision(v=>v+1);setLabGap(1);} else handleApplyPreset('air');setShowField(true);}}
           />
 
           <ViewSwitch spatial={spatial} onChange={setSpatial} hint="Вертикальные обкладки в 3D; зазор показан увеличенным."/>
