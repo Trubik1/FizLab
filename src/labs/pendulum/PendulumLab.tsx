@@ -1,8 +1,9 @@
+import { InstrumentNumber } from '../classical/InstrumentNumber';
 import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { pendulum as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useCallback, useRef, useState } from 'react';
-import { emptyMeasurement, measuredPeriod, registerCrossing, startMeasurement, stopMeasurement, tickMeasurement, TARGET_CYCLES, type PendulumRecord, type PendulumSetup, MAX_RELEASE_ANGLE_DEG, releaseAmplitudeDeg, knownPendulumAmplitude, validMeasurementSetup, samePendulumSetup, recordMatchesPendulumSetup, guidedPendulumReference } from '../../physics/pendulumMeasurement';
+import { emptyMeasurement, measuredPeriod, registerCrossing, startMeasurement, stopMeasurement, tickMeasurement, TARGET_CYCLES, type PendulumRecord, type PendulumMeasurement, type PendulumSetup, MAX_RELEASE_ANGLE_DEG, releaseAmplitudeDeg, knownPendulumAmplitude, validMeasurementSetup, samePendulumSetup, recordMatchesPendulumSetup, guidedPendulumReference } from '../../physics/pendulumMeasurement';
 import { Activity, Play, Plus, RotateCcw, Square, Timer, Trash2, X } from 'lucide-react';
 import { completeLabPeriod } from '../../physics/pendulumMeasurement';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
@@ -52,6 +53,8 @@ export const PendulumLab: React.FC = () => {
   const [chartView, setChartView] = useState<'angle' | 'energy'>('angle');
 
   const [measurement, setMeasurement] = useState(emptyMeasurement);
+  const [recordedRun,setRecordedRun]=useState<PendulumMeasurement|null>(null);
+  const alreadyRecorded=recordedRun===measurement;
   const [measurementSetup,setMeasurementSetup]=useState<PendulumSetup|null>(null);
   const setup={lengthM,massGrams,initialAngleDeg};
   const setupValid=validMeasurementSetup(setup,mode==='labwork');
@@ -134,7 +137,8 @@ export const PendulumLab: React.FC = () => {
   };
 
   const handleAddRecord = (): void => {
-    if (measuredT === null || !measurementSetup) return;
+    if (measuredT === null || !measurementSetup || alreadyRecorded) return;
+    setRecordedRun(measurement);
     labAudio.playRecord();
     setRecords((prev) => [
       {
@@ -192,6 +196,7 @@ export const PendulumLab: React.FC = () => {
             }}
           />
 
+          <p id="pendulum-drag-help" className="border-b border-slate-100 bg-slate-50 px-3 py-1.5 text-xs text-slate-600">Потяните груз или задайте угол ползунком. На клавиатуре Enter на грузе отпускает его с заданного угла.</p>
           <div className="min-h-[380px] flex-1 lg:min-h-[430px]">
             <PendulumCanvas
               params={params}
@@ -374,25 +379,15 @@ export const PendulumLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Длина нити l (м)</span>
-                <input aria-label="Длина нити, м"
-                  type="number"
-                  min={0.15}
-                  max={2.5}
-                  step={0.05}
-                  value={lengthM}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 0.15) { setLengthM(Math.min(v, 2.5)); resetMeasurement(); setSamples([]); }
-                  }}
-                  className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
-                />
+                <InstrumentNumber label="Длина нити, м" min={.15} max={2.5} step={.01} value={lengthM}
+                  onCommit={v=>{setLengthM(v);resetMeasurement();setSamples([]);}} />
               </div>
               <input aria-label="Длина нити, м"
                 type="range"
-                min={0.2}
-                max={2.0}
-                step={0.05}
-                value={Math.min(lengthM, 2.0)}
+                min={0.15}
+                max={2.5}
+                step={0.01}
+                value={lengthM}
                 onChange={(e) => { setLengthM(Number(e.target.value)); resetMeasurement(); setSamples([]); }}
                 className="h-2 w-full cursor-pointer accent-sky-600"
               />
@@ -401,25 +396,15 @@ export const PendulumLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Масса груза m (г)</span>
-                <input aria-label="Масса груза, г"
-                  type="number"
-                  min={20}
-                  max={2000}
-                  step={20}
-                  value={massGrams}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 20) { setMassGrams(Math.min(v, 2000)); resetMeasurement(); }
-                  }}
-                  className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700"
-                />
+                <InstrumentNumber label="Масса груза, г" min={20} max={2000} step={1} value={massGrams}
+                  onCommit={v=>{setMassGrams(v);resetMeasurement();}} className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700" />
               </div>
               <input aria-label="Масса груза, г"
                 type="range"
-                min={50}
-                max={1000}
-                step={25}
-                value={Math.min(massGrams, 1000)}
+                min={20}
+                max={2000}
+                step={1}
+                value={massGrams}
                 onChange={(e) => { setMassGrams(Number(e.target.value)); resetMeasurement(); }}
                 className="h-2 w-full cursor-pointer accent-emerald-600"
               />
@@ -492,7 +477,8 @@ export const PendulumLab: React.FC = () => {
               <button
                 type="button"
                 onClick={handleAddRecord}
-                disabled={measuredT === null}
+                disabled={measuredT === null || alreadyRecorded}
+                title={alreadyRecorded ? "Этот запуск уже записан. Новый отсчёт — кнопка «Старт»." : undefined}
                 className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -514,6 +500,7 @@ export const PendulumLab: React.FC = () => {
             </div>
           </div>
 
+          {alreadyRecorded&&<p className="mb-2 text-xs text-slate-600">Этот запуск уже записан. Для нового замера нажмите «Старт».</p>}
           <div className="overflow-x-auto">
             <MeasurementTable labId="pendulum" mode={mode} recordCount={records.length} contextLabel={mode==='labwork'?`Начальная амплитуда ${initialAngleDeg.toFixed(1)}°; проверка приближения малых углов (3–15°)`:'Начальная амплитуда записана в каждой строке; приближение малых углов применимо при 3–15°'} className="w-full text-left text-xs tabular-nums">
               <thead>

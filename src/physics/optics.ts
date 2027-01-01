@@ -112,3 +112,30 @@ export function focalSpreadCm(readings:readonly {dCm:number;bCm:number}[]):numbe
   const values=readings.map(r=>focusFromDistances(r.dCm,r.bCm));
   return Math.max(...values)-Math.min(...values);
 }
+
+/** Shared idealized instrument dimensions, in true centimetres. Screen size
+ * is a visualization choice, not a claim about any particular school kit. */
+export const OPTICS_LENS_RADIUS_CM = 12.5;
+export const OPTICS_SCREEN_HALF_HEIGHT_CM = 16;
+
+/** The two principal rays at the screen give a visual indication of blur.
+ * This is an illustrative projection, not a calibrated circle of confusion. */
+export function screenProjection(params:OpticsParams,result:OpticsResult) {
+  if(!result.isReal || result.imageHeightCm===null) return null;
+  const h=params.objectHeightCm,b=params.screenDistanceCm;
+  const rayParallel=h-h*b/result.focalLengthCm;
+  const rayCentre=-h*b/params.objectDistanceCm;
+  const tipCm=result.isFocusedOnScreen?result.imageHeightCm:(rayParallel+rayCentre)/2;
+  return {
+    tipCm,
+    raySeparationCm:Math.abs(rayParallel-rayCentre),
+    visibleTipCm:Math.max(-OPTICS_SCREEN_HALF_HEIGHT_CM,Math.min(OPTICS_SCREEN_HALF_HEIGHT_CM,tipCm)),
+    clipped:Math.abs(tipCm)>OPTICS_SCREEN_HALF_HEIGHT_CM,
+  };
+}
+
+/** Stable vertical scale: moving an object/screen never changes the actual
+ * object height or silently reveals the hidden theoretical image size. */
+export function diagramVerticalPixelsPerCm(height:number):number {
+  return Math.min(9,height*.27/OPTICS_SCREEN_HALF_HEIGHT_CM);
+}

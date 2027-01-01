@@ -42,15 +42,17 @@ export function App() {
   const activeLab = LAB_REGISTRY.find(lab => lab.id === activeLabId);
   const activeRef = useRef(activeLabId);
   const catalogScroll = useRef(0);
-  const lastOpened = useRef<string | null>(activeLabId);
+  const lastCatalogCard = useRef<string | null>(null);
   const mainRef = useRef<HTMLElement>(null);
   const routeChanged = useRef(false);
 
   const applyRoute = (id: string | null): void => {
     if (activeRef.current === id) return;
     menu.current?.close();
-    if (activeRef.current === null && id !== null) catalogScroll.current = window.scrollY;
-    if (id !== null) lastOpened.current = id;
+    if (activeRef.current === null && id !== null) {
+      catalogScroll.current = window.scrollY;
+      lastCatalogCard.current = id;
+    }
     activeRef.current = id;
     routeChanged.current = true;
     setRoute(prev => ({active:id, visited:id !== null && !prev.visited.includes(id) ? [...prev.visited,id] : prev.visited}));
@@ -79,8 +81,13 @@ export function App() {
       if(routeChanged.current)mainRef.current?.querySelector<HTMLElement>(`[data-lab="${activeLabId}"][data-active="true"] [data-workspace-heading]`)?.focus({preventScroll:true});
     } else {
       window.scrollTo(0,catalogScroll.current);
-      const card = mainRef.current?.querySelector<HTMLButtonElement>(`[data-catalog-card="${lastOpened.current ?? ''}"]`);
-      (card ?? mainRef.current?.querySelector<HTMLElement>('[data-catalog-heading]'))?.focus({preventScroll:true});
+      // Restore the card that actually opened the catalog visit, not the
+      // last experiment visited from the sidebar. Direct URLs have no prior
+      // catalog position: focus and show the experiment list instead.
+      const card = lastCatalogCard.current ? mainRef.current?.querySelector<HTMLButtonElement>(`[data-catalog-card="${lastCatalogCard.current}"]`) : undefined;
+      const target=card??mainRef.current?.querySelector<HTMLElement>('[data-catalog-heading]');
+      target?.focus({preventScroll:true});
+      target?.scrollIntoView({block:card?'nearest':'start',behavior:'instant'});
     }
     routeChanged.current = false;
   }, [activeLabId]);
@@ -109,7 +116,7 @@ export function App() {
     document.title = activeLab ? `${activeLab.title} · ФизЛаб` : 'ФизЛаб · Виртуальная лаборатория по физике';
   }, [activeLab]);
   const categories = [...new Set(LAB_REGISTRY.map(l=>l.category))];
-  const visibleLabs = LAB_REGISTRY.filter(l=>l.component && matchesCatalogSearch(query,[l.title,l.subtitle,l.category,l.grade]));
+  const visibleLabs = LAB_REGISTRY.filter(l=>l.component && matchesCatalogSearch(query,[l.title,l.shortTitle,l.subtitle,l.category,l.grade]));
 
   return (
     <div className={activeLab ? "workspace overflow-x-clip" : "min-h-svh w-full overflow-x-clip"}>

@@ -1,3 +1,4 @@
+import { InstrumentNumber } from '../classical/InstrumentNumber';
 import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { archimedes as draftSchemas } from '../../utils/generatedDraftSchemas';
@@ -31,29 +32,6 @@ interface ArchimedesRecord {
   gravityN: number;
   buoyancyN: number;
   dynamometerN: number;
-}
-
-/** The learner must be able to type e.g. 120 without rejecting the initial
- * "1". Only complete values within the apparatus range reach the model. */
-function ApparatusNumber({ label, value, min, max, change }: {
-  label: string; value: number; min: number; max: number; change: (n: number) => void;
-}) {
-  const [draft, setDraft] = useState<string | null>(null);
-  return <input type="number" aria-label={label} min={min} max={max} step={1}
-    value={draft ?? value}
-    onChange={event => {
-      const raw = event.target.value;
-      setDraft(raw);
-      const n = event.target.valueAsNumber;
-      if (Number.isInteger(n) && n >= min && n <= max) change(n);
-    }}
-    onBlur={event => {
-      const n = event.currentTarget.valueAsNumber;
-      if (Number.isFinite(n)) change(Math.max(min, Math.min(max, Math.round(n))));
-      setDraft(null);
-    }}
-    onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
-    className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right text-xs font-bold text-sky-700" />;
 }
 
 const ARCHIMEDES_PRESETS: LabPreset[] = [
@@ -379,8 +357,8 @@ export const ArchimedesLab: React.FC = () => {
             <div className="mb-3">
               <div className="mb-1 flex justify-between text-xs">
                 <span className="font-semibold text-slate-700">Плотность тела (кг/м³)</span>
-                <ApparatusNumber label="Плотность тела, кг/м³" min={100} max={15000}
-                  value={customDensity} change={setCustomDensity} />
+                <InstrumentNumber label="Плотность тела, кг/м³" min={100} max={15000}
+                  step={1} value={customDensity} onCommit={setCustomDensity} />
               </div>
               <input aria-label="Плотность тела, кг/м³"
                 type="range"
@@ -398,8 +376,8 @@ export const ArchimedesLab: React.FC = () => {
           <div className="mb-3">
             <div className="mb-1 flex justify-between text-xs">
               <span className="font-semibold text-slate-700">Объём тела V (см³)</span>
-              <ApparatusNumber label="Объём тела, см³" min={20} max={350}
-                value={bodyVolumeCm3} change={setBodyVolumeCm3} />
+              <InstrumentNumber label="Объём тела, см³" min={20} max={350}
+                step={1} value={bodyVolumeCm3} onCommit={setBodyVolumeCm3} />
             </div>
             <input
               type="range"

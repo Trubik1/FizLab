@@ -1,8 +1,10 @@
+import { freshObservationId } from '../classical/observationId';
+import type { DraftSchema } from '../../utils/savedLabStorage';
 import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { heatEngine as draftSchemas } from '../../utils/generatedDraftSchemas';
 import { PistonRig3D,thermoBackground,gradient,round } from '../thermoVisual';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Activity, Flame, Plus, Trash2 } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
@@ -13,6 +15,8 @@ import { measuredCycleEfficiency, type CycleReading } from '../../physics/electr
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 
+type CycleObservation=CycleReading & {id?:string};
+const recordsSchema:DraftSchema={array:{object:{...draftSchemas.recordedStates.array.object,id:'string'},optional:['id']}};
 const ENGINE_PRESETS: LabPreset[] = [
   {
     id: 'cycle',
@@ -39,7 +43,8 @@ export const HeatEngineLab: React.FC = () => {
 
   const metrics = computeHeatEngine({ moles, pMinKpa, pMaxKpa, vMinL, vMaxL });
   const inLabWork = mode === 'labwork';
-  const [recordedStates,setRecordedStates]=useSavedLabState<CycleReading[]>('heat-engine','recordedStates',[],draftSchemas.recordedStates);
+  const [recordedStates,setRecordedStates]=useSavedLabState<CycleObservation[]>('heat-engine','recordedStates',[],recordsSchema);
+  useLayoutEffect(()=>{if(recordedStates.some(r=>!r.id))setRecordedStates(prev=>prev.map(r=>r.id?r:{...r,id:freshObservationId()}));},[recordedStates,setRecordedStates]);
   const [activeCorner,setActiveCorner]=useState<number|null>(null);
   const measuredEfficiency=measuredCycleEfficiency(recordedStates);
   const eta = metrics.efficiencyPct;
@@ -255,9 +260,12 @@ export const HeatEngineLab: React.FC = () => {
     const corner=cycleStates.find(st=>st.number===activeCorner);
     if(!corner)return;
     labAudio.playRecord();
-    setRecordedStates(prev=>[...prev.filter(r=>r.number!==corner.number),corner].sort((a,b)=>a.number-b.number));
+    setRecordedStates(prev=>{
+      if(prev.some(r=>r.number===corner.number&&r.p===corner.p&&r.v===corner.v))return prev;
+      return [...prev.filter(r=>r.number!==corner.number),{...corner,id:freshObservationId()}].sort((a,b)=>a.number-b.number);
+    });
   };
-  const visibleStates=inLabWork?recordedStates:cycleStates;
+  const visibleStates:CycleObservation[]=inLabWork?recordedStates:cycleStates;
   const handleApplyPreset = (presetId: string): void => {
     labAudio.playClick();
     if (presetId === 'cycle') {
@@ -421,7 +429,7 @@ export const HeatEngineLab: React.FC = () => {
               <th className="py-1">№</th><th className="py-1">p, кПа</th><th className="py-1">V, л</th>
               <th className="py-1">T, K</th>
             </tr></thead>
-            <tbody>{visibleStates.map(st => <tr data-measurement-row={inLabWork} key={st.number} className="border-b border-slate-100">
+            <tbody>{visibleStates.map(st => <tr data-measurement-row={inLabWork} data-measurement-id={st.id} key={st.id??st.number} className="border-b border-slate-100">
               <td className="py-1">{st.number}</td><td>{st.p}</td><td>{st.v.toFixed(1)}</td><td>{(st.p * st.v / (moles * 8.314)).toFixed(1)}</td>
             </tr>)}</tbody>
           </MeasurementTable>

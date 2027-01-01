@@ -393,7 +393,7 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
       <canvas role="img" aria-label="Колебания груза на нити с положением равновесия и векторами сил"
         ref={canvasRef} className="block h-full w-full touch-pan-y" />
       <button type="button" ref={handleRef}
-        aria-label={`Груз маятника: отпустить с заданной амплитуды ${initialAngleDeg}°`}
+        aria-label={`Груз маятника: отпустить с заданной амплитуды ${initialAngleDeg}°`} aria-describedby="pendulum-drag-help"
         onPointerDown={handlePointerDown} onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp} onLostPointerCapture={handlePointerUp} onPointerCancel={handlePointerUp}
         onClick={event => {

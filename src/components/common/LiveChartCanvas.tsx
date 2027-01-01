@@ -67,24 +67,30 @@ function chartDescription(props: LiveChartProps): string {
 export const LiveChartCanvas: React.FC<LiveChartProps> = (props) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [width, setWidth] = useState(220);
+  const [width, setWidth] = useState(0);
+  const [visible, setVisible] = useState(false);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
     const resize = () => {
-      // A hidden Activity has zero width. Its previous canvas need not be reallocated.
-      if (container.clientWidth > 0) setWidth(Math.floor(container.clientWidth));
+      // CSS-disclosed charts remain mounted. A zero-width/hidden chart must
+      // not paint on every physics frame, even though its samples still change.
+      setWidth(Math.floor(container.clientWidth));
     };
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(container);
-    return () => observer.disconnect();
+    const intersection = new IntersectionObserver(([entry])=>{
+      setVisible(entry.isIntersecting && entry.intersectionRect.width>0 && entry.intersectionRect.height>0);
+    });
+    intersection.observe(container);
+    return () => {observer.disconnect();intersection.disconnect();};
   }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !canvas.isConnected) return;
+    if (!canvas || !canvas.isConnected || width===0 || !visible || !canvas.getClientRects().length) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const height = props.mode === 'energy-bars' ? BAR_H : LINE_H;
@@ -200,12 +206,12 @@ export const LiveChartCanvas: React.FC<LiveChartProps> = (props) => {
       ctx.beginPath();ctx.arc(pos.x,pos.y,3.5,0,Math.PI*2);ctx.fillStyle='#B91C1C';ctx.fill();
       ctx.strokeStyle='#FFFFFF';ctx.lineWidth=1;ctx.stroke();
     }
-  }, [props, width]);
+  }, [props, width, visible]);
 
   const hasTheory = props.mode === 'scatter-line' && lineEnabled(props);
   return (
     <div ref={containerRef} data-fizlab-chart className="min-w-0 w-full rounded-lg border border-slate-200 bg-white">
-      <canvas ref={canvasRef} className="block w-full rounded-lg" role="img" aria-label={chartDescription(props)} />
+      <canvas ref={canvasRef} className="block w-full rounded-lg" style={{height:props.mode === 'energy-bars' ? BAR_H : LINE_H}} role="img" aria-label={chartDescription(props)} />
       {props.mode === 'scatter-line' && (
         <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 px-2 py-1.5 text-[11px] text-slate-700">
           <span><span aria-hidden="true" className="mr-1.5 inline-block size-2 rounded-full bg-red-700" />Замеры</span>

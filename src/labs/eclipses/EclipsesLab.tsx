@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Moon } from 'lucide-react';
 import { drawCorona, makeSky } from '../astronomy/skyVisuals';
 import { drawSphere, projector, starHalo, ECLIPSE_CAMERA, type Vec3, type Camera, type ScreenPoint } from '../astronomy/planetarium';
+import { OrbitNumberField } from '../astronomy/OrbitNumberField';
 import { PlanetariumCameraControls } from '../astronomy/PlanetariumCameraControls';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
@@ -45,7 +46,7 @@ export const EclipsesLab: React.FC = () => {
   const res = computeEclipse({ phaseDeg, moonRadiusDeg, sunRadiusDeg, offsetDeg });
   const newMoon=Math.abs(res.longitudeOffsetDeg)<.00001;
   const recordedContact=measuredContact(inside,outside);
-  const contactValid=working&&newMoon&&recordedContact!==null;
+  const contactValid=working&&recordedContact!==null;
   const clearContact=()=>{setInside(null);setOutside(null);};
   const resetWork=()=>{setPhaseDeg(0);setMoonRadiusDeg(.28);setOffsetDeg(0);setCamera({...ECLIPSE_CAMERA,top:true});clearContact();};
 
@@ -261,17 +262,15 @@ export const EclipsesLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between font-semibold">
                 <span>Угол фазы (°)</span>
-                <input aria-label="Угол фазы (°)" type="number" min={0} max={360} step={0.01} value={phaseDeg}
-                  onChange={(e) => {setPhaseDeg(Math.max(0, Math.min(360, Number(e.target.value))));clearContact();}}
-                  className="w-24 rounded border border-slate-200 px-2 py-0.5 text-right font-mono-tech text-sky-700" />
+                <OrbitNumberField label="Угол фазы (°)" min={0} max={360} step={0.01} value={phaseDeg} onChange={setPhaseDeg}/>
               </div>
               <input aria-label="Угол фазы — ползунок"
                 type="range"
                 min={0}
                 max={360}
-                step={0.1}
+                step={0.01}
                 value={phaseDeg}
-                onChange={(e) => {setPhaseDeg(Number(e.target.value));clearContact();}}
+                onChange={(e) => setPhaseDeg(Number(e.target.value))}
                 className="w-full accent-sky-600"
               />
             </div>
@@ -314,7 +313,7 @@ export const EclipsesLab: React.FC = () => {
             </div>
             <p>Перекрываются: {inside===null?'—':inside.toFixed(3)+'°'} · разошлись: {outside===null?'—':outside.toFixed(3)+'°'}</p>
             {inside!==null&&outside!==null&&recordedContact===null&&<p>Уточните оба отсчёта: разница должна быть не более 0,012°.</p>}
-            {recordedContact!==null&&<p>Граница заключена между двумя измерениями. Найдите её середину, затем вычтите известный радиус Солнца.</p>}
+            {recordedContact!==null&&<p>Отсчёты сняты при новолунии. Найдите середину границы между ними, затем вычтите известный радиус Солнца.</p>}
           </div>}
           <p className="mt-3 text-xs text-slate-600">Видимое расстояние центров d ≈ {(res.centerSeparationDeg).toFixed(3)}°. Это угол между направлениями на Солнце и Луну, если смотреть с Земли. Для тонкой настройки φ используй числовое поле.</p>
         </div>
@@ -339,7 +338,7 @@ export const EclipsesLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel automaticSteps={[newMoon,contactValid,false]} automaticAnswerStep
+          <LabWorkPanel automaticSteps={[newMoon||inside!==null||outside!==null,contactValid,false]} automaticAnswerStep
             goal="Измерить угловой радиус Луны по границе солнечного затмения."
             steps={[
               'Установите фазу новолуния (0°). Известен только радиус Солнца: 0,266°.',

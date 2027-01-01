@@ -10,7 +10,9 @@ const preferred:Record<string,string[]>={pendulum:['t, с','T, с'],hooke:['Δx,
 export function comparisonNumber(text:string):number|null{
   const raw=text.trim().replaceAll('−','-').replace(',','.');
   if(!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw))return null;
-  const n=Number(raw);return Number.isFinite(n)&&Math.abs(n)<=1e100?n:null;
+  const n=Number(raw);
+  // A nonzero mantissa that underflows to zero is not a recorded zero.
+  return Number.isFinite(n)&&Math.abs(n)<=1e100&&!(n===0&&/[1-9]/.test(raw.split(/[eE]/)[0]))?n:null;
 }
 export function comparisonSeries(s:LabReportSnapshot):ComparisonSeries[]{
   const result:ComparisonSeries[]=[];
@@ -73,7 +75,7 @@ export function comparisonSeries(s:LabReportSnapshot):ComparisonSeries[]{
   return result;
 }
 export function comparisonDifference(reference:number,raw:string){
-  const real=comparisonNumber(raw);if(real===null)return null;
+  const real=comparisonNumber(raw);if(real===null||!Number.isFinite(reference)||Math.abs(reference)>1e100)return null;
   const absolute=Math.abs(real-reference);
   const relative=reference===0?null:absolute/Math.abs(reference)*100;
   return {real,absolute,relative:relative!==null&&Number.isFinite(relative)?relative:null};
@@ -102,9 +104,72 @@ export function readLegacyRealValue(point:ComparisonPoint,storage:Pick<Storage,'
 export function saveRealValue(point:ComparisonPoint,value:string,storage:Pick<Storage,'getItem'|'setItem'>):boolean{
   try{if(value.length>48)return false;const key=storageKey(point);storage.setItem(key,value);return storage.getItem(key)===value;}catch{return false;}
 }
-export function comparisonCsv(series:ComparisonSeries,values:Record<string,string>):string|null{
-  const escape=(s:string)=>{const v=/^[=+\-@\t\r]/.test(s)&&comparisonNumber(s)===null?"'"+s:s;return '"'+v.replaceAll('"','""')+'"'};
+export interface RealProtocol { apparatus:string; resolution:string; uncertainty:string }
+export const protocolLimits={apparatus:400,resolution:80,uncertainty:100} as const;
+export const emptyRealProtocol=():RealProtocol=>({apparatus:'',resolution:'',uncertainty:''});
+export const hasRealProtocol=(notes:RealProtocol)=>Object.values(notes).some(s=>s.trim()!=='');
+const protocolKey=(series:ComparisonSeries)=>'fizlab:real-protocol:1:'+series.id;
+function validProtocol(value:unknown):value is RealProtocol{
+  if(!value||typeof value!=='object')return false;
+  return Object.entries(protocolLimits).every(([key,limit])=>{
+    const field=(value as Record<string,unknown>)[key];
+    return typeof field==='string'&&field.length<=limit;
+  });
+}
+type StoredProtocol={notes:RealProtocol; anchors:string[]};
+export function readRealProtocol(series:ComparisonSeries,storage:Pick<Storage,'getItem'>):RealProtocol{
+  try{
+    const raw=storage.getItem(protocolKey(series));
+    if(!raw||raw.length>500_000)return emptyRealProtocol();
+    const saved=JSON.parse(raw) as Partial<StoredProtocol>;
+    if(!saved||!validProtocol(saved.notes)||!Array.isArray(saved.anchors)||!saved.anchors.every(key=>typeof key==='string'))return emptyRealProtocol();
+    // A completely replaced journal starts a new comparison, even if its
+    // apparatus context is the same. Appending a row does not discard notes.
+    const anchors=new Set(saved.anchors);
+    if(!series.points.some(p=>anchors.has(p.key)))return emptyRealProtocol();
+    const {apparatus,resolution,uncertainty}=saved.notes;
+    return {apparatus,resolution,uncertainty};
+  }catch{return emptyRealProtocol();}
+}
+export function saveRealProtocol(series:ComparisonSeries,notes:RealProtocol,storage:Pick<Storage,'getItem'|'setItem'>):boolean{
+  try{
+    if(!validProtocol(notes)||!series.points.length)return false;
+    const {apparatus,resolution,uncertainty}=notes;
+    const record:StoredProtocol={notes:{apparatus,resolution,uncertainty},anchors:series.points.map(p=>p.key)};
+    const raw=JSON.stringify(record);
+    if(raw.length>500_000)return false;
+    const key=protocolKey(series);
+    storage.setItem(key,raw);
+    return storage.getItem(key)===raw;
+  }catch{return false;}
+}
+
+/** Normalize by magnitude first, including very small nonzero school values.
+ * Axis padding must not flatten 10⁻¹⁹ C or produce giant tick labels. */
+export function comparisonAxis(numbers:readonly number[]){
+  const scale=numbers.reduce((max,n)=>Math.max(max,Math.abs(n)),0)||1;
+  const normalized=numbers.map(n=>n/scale);
+  const low=normalized.reduce((min,n)=>Math.min(min,n),normalized[0]??0);
+  const high=normalized.reduce((max,n)=>Math.max(max,n),normalized[0]??0);
+  const pad=low===high?.1:(high-low)*.12;
+  const min=low-pad,max=high+pad,span=max-min;
+  return {
+    position:(n:number)=>(n/scale-min)/span,
+    ticks:Array.from({length:4},(_,i)=>(min+span*i/3)*scale),
+  };
+}
+export function formatComparisonNumber(value:number,significant=6){
+  const magnitude=Math.abs(value);
+  const scientific=magnitude>=100_000||(magnitude>0&&magnitude<.001);
+  return value.toLocaleString('ru-RU',{useGrouping:false,maximumSignificantDigits:significant,notation:scientific?'scientific':'standard'});
+}
+export function relativeNotAvailable(reference:number){return reference===0?'не определено при нуле модели':'вне числового диапазона';}
+
+export function comparisonCsv(series:ComparisonSeries,values:Record<string,string>,notes:RealProtocol=emptyRealProtocol()):string|null{
+  // User notes may contain whitespace, multiline text, delimiters or formulas.
+  // Keep numeric cells numeric but prevent formula injection from all text cells.
+  const escape=(s:string)=>{const v=/^(?:\s*[=+\-@]|[\t\r\n])/.test(s)&&comparisonNumber(s)===null?"'"+s:s;return '"'+v.replaceAll('"','""')+'"'};
   const decimal=(n:number)=>String(n).replace('.',',');
-  const records=series.points.flatMap(point=>{const pair=comparisonDifference(point.reference,values[point.key]??'');return pair?[[String(point.row),point.condition,series.context,series.label,decimal(point.reference),decimal(pair.real),decimal(pair.absolute),pair.relative===null?'не определено':decimal(pair.relative),'Введено пользователем (не проверено)']]:[]});
-  return records.length?'\uFEFF'+[['Строка','Условия строки','Условия серии','Величина','Виртуальная модель','Реальный замер','Абсолютное расхождение','Расхождение от модели, %','Источник реального значения'],...records].map(row=>row.map(escape).join(';')).join('\r\n'):null;
+  const records=series.points.flatMap(point=>{const pair=comparisonDifference(point.reference,values[point.key]??'');return pair?[[String(point.row),point.condition,series.context,series.label,decimal(point.reference),decimal(pair.real),decimal(pair.absolute),pair.relative===null?relativeNotAvailable(point.reference):decimal(pair.relative),'Введено пользователем (не проверено)',notes.apparatus.trim(),notes.resolution.trim(),notes.uncertainty.trim()]]:[]});
+  return records.length?'\uFEFF'+[['Строка','Условия строки','Условия серии','Величина','Виртуальная модель','Реальный замер','Абсолютное расхождение','Расхождение от модели, %','Источник реального значения','Реальный прибор и условия (введено пользователем)','Цена деления или шаг прибора (указан пользователем)','Неопределённость (указана пользователем)'],...records].map(row=>row.map(escape).join(';')).join('\r\n'):null;
 }

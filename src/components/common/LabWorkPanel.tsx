@@ -1,8 +1,9 @@
-import React, { createContext, useContext, useEffect, useId, useState } from 'react';
+import React, { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { evaluateAnswer } from '../../physics/answerValidation';
 import { CheckCircle2, ClipboardCheck, HelpCircle, AlertCircle } from 'lucide-react';
 import { labAudio } from '../../utils/sound';
 import { useSavedLabState } from '../../utils/useSavedLabState';
+import { hasStandaloneEvidence, readWorkEvidence, sameWorkEvidence, workEvidenceChanged } from './workEvidence';
 import type { DraftSchema } from '../../utils/savedLabStorage';
 
 interface LabWorkPanelProps {
@@ -30,13 +31,13 @@ interface LabWorkPanelProps {
 interface WorkDraft {
   steps: Record<number, boolean>;
   input: string;
-  answer: { input: string; reference: number } | null;
+  answer: { input: string; reference: number; evidence?: string[] } | null;
 }
 const createDraft = (): WorkDraft => ({ steps: {}, input: '', answer: null });
 const DraftContext = createContext<readonly [WorkDraft, React.Dispatch<React.SetStateAction<WorkDraft>>] | null>(null);
 
 /** State belongs to the visited lab, not to the conditionally mounted work panel. */
-const workSchema: DraftSchema = {object:{steps:{dictionary:'boolean'},input:'string',answer:{anyOf:['null',{object:{input:'string',reference:'number'}}]}}};
+const workSchema: DraftSchema = {object:{steps:{dictionary:'boolean'},input:'string',answer:{anyOf:['null',{object:{input:'string',reference:'number',evidence:{array:'string'}},optional:['evidence']}]}}};
 export const WorkDraftProvider: React.FC<React.PropsWithChildren<{labId:string}>> = ({ children,labId }) => {
   const draft = useSavedLabState<WorkDraft>(labId,'workDraft',createDraft,workSchema);
   return <DraftContext.Provider value={draft}>{children}</DraftContext.Provider>;
@@ -61,9 +62,27 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
   const { steps: checkedSteps, input: studentInput, answer: checkedAnswer } = draft;
   const reason = disabledReason || blockedReason || (canCheck === false ? 'Сначала выполните необходимые измерения.' : undefined);
   const inputId = useId();
-  const checkResult = !reason && checkedAnswer?.input === studentInput && checkedAnswer.reference === referenceValue
-    ? evaluateAnswer(studentInput, referenceValue, { relativePercent: tolerancePercent, absolute: absoluteTolerance, zeroAbsolute: zeroAbsoluteTolerance }) : null;
   const isAutomatic = automaticSteps !== undefined;
+  const panelRef=useRef<HTMLDivElement>(null);
+  const [evidence,setEvidence]=useState<string[]|null>(null);
+  useLayoutEffect(()=>{
+    if(!isAutomatic)return;
+    const root=panelRef.current?.closest<HTMLElement>('.workspace-experience');
+    if(!root)return;
+    const scan=()=>{
+      const next=readWorkEvidence(root);
+      setEvidence(prev=>sameWorkEvidence(next,prev)?prev:next);
+    };
+    const standalone=hasStandaloneEvidence(root.closest<HTMLElement>('[data-lab]')?.dataset.lab??'');
+    const observer=new MutationObserver(records=>{if(workEvidenceChanged(records,standalone))scan();});
+    observer.observe(root,{childList:true,subtree:true,characterData:true,characterDataOldValue:standalone,attributes:true,attributeFilter:['data-measurement-id','data-measurement-row','data-report-context','data-report-table']});
+    scan();
+    return()=>observer.disconnect();
+  },[isAutomatic]);
+  const matchingAnswer=checkedAnswer?.input === studentInput && checkedAnswer.reference === referenceValue;
+  const evidenceMatches=!isAutomatic||sameWorkEvidence(checkedAnswer?.evidence,evidence);
+  const checkResult = !reason && matchingAnswer && evidenceMatches
+    ? evaluateAnswer(studentInput, referenceValue, { relativePercent: tolerancePercent, absolute: absoluteTolerance, zeroAbsolute: zeroAbsoluteTolerance }) : null;
   const stepDone = (idx: number) => {
     if (!isAutomatic) return Boolean(checkedSteps[idx]);
     if (automaticAnswerStep && idx === steps.length - 1) {
@@ -93,7 +112,10 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
       absolute: absoluteTolerance,
       zeroAbsolute: zeroAbsoluteTolerance,
     });
-    setDraft((prev) => ({ ...prev, answer: { input: studentInput, reference: referenceValue } }));
+    const root=panelRef.current?.closest<HTMLElement>('.workspace-experience');
+    const current=isAutomatic&&root?readWorkEvidence(root):undefined;
+    if(current)setEvidence(current);
+    setDraft((prev) => ({ ...prev, answer: { input: studentInput, reference: referenceValue, ...(current?{evidence:current}:{}) } }));
     if (result.status === 'ok') labAudio.playSuccess();
     else labAudio.playClick();
   };
@@ -107,7 +129,7 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
         : hintText;
 
   return (
-    <div data-workspace-task data-workspace-goal={goal} data-workspace-next={nextInstruction} className="rounded-2xl border border-sky-200 bg-white p-4 shadow-sm">
+    <div ref={panelRef} data-workspace-task data-workspace-goal={goal} data-workspace-next={nextInstruction} className="rounded-2xl border border-sky-200 bg-white p-4 shadow-sm">
       <div className="mb-2.5 flex items-center gap-2">
         <ClipboardCheck className="h-4 w-4 text-sky-700" />
         <h3 className="text-sm font-bold text-slate-950">Лабораторная работа</h3>
@@ -174,6 +196,7 @@ export const LabWorkPanel: React.FC<LabWorkPanelProps> = ({
 
         {reason && <p id={`${inputId}-reason`} data-report-missing className="mt-2 text-xs leading-relaxed text-slate-700">{reason}</p>}
 
+        {!reason&&matchingAnswer&&isAutomatic&&evidence!==null&&!evidenceMatches&&<p role="status" className="mt-2 text-xs text-slate-700">Данные опыта изменились или проверка сохранена в прежней версии. Проверьте ответ ещё раз.</p>}
         {checkResult && (
           <div
             role="status"

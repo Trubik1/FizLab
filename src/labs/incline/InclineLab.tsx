@@ -393,7 +393,7 @@ export const InclineLab: React.FC = () => {
               <span aria-hidden="true" className={`grid size-7 place-items-center rounded-full border-2 border-white text-sm font-bold text-white shadow-md ${draggingRamp?'bg-sky-800':'bg-sky-600'}`}>↕</span>
             </div>
           </div>
-          <p id="ramp-drag-tip" className="border-t border-slate-100 px-3 py-1.5 text-xs text-slate-600">Потяните за край с синей меткой вверх или вниз. Отпустите и наблюдайте движение бруска.</p>
+          <p id="ramp-drag-tip" className="border-t border-slate-100 px-3 py-1.5 text-xs text-slate-600">Потяните за край с синей меткой или измените его клавишами-стрелками. Наблюдайте движение бруска.</p>
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
             <div>

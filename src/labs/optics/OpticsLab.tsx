@@ -7,7 +7,7 @@ import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
-import { computeOptics, benchFocus, focalSpreadCm, meanMeasuredFocus, focusFromDistances, type LensType, type OpticsParams } from '../../physics/optics';
+import { computeOptics, benchFocus, screenProjection, focalSpreadCm, meanMeasuredFocus, focusFromDistances, type LensType, type OpticsParams } from '../../physics/optics';
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 import { OpticsCanvas } from './OpticsCanvas';
@@ -91,6 +91,7 @@ export const OpticsLab: React.FC = () => {
   };
 
   const focus=benchFocus(res);
+  const projection=screenProjection(params,res);
   const measurementIssue = focus==='infinity' ? 'При d = F лучи параллельны. Отодвиньте предмет от линзы, чтобы получить изображение на экране.'
     : focus==='virtual' && mode==='labwork' ? 'Мнимое изображение нельзя получить на экране. Отодвиньте предмет от линзы.'
     : focus==='past-end' ? 'Даже в конце скамьи (150 см) резкости не будет. Отодвиньте предмет от линзы, затем снова настройте экран.'
@@ -165,7 +166,8 @@ export const OpticsLab: React.FC = () => {
             {view === '3d' ? <OpticsBench3D params={params} showRays={showRays} hideFocalMarkers={mode === 'labwork'} flipped={flipped} onChangeObjectDist={setObjectDistanceCm} onChangeScreenDist={setScreenDistanceCm} />
               : <OpticsCanvas params={params} showRays={showRays} hideFocalMarkers={mode === 'labwork'} onChangeObjectDist={setObjectDistanceCm} onChangeScreenDist={setScreenDistanceCm} />}
           </div>
-          <p className="border-t border-slate-100 px-3 py-1.5 text-xs text-slate-600">{view === '3d' ? 'Пространственный вид установки; форма стекла иллюстрирует тип тонкой линзы. Для точного построения выберите схему лучей.' : 'Боковая схема: горизонтальный и вертикальный масштабы подписаны.'} Предмет и экран перемещаются по скамье или ползунками. Пунктир — геометрическое продолжение луча.</p>
+          <p className="border-t border-slate-100 px-3 py-1.5 text-xs text-slate-600">{view === '3d' ? 'Пространственный вид установки; форма стекла иллюстрирует тип тонкой линзы. Для точного построения выберите схему лучей.' : 'Боковая схема: рейка показывает координаты относительно линзы (0 см); отдельный масштаб высот сохраняется при перемещениях.'} Предмет и экран перемещаются по скамье или ползунками. Пунктир — геометрическое продолжение луча.</p>
+          {focus==='sharp'&&projection?.clipped&&<p role="status" className="border-t border-amber-100 bg-amber-50 px-3 py-2 text-xs text-amber-900">Изображение резкое, но не помещается на экран. Уменьшите высоту предмета, если нужно увидеть его полностью; расстояние b при этом не изменится.</p>}
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
             <div>
               <div className="text-[11px] font-medium text-slate-500">Расстояние b</div>

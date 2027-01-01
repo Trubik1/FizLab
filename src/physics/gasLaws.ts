@@ -78,3 +78,22 @@ export function gasProcessCurve(params: GasParams): { x: number; y: number }[] {
   return [GAS_TEMPERATURE_RANGE.min, GAS_TEMPERATURE_RANGE.max].map(temperatureK =>
     point({ ...params, temperatureK }));
 }
+
+/** A series is determined by the held quantity, not the one being varied. */
+export function gasSeriesKey(params: GasParams):string {
+  const fixed=params.process==='isothermal'?params.temperatureK:params.process==='isobaric'?params.fixedPressureKpa:params.volumeL;
+  return JSON.stringify([params.process,params.moles,fixed]);
+}
+
+/** Decode only the supported instrument settings; never re-open a corrupt draft. */
+export function readGasSeriesKey(key:string):{process:GasProcess;moles:number;fixed:number}|null {
+  try {
+    const value:unknown=JSON.parse(key);
+    if(!Array.isArray(value)||value.length!==3)return null;
+    const [process,moles,fixed]=value;
+    if(process!=='isothermal'&&process!=='isobaric'&&process!=='isochoric')return null;
+    if(typeof moles!=='number'||!Number.isFinite(moles)||moles<.01||moles>.08||typeof fixed!=='number'||!Number.isFinite(fixed))return null;
+    const [min,max]=process==='isothermal'?[250,600]:process==='isobaric'?[50,250]:[.25,3];
+    return fixed>=min&&fixed<=max?{process,moles,fixed}:null;
+  } catch {return null;}
+}

@@ -10,6 +10,7 @@ import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { computeOrbitSummary, type OrbitParams } from '../../physics/astronomy';
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
+import { OrbitNumberField } from './OrbitNumberField';
 import { AstronomyCanvas, type AstronomyTelemetry } from './AstronomyCanvas';
 
 interface OrbitRecord {
@@ -279,25 +280,13 @@ export const AstronomyLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Большая полуось a (а.е.)</span>
-                <input aria-label="Большая полуось, а.е."
-                  type="number"
-                  min={0.2}
-                  max={3.0}
-                  step={0.1}
-                  disabled={isRadialFall}
-                  value={semiMajorAu}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 0.2) setSemiMajorAu(Math.min(v, 3.0));
-                  }}
-                  className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
-                />
+                <OrbitNumberField label="Большая полуось — число, а.е." min={0.2} max={3} step={0.01} disabled={isRadialFall} value={semiMajorAu} onChange={setSemiMajorAu}/>
               </div>
               <input aria-label="Большая полуось, а.е."
                 type="range"
                 min={0.2}
                 max={3.0}
-                step={0.1}
+                step={0.01}
                 disabled={isRadialFall}
                 value={semiMajorAu}
                 onChange={(e) => setSemiMajorAu(Number(e.target.value))}
@@ -308,25 +297,13 @@ export const AstronomyLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Эксцентриситет e</span>
-                <input aria-label="Эксцентриситет"
-                  type="number"
-                  min={0}
-                  max={0.9}
-                  step={0.05}
-                  disabled={isRadialFall}
-                  value={eccentricity}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 0) setEccentricity(Math.min(v, 0.9));
-                  }}
-                  className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700"
-                />
+                <OrbitNumberField label="Эксцентриситет — число" min={0} max={0.9} step={0.001} disabled={isRadialFall} value={eccentricity} onChange={setEccentricity}/>
               </div>
               <input aria-label="Эксцентриситет"
                 type="range"
                 min={0}
                 max={0.9}
-                step={0.05}
+                step={0.001}
                 disabled={isRadialFall}
                 value={eccentricity}
                 onChange={(e) => setEccentricity(Number(e.target.value))}

@@ -69,6 +69,8 @@ export function wavelengthFromSchoolReadingNm(meanDisplacementCm:number, distanc
   return schoolGratingPeriodNm(linesPerMm)*x/(m*Math.hypot(distanceCm,x));
 }
 export interface SchoolSpectralMeasurement {
+  /** Local measurement identity; old drafts may predate IDs. */
+  id?:string;
   edge:SchoolSpectralEdge;
   distanceCm:number;
   linesPerMm:number;
@@ -98,4 +100,19 @@ export function meanSchoolEdgeWavelength(records:readonly SchoolSpectralMeasurem
   let sum=0;
   for(const r of rows){const value=measuredSchoolWavelengthNm(r);if(value===null)return null;sum+=value;}
   return sum/rows.length;
+}
+
+export const MODEL_GRATING_MIN_LINES_MM=50;
+export const MODEL_GRATING_MAX_LINES_MM=150;
+export type GratingMarkUnit='lines/mm'|'period-mm';
+
+/** Convert an actual marking, e.g. d = 0.01 mm. Never clamp an unsupported
+ * grating into the modeled geometry or guess an unreadable marking. */
+export function gratingMarkToDensity(value:number,unit:GratingMarkUnit):number|null {
+  if(!Number.isFinite(value)||value<=0)return null;
+  const lines=unit==='period-mm'?1/value:value;
+  return Number.isFinite(lines)?Number(lines.toPrecision(12)):null;
+}
+export function isModeledGratingDensity(linesPerMm:number):boolean{
+  return Number.isFinite(linesPerMm)&&linesPerMm>=MODEL_GRATING_MIN_LINES_MM&&linesPerMm<=MODEL_GRATING_MAX_LINES_MM;
 }

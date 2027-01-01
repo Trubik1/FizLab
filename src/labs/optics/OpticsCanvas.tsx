@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { computeOptics, type OpticsParams } from '../../physics/optics';
+import { computeOptics, diagramVerticalPixelsPerCm, screenProjection, OPTICS_LENS_RADIUS_CM, OPTICS_SCREEN_HALF_HEIGHT_CM, type OpticsParams } from '../../physics/optics';
 import { labAudio } from '../../utils/sound';
 import { draggedOpticsDistance, pickOpticsHolder, type HolderSegment, type OpticsHolder } from './opticsDrag';
 
@@ -81,8 +81,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       const axisY = Math.round(height * 0.52);
       const maxSpanCm = 165; // Full ±150 cm operating range with margins.
       const pxPerCm = (width * 0.45) / maxSpanCm;
-      const imageHeight = Math.min(Math.abs(res.imageHeightCm ?? 0), 50);
-      const pxPerCmY = Math.min(9, height * .27 / Math.max(12, cur.objectHeightCm, imageHeight));
+      const pxPerCmY = diagramVerticalPixelsPerCm(height);
 
 
       // 2. Optical Bench & Ruler
@@ -127,7 +126,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
         ctx.lineTo(x, benchY + (isMajor ? 8 : 5));
         ctx.stroke();
         if (isMajor) {
-          ctx.fillText(`${Math.abs(cm)}`, x, benchY + 9);
+          ctx.fillText(cm<0?`−${Math.abs(cm)}`:String(cm), x, benchY + 9);
         }
       }
       ctx.restore();
@@ -146,7 +145,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
 
       // Optical components sit on sliding holders; the glass centre is
       // exactly the thin-lens plane used in the construction.
-      const lensHalfH = Math.min(118, height * 0.31);
+      const lensHalfH = OPTICS_LENS_RADIUS_CM*pxPerCmY;
       const drawStand = (x: number, startY: number, halfWidth: number) => {
         ctx.save();
         const post = ctx.createLinearGradient(x-3,0,x+3,0);
@@ -234,7 +233,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
 
       // 7. Screen (draggable)
       const screenX = lensX + cur.screenDistanceCm * pxPerCm;
-      const screenTop=axisY-lensHalfH*.88, screenBottom=axisY+lensHalfH*.88;
+      const screenTop=axisY-OPTICS_SCREEN_HALF_HEIGHT_CM*pxPerCmY, screenBottom=axisY+OPTICS_SCREEN_HALF_HEIGHT_CM*pxPerCmY;
       hitRef.current = {
         pixelsPerCm: pxPerCm,
         segments: {
@@ -380,16 +379,23 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
           // defocused real projections are blurred, no theoretical b marker.
           if (res.isReal) {
             ctx.save();
-            const ray1Y = objTipY + (axisY - objTipY) / (cur.focalLengthAbsCm * pxPerCm) * (screenX - lensX);
-            const ray2Y = axisY + (axisY - objTipY) / (lensX - objX) * (screenX - lensX);
-            const projectionY = Math.min(axisY + lensHalfH * .83, (ray1Y + ray2Y) / 2);
-            ctx.strokeStyle = res.isFocusedOnScreen ? '#059669' : 'rgba(5,150,105,.6)';
-            ctx.lineWidth = res.isFocusedOnScreen ? 5 : 8;
-            ctx.filter = res.isFocusedOnScreen ? 'none' : 'blur(3px)';
-            ctx.beginPath();
-            ctx.moveTo(screenX, axisY);
-            ctx.lineTo(screenX, projectionY);
-            ctx.stroke();
+            const projection = screenProjection(cur,res);
+            if(projection){
+              const projectionY=axisY-projection.visibleTipCm*pxPerCmY;
+              ctx.strokeStyle = res.isFocusedOnScreen ? '#059669' : 'rgba(5,150,105,.6)';
+              ctx.lineWidth = res.isFocusedOnScreen ? 5 : 8;
+              ctx.filter = res.isFocusedOnScreen ? 'none' : 'blur(3px)';
+              ctx.beginPath();
+              ctx.moveTo(screenX, axisY);
+              ctx.lineTo(screenX, projectionY);
+              ctx.stroke();
+              // No arrowhead when the projected tip is outside the screen.
+              if(!projection.clipped){
+                const dir=Math.sign(projection.visibleTipCm);
+                ctx.fillStyle=ctx.strokeStyle;
+                ctx.beginPath();ctx.moveTo(screenX,projectionY);ctx.lineTo(screenX-5,projectionY+dir*8);ctx.lineTo(screenX+5,projectionY+dir*8);ctx.closePath();ctx.fill();
+              }
+            }
             ctx.restore();
           }
         } else if (isOffScreen) {
@@ -439,7 +445,12 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       ctx.font = '500 11px system-ui, sans-serif';
       ctx.textAlign = 'left';
       ctx.font = '500 10px system-ui, sans-serif';
-      ctx.fillText('Вертикальный масштаб отдельный', 14, 15);
+      ctx.fillText('Рейка: см · масштаб по вертикали отдельный', 14, 15,width-22);
+      // A fixed 5 cm height marker makes the independent vertical scale readable.
+      ctx.strokeStyle='#475569';ctx.lineWidth=1.15;
+      ctx.beginPath();ctx.moveTo(12,axisY);ctx.lineTo(12,axisY-5*pxPerCmY);
+      ctx.moveTo(9,axisY);ctx.lineTo(15,axisY);ctx.moveTo(9,axisY-5*pxPerCmY);ctx.lineTo(15,axisY-5*pxPerCmY);ctx.stroke();
+      ctx.fillText('5 см',8,axisY-5*pxPerCmY-5);
       ctx.restore();
     };
 

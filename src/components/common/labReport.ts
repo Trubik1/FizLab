@@ -186,7 +186,7 @@ export function snapshotLabReport(root:HTMLElement, meta:ReportMeta, now = new D
   const readings=specificReportReadings(experience,meta.id,mode);
   const recordedCount=tables.reduce((sum,t)=>sum+t.rows.length,0)+readings.filter(r=>r.label!=='Переход электрона').length;
   const answers=studentAnswers(experience,mode,meta.id);
-  const accepted=answers.length>0&&answers.every(a=>a.verification==='accepted');
+  const answerAccepted=answers.length>0&&answers.every(a=>a.verification==='accepted');
   const standard=experience.querySelector<HTMLElement>('[data-workspace-task]');
   let goal=mode!=='free'?standard?.dataset.workspaceGoal??'':'';
   if(!goal&&mode==='labwork'){
@@ -202,12 +202,16 @@ export function snapshotLabReport(root:HTMLElement, meta:ReportMeta, now = new D
   if(meta.id==='eclipses'&&mode==='labwork'&&readings.length===1)missing.push('Нужны два отсчёта: перекрывающиеся и разошедшиеся диски.');
   if(meta.id==='wave-interference'&&readings.length<2)missing.push('В режиме «Два источника» запишите обе точки — усиление и гашение.');
   if(meta.id==='diffraction'&&mode==='labwork'&&experience.querySelector('button[type="submit"]:disabled'))missing.push('Снимите обе границы спектра на двух разных расстояниях.');
-  if(mode!=='free'&&!accepted)missing.push('Итоговый результат ещё не проверен или не принят.');
-  return {meta,mode,goal,formula:reportFormula(meta.id,mode,tableNodes[0]?.dataset.reportGasProcess),tables,readings,answers,missing,recordedCount,accepted,createdAt:now.toLocaleString('ru-RU',{year:'numeric',month:'2-digit',day:'2-digit'})};
+  if(mode!=='free'&&!answerAccepted)missing.push('Итоговый результат ещё не проверен или не принят.');
+  // The numeric check alone is not evidence that the complete prescribed
+  // measurement was carried out. Never propose a successful conclusion
+  // for a report with missing observations or prerequisites.
+  const accepted=answerAccepted&&recordedCount>0&&!missing.length;
+  return {meta,mode,goal,formula:reportFormula(meta.id,mode,tableNodes[0]?.dataset.reportGasProcess),tables,readings,answers,missing,recordedCount,accepted,createdAt:now.toLocaleString('ru-RU',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})};
 }
 
 export function suggestedConclusion(snapshot:LabReportSnapshot):string {
-  if(!snapshot.recordedCount||!snapshot.accepted)return '';
+  if(!snapshot.recordedCount||!snapshot.accepted||snapshot.missing?.length)return '';
   return 'В виртуальном опыте получен результат: '+snapshot.answers.map(a=>a.label+' — '+a.value).join('; ')+'. Проверка в ФизЛаб пройдена. Полученные данные относятся к модели, а не к физической установке.';
 }
 
@@ -224,7 +228,7 @@ const finite=(values:(number|null)[]):values is number[]=>values.every(v=>v!==nu
  * the simulation. If the journal lacks a needed parameter, leave the field
  * blank rather than guess or use live controls belonging to another series. */
 export function suggestedCalculation(s:LabReportSnapshot):string {
-  if(!s.accepted||!s.recordedCount)return '';
+  if(!s.accepted||!s.recordedCount||s.missing?.length)return '';
   const t=s.tables[0], rows=t?.rows??[];
   const cell=(row:string[],col:number)=>numeric(row[col]);
   const rowAt=(col:number,value:number)=>rows.find(r=>cell(r,col)===value);

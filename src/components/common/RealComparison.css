@@ -32,3 +32,19 @@
 .real-comparison-print-series th:first-child{width:44%}
 @media(max-width:450px){.real-comparison h2 small{margin-left:0}.real-comparison-fields{grid-template-columns:.75fr minmax(0,1.35fr) .85fr;gap:6px}.real-comparison-row{padding:9px}.real-comparison-result{grid-template-columns:1fr}.real-comparison-result>div{display:flex;align-items:center;justify-content:space-between;gap:10px}.real-comparison-result strong{font-size:15px}}
 @media print{.real-comparison[data-has-pairs=false],.real-comparison-screen{display:none!important}.real-comparison-chart{break-inside:avoid;max-width:440px}.real-comparison-print-series tr{break-inside:avoid}.real-comparison h2 small{display:none}}
+.real-protocol{margin:10px 0 14px;border:1px solid #c9d6df;border-radius:8px;background:#f8fafc;overflow:hidden}
+.real-protocol summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:44px;padding:10px 12px;font-size:13px;font-weight:650;color:#173e55;cursor:pointer;list-style:none}
+.real-protocol summary::-webkit-details-marker{display:none}
+.real-protocol summary::before{content:'›';font-size:20px;line-height:1;color:#246b8d}
+.real-protocol[open] summary::before{transform:rotate(90deg)}
+.real-protocol summary small{margin-left:auto;font-size:11px;font-weight:500;color:#526b80}
+.real-protocol-fields{padding:0 12px 12px}
+.real-protocol-fields p{color:#485f72;font-size:12px;line-height:1.5}
+.fizlab-report-paper .real-protocol-fields label{margin-top:12px}
+.fizlab-report-paper .real-protocol-fields :is(input,textarea){font-size:16px;min-width:0;box-sizing:border-box}
+.real-protocol-fields>p:last-child{margin-top:10px}
+.real-protocol-instruments{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.real-protocol-print{border-left:2px solid #aebfce;margin:6px 0 10px;padding:2px 8px;font-size:10pt;white-space:pre-wrap;overflow-wrap:anywhere}
+.real-protocol-print h4{font-weight:700;break-after:avoid}
+.real-protocol-print p{margin:4px 0}
+@media(max-width:480px){.real-protocol-instruments{grid-template-columns:minmax(0,1fr);gap:0}.real-protocol summary small{margin-left:0}.real-protocol-fields{padding:0 10px 10px}}

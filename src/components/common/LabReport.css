@@ -83,3 +83,27 @@ body:has(.fizlab-report-dialog[open]){overflow:hidden}
 .fizlab-comparison-anchor{scroll-margin-top:85px}
 @media(max-width:450px){.fizlab-report-actions{flex-wrap:wrap}.fizlab-report-jump{order:5;min-height:32px;width:100%;padding:5px}}
 @media print{.fizlab-comparison-anchor:has(.real-comparison[data-has-pairs=false]){display:none!important}}
+
+/* A sticky two-line mobile toolbar must not cover its own jump target or
+ * controls reached by keyboard navigation. Measure its actual height. */
+.fizlab-report-dialog{scroll-padding-top:calc(var(--report-toolbar-height,76px) + 8px)}
+.fizlab-comparison-anchor{scroll-margin-top:0}
+.fizlab-report-note>p+p{margin-top:6px}
+.fizlab-report-archive{margin-top:12px;padding:10px;border:1px solid #bdcbd8;border-radius:8px;background:#fff}
+.fizlab-report-archive summary{cursor:pointer;font-weight:650;color:#174e68}
+.fizlab-report-archive p{margin:7px 0}
+.fizlab-report-archive label{display:block;margin:9px 0;color:#31485c}
+.fizlab-report-archive :is(select,textarea){display:block;width:100%;border:1px solid #aebfce;background:white;color:#17283b;border-radius:6px;padding:6px 8px;margin-top:4px;font:inherit}
+.fizlab-report-archive textarea{resize:vertical}
+@media print{
+  .fizlab-report-dialog{scroll-padding-top:0!important}
+  .fizlab-report-paper h2,.fizlab-report-paper h3,.fizlab-report-context{break-after:avoid;page-break-after:avoid}
+  .real-comparison-print-series thead,.fizlab-report-table-wrap thead{display:table-header-group}
+  .real-comparison-print-series tr,.fizlab-report-table-wrap tr{break-inside:avoid;page-break-inside:avoid}
+  .real-comparison-print-series,.real-comparison-print-series table,.fizlab-report-table-group,.fizlab-report-paper section{break-inside:auto}
+  .real-comparison-print-series>p{break-after:avoid}
+  .fizlab-report-readings{overflow:visible;break-inside:auto}
+  .fizlab-report-written{orphans:3;widows:3}
+}
+.fizlab-report-restore{padding:7px 10px;border-radius:6px;min-height:40px;border:1px solid #aec5d3;color:#174e68;background:#eff6fa;text-align:left;font-size:12px;font-weight:650;cursor:pointer}
+@media print{.fizlab-report-restore{display:none!important}}

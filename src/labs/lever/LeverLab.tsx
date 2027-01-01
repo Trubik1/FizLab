@@ -1,7 +1,9 @@
+import { freshObservationId } from '../classical/observationId';
+import type { DraftSchema } from '../../utils/savedLabStorage';
 import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { lever as draftSchemas } from '../../utils/generatedDraftSchemas';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Activity, Hand, Scale, Plus, Trash2 } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
@@ -13,6 +15,8 @@ import { laboratoryBench, contactShadow, finishPlate, screwHead, engravedWeight,
 import type { LabMode, LabPreset } from '../types';
 import { armFromScreenX, snapLeverArm, weightHandle, type LeverHandle, type LeverSide } from './leverDrag';
 
+type LeverRecord = LeverObservation & { id?:string };
+const recordsSchema:DraftSchema={array:{object:{...draftSchemas.records.array.object,id:'string'},optional:['id']}};
 const LEVER_PRESETS: LabPreset[] = [
   {
     id: 'balanced',
@@ -35,7 +39,8 @@ export const LeverLab: React.FC = () => {
   const [spatial,setSpatial]=useState(true);
   const [cameraTurn,setCameraTurn]=useState(0);
   const [showVectors, setShowVectors] = useState<boolean>(true);
-  const [records,setRecords] = useSavedLabState<LeverObservation[]>('lever','records',[],draftSchemas.records);
+  const [records,setRecords] = useSavedLabState<LeverRecord[]>('lever','records',[],recordsSchema);
+  useLayoutEffect(()=>{if(records.some(r=>!r.id))setRecords(prev=>prev.map(r=>r.id?r:{...r,id:freshObservationId()}));},[records,setRecords]);
   const [freeSetup,setFreeSetup]=useSavedLabState('lever','freeSetup',{m1Kg,l1M,m2Kg,l2M},draftSchemas.freeSetup);
   const inWork = mode === 'labwork';
   const currentSetup = {m1Kg,l1M,m2Kg,l2M};
@@ -297,7 +302,10 @@ export const LeverLab: React.FC = () => {
   const record = ():void => {
     if(!inWork || draggingSide) return;
     const state:LeverObservation['state'] = metrics.isBalanced ? 'balance' : metrics.netMomentNm < 0 ? 'left' : 'right';
-    setRecords(prev=>[...prev.filter(r=>r.l2M!==l2M),{m1Kg,l1M,m2Kg,l2M,state}].sort((a,b)=>a.l2M-b.l2M));
+    setRecords(prev=>{
+      if(prev.some(r=>r.l2M===l2M&&r.m1Kg===m1Kg&&r.l1M===l1M&&r.m2Kg===m2Kg&&r.state===state))return prev;
+      return [...prev.filter(r=>r.l2M!==l2M),{id:freshObservationId(),m1Kg,l1M,m2Kg,l2M,state}].sort((a,b)=>a.l2M-b.l2M);
+    });
     labAudio.playRecord();
   };
 
@@ -334,7 +342,7 @@ export const LeverLab: React.FC = () => {
           </div>
           <div id="lever-drag-help" className="flex items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700">
             <Hand aria-hidden="true" className="h-4 w-4 shrink-0 text-sky-600" />
-            <span>{inWork?'Перетащите правую гирю или измените правое плечо.':'Перетащите гирю вдоль плеча. Стрелки или ползунки — для точной настройки.'}</span>
+            <span>{inWork?'Перетащите правую гирю или измените плечо стрелками на гире.':'Перетащите гирю вдоль плеча. Стрелки или ползунки — для точной настройки.'}</span>
           </div>
           {inWork&&<div className="lever-measure-strip">
             <div className="lever-fixed-readings">
@@ -501,7 +509,7 @@ export const LeverLab: React.FC = () => {
             <div className="flex gap-2"><button type="button" aria-label="Очистить таблицу" onClick={()=>setRecords([])} className="rounded border p-1.5"><Trash2 size={14}/></button></div>
           </div>
           <MeasurementTable labId="lever" mode={mode} recordCount={records.length} omitLastColumn={false} contextLabel={`m₁ = ${m1Kg} кг; l₁ = ${l1M} м`} className="w-full text-left text-xs tabular-nums"><thead><tr className="border-b border-slate-200"><th>m₂, кг</th><th>l₂, м</th><th>Наблюдение</th></tr></thead><tbody>
-            {records.map(r=><tr data-measurement-row="true" key={r.l2M} className="border-b border-slate-100"><td className="py-2">{r.m2Kg.toFixed(1)}</td><td>{r.l2M.toFixed(1)}</td><td>{r.state==='balance'?'Равновесие':r.state==='left'?'Левый груз ниже':'Правый груз ниже'}</td></tr>)}
+            {records.map(r=><tr data-measurement-row="true" data-measurement-id={r.id} key={r.id??r.l2M} className="border-b border-slate-100"><td className="py-2">{r.m2Kg.toFixed(1)}</td><td>{r.l2M.toFixed(1)}</td><td>{r.state==='balance'?'Равновесие':r.state==='left'?'Левый груз ниже':'Правый груз ниже'}</td></tr>)}
           </tbody></MeasurementTable>{records.length===0 && <p className="py-3 text-xs text-slate-600">Зафиксируйте положение рычага при разных плечах.</p>}
         </section>}
       </aside>

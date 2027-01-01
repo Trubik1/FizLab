@@ -52,7 +52,7 @@ export const RadioactiveDecayLab: React.FC = () => {
   const layers=sampleGrid(initialCount).ny;
   const selectedLayer=Math.min(viewLayer,layers);
   const [timeScale, setTimeScale] = useState<number>(1);
-  const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [isPaused, setIsPaused] = useState<boolean>(mode==='labwork');
 
   const [simTimeS, setSimTimeS] = useState<number>(0);
   const [remainingCount, setRemainingCount] = useState<number>(initialCount);
@@ -67,6 +67,9 @@ export const RadioactiveDecayLab: React.FC = () => {
   const timeRef = useRef<number>(0);
   const lastSampleRef = useRef(0);
   const halfReachedRef = useRef(false);
+
+  const confirmNewSample=()=>records.length===0&&halfObservation===null ||
+    window.confirm('Изменение параметров начнёт новую серию и очистит её текущие записи. Продолжить?');
 
   const resetSample = (count: number, tHalf: number, nextSeed: number): void => {
     decayTimesRef.current = generateDecayTimes(count, tHalf, nextSeed);
@@ -117,6 +120,7 @@ export const RadioactiveDecayLab: React.FC = () => {
     let animId = 0;
     let last = performance.now();
     let lastUi = 0;
+    let wasPaused = stateRef.current.isPaused;
 
     const render = (now: number): void => {
       const realDt = Math.min((now - last) / 1000, 0.033);
@@ -134,7 +138,11 @@ export const RadioactiveDecayLab: React.FC = () => {
         if (times[i] > t) alive++;
       }
 
-      if (!cur.isPaused && now - lastUi > 100) {
+      // Publish the exact final simulation frame when Pause is pressed,
+      // rather than leaving the instrument one UI tick behind the chamber.
+      const newlyPaused=cur.isPaused&&!wasPaused;
+      wasPaused=cur.isPaused;
+      if (newlyPaused || (!cur.isPaused && now - lastUi > 100)) {
         lastUi = now;
         setSimTimeS(t);
         setRemainingCount(alive);
@@ -306,6 +314,7 @@ export const RadioactiveDecayLab: React.FC = () => {
                     aria-label={`Начальное число ядер: ${cnt}`}
                     aria-pressed={initialCount === cnt}
                     onClick={() => {
+                      if(cnt===initialCount||!confirmNewSample())return;
                       labAudio.playClick();
                       setInitialCount(cnt);
                       resetSample(cnt, effectiveT, seed);
@@ -336,6 +345,8 @@ export const RadioactiveDecayLab: React.FC = () => {
                   value={halfLifeS}
                   onChange={(e) => {
                     const nextT = Number(e.target.value);
+                    if(nextT===halfLifeS)return;
+                    if(!confirmNewSample()){e.currentTarget.value=String(halfLifeS);return;}
                     setHalfLifeS(nextT);
                     resetSample(initialCount, nextT, seed);
                   }}
@@ -396,7 +407,7 @@ export const RadioactiveDecayLab: React.FC = () => {
                   labAudio.playRecord();
                   setRecords((prev) => [
                     {
-                      id: Date.now(),
+                      id: Math.max(Date.now(),...prev.map(row=>row.id+1)),
                       timeS: simTimeS,
                       remaining: remainingCount,
                       expected: expN,

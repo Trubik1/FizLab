@@ -1,3 +1,4 @@
+import { InstrumentNumber } from '../classical/InstrumentNumber';
 import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { hooke as draftSchemas } from '../../utils/generatedDraftSchemas';
@@ -37,7 +38,6 @@ const HOOKE_PRESETS: LabPreset[] = [
 export const HookeLab: React.FC = () => {
   const [mode, setMode] = useSavedLabState<LabMode>('hooke','mode','free',draftSchemas.mode);
   const [massGrams, setMassGrams] = useSavedLabState<number>('hooke','massGrams',250,draftSchemas.massGrams);
-  const [massInput,setMassInput] = useState<string|null>(null);
   const [stiffnessNm, setStiffnessNm] = useSavedLabState<number>('hooke','stiffnessNm',35,draftSchemas.stiffnessNm);
   const [amplitudeCm, setAmplitudeCm] = useSavedLabState<number>('hooke','amplitudeCm',5,draftSchemas.amplitudeCm);
   const [extremeEnabled, setExtremeEnabled] = useSavedLabState<boolean>('hooke','extremeEnabled',true,draftSchemas.extremeEnabled);
@@ -146,7 +146,7 @@ export const HookeLab: React.FC = () => {
             onChangeMode={(m) => {
               labAudio.playClick();
               if(m===mode)return;
-              setMode(m);setMassInput(null);setRecords([]);setSamples([]);setIsPaused(false);
+              setMode(m);setRecords([]);setSamples([]);setIsPaused(false);
               if (m === 'labwork') {
                 setFreeSetup({massGrams,stiffnessNm,amplitudeCm,extremeEnabled,elasticLimitN});
                 // The virtual spring has unknown, fixed stiffness.
@@ -177,7 +177,7 @@ export const HookeLab: React.FC = () => {
             onReset={() => {
               labAudio.playClick();
               setIsPaused(false);
-              if(inWork){setRecords([]);setMassGrams(200);setMassInput(null);}
+              if(inWork){setRecords([]);setMassGrams(200);}
               setResetSignal((n) => n + 1);
             }}
           />
@@ -207,7 +207,7 @@ export const HookeLab: React.FC = () => {
 
           <div id="hooke-drag-help" className="flex items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700">
             <Hand aria-hidden="true" className="h-4 w-4 shrink-0 text-sky-600" />
-            <span>{telemetry.dragging ? 'Отпустите груз — он начнёт колебаться.' : 'Потяните груз и отпустите.'} {isPaused ? 'Опыт приостановлен: запустите его для колебаний.' : 'Масса при этом прежняя.'}</span>
+            <span>{telemetry.dragging ? 'Отпустите груз — он начнёт колебаться.' : 'Потяните груз и отпустите или нажмите Enter на грузе для заданной амплитуды.'} {isPaused ? 'Опыт приостановлен: запустите его для колебаний.' : 'Масса при этом прежняя.'}</span>
           </div>
           <div className="min-h-[380px] flex-1 lg:min-h-[430px]">
             <HookeCanvas
@@ -335,7 +335,7 @@ export const HookeLab: React.FC = () => {
                 type="button"
                 onClick={() => {
                   labAudio.playClick();
-                  setMassInput(null);setMassGrams((m) => snapHookeMass(m + gAdd));
+                  setMassGrams((m) => snapHookeMass(m + gAdd));
                 }}
                 className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-sky-300 hover:bg-sky-50"
               >
@@ -348,24 +348,14 @@ export const HookeLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Масса груза m (г)</span>
-                <input aria-label="Масса груза, г"
-                  type="number"
-                  min={HOOKE_MASS_MIN_G} max={HOOKE_MASS_MAX_G} step={HOOKE_MASS_STEP_G}
-                  value={massInput ?? massGrams}
-                  onChange={(e)=>{
-                    const v=Number(e.target.value);setMassInput(e.target.value);
-                    if(e.target.value.trim() && Number.isFinite(v) && snapHookeMass(v)===v)setMassGrams(v);
-                  }}
-                  onBlur={()=>{if(massInput?.trim() && Number.isFinite(Number(massInput)))setMassGrams(snapHookeMass(Number(massInput)));setMassInput(null);}}
-                  onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}
-                  className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
-                />
+                <InstrumentNumber label="Масса груза, г" min={HOOKE_MASS_MIN_G} max={HOOKE_MASS_MAX_G} step={HOOKE_MASS_STEP_G}
+                  value={massGrams} onCommit={setMassGrams} />
               </div>
               <input aria-label="Масса груза, г"
                 type="range"
                 min={HOOKE_MASS_MIN_G} max={HOOKE_MASS_MAX_G} step={HOOKE_MASS_STEP_G}
                 value={massGrams}
-                onChange={(e)=>{setMassInput(null);setMassGrams(Number(e.target.value));}}
+                onChange={(e)=>{setMassGrams(Number(e.target.value));}}
                 className="h-2 w-full cursor-pointer accent-sky-600"
               />
             </div>
@@ -373,25 +363,15 @@ export const HookeLab: React.FC = () => {
             {inWork ? <p className="rounded-lg bg-slate-50 p-2 text-slate-700">Жёсткость пружины неизвестна. Определите её по трём разным грузам.</p> : <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Жёсткость k (Н/м)</span>
-                <input aria-label="Жёсткость пружины, Н/м"
-                  type="number"
-                  min={1}
-                  max={500}
-                  step={1}
-                  value={stiffnessNm}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 1) setStiffnessNm(Math.min(v, 500));
-                  }}
-                  className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
-                />
+                <InstrumentNumber label="Жёсткость пружины, Н/м" min={1} max={500} step={1}
+                  value={stiffnessNm} onCommit={setStiffnessNm} />
               </div>
               <input aria-label="Жёсткость пружины, Н/м"
                 type="range"
-                min={10}
-                max={120}
-                step={5}
-                value={Math.min(stiffnessNm, 120)}
+                min={1}
+                max={500}
+                step={1}
+                value={stiffnessNm}
                 onChange={(e) => setStiffnessNm(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-sky-600"
               />
@@ -400,25 +380,15 @@ export const HookeLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Амплитуда оттягивания A (см)</span>
-                <input aria-label="Амплитуда оттягивания, см"
-                  type="number"
-                  min={1}
-                  max={25}
-                  step={0.5}
-                  value={amplitudeCm}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 0) setAmplitudeCm(Math.min(v, 25));
-                  }}
-                  className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700"
-                />
+                <InstrumentNumber label="Амплитуда оттягивания, см" min={0} max={25} step={.5}
+                  value={amplitudeCm} onCommit={setAmplitudeCm} className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700" />
               </div>
               <input aria-label="Амплитуда оттягивания, см"
                 type="range"
-                min={1}
-                max={20}
+                min={0}
+                max={25}
                 step={0.5}
-                value={Math.min(amplitudeCm, 20)}
+                value={amplitudeCm}
                 onChange={(e) => setAmplitudeCm(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-emerald-600"
               />

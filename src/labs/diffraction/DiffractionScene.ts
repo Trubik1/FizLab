@@ -30,12 +30,12 @@ function line2(ctx:CanvasRenderingContext2D,x1:number,y1:number,x2:number,y2:num
 /** Observed angular image looking through the grating. The pattern is not
  * incident illumination on the physical black plate — it appears in the
  * observer's sightline, referenced to the plate's transverse ruler. */
-export function drawEyeView(ctx:CanvasRenderingContext2D,w:number,h:number,distance:number,density:number,reticles:Reticles,showReticles:boolean,order:number):EyeGeometry{
-  const mobile=w<500;
+export function drawEyeView(ctx:CanvasRenderingContext2D,w:number,h:number,distance:number,density:number,reticles:Reticles,showReticles:boolean,order:number,magnified=false):EyeGeometry{
+  const mobile=w<500,half=magnified?HALF/2:HALF;
   const back=ctx.createRadialGradient(w/2,h*.45,8,w/2,h*.48,Math.max(w,h)*.68);
   back.addColorStop(0,'#22343e');back.addColorStop(.55,'#101e28');back.addColorStop(1,'#050b10');ctx.fillStyle=back;ctx.fillRect(0,0,w,h);
   const plateW=Math.min(w-18,850),plateH=Math.min(h-99,mobile?252:294),left=(w-plateW)/2,right=left+plateW,top=Math.max(45,(h-plateH)/2-7),bottom=top+plateH;
-  const cx=w/2,scale=plateW/(HALF*2),toPx=(cm:number)=>cx+cm*scale,toCm=(x:number)=>(x-cx)/scale;
+  const cx=w/2,scale=plateW/(half*2),toPx=(cm:number)=>cx+cm*scale,toCm=(x:number)=>(x-cx)/scale;
 
   // The view is frontal, to read the scale without perspective distortion.
   // Thin blackened-metal board, real fasteners and the central slit.
@@ -60,7 +60,7 @@ export function drawEyeView(ctx:CanvasRenderingContext2D,w:number,h:number,dista
     const edge0=apparentSpectralPositionCm(VIOLET,density,distance,k),edge1=apparentSpectralPositionCm(RED,density,distance,k);
     if(edge0===null||edge1===null)continue;
     const lo=Math.min(sign*edge0,sign*edge1),hi=Math.max(sign*edge0,sign*edge1);
-    const x1=toPx(Math.max(-HALF,lo)),x2=toPx(Math.min(HALF,hi));if(x2<=x1)continue;
+    const x1=toPx(Math.max(-half,lo)),x2=toPx(Math.min(half,hi));if(x2<=x1)continue;
     const gradient=ctx.createLinearGradient(toPx(sign*edge0),0,toPx(sign*edge1),0);
     for(let nm=VIOLET;nm<=RED;nm+=4){
       const at=apparentSpectralPositionCm(nm,density,distance,k);if(at===null)continue;
@@ -90,15 +90,15 @@ export function drawEyeView(ctx:CanvasRenderingContext2D,w:number,h:number,dista
   // Millimetre graduations, each centred on the same virtual coordinate x.
   // On a phone preserve the physical scale and show only legible fine marks.
   const tickStep=scale>=24?.1:scale>=12?.2:.5;
-  for(let i=0;i<=Math.round(HALF*2/tickStep);i++){
-    const cm=-HALF+i*tickStep,dist=Math.abs(cm-Math.round(cm)),major=dist<.02,half=Math.abs(cm*2-Math.round(cm*2))<.02;
-    line2(ctx,toPx(cm),scaleY,toPx(cm),scaleY-(major?12:half?8:4),major?'#c1d3d9':'#657b87',major?.85:.55);
+  for(let i=0;i<=Math.round(half*2/tickStep);i++){
+    const cm=-half+i*tickStep,dist=Math.abs(cm-Math.round(cm)),major=dist<.02,halfTick=Math.abs(cm*2-Math.round(cm*2))<.02;
+    line2(ctx,toPx(cm),scaleY,toPx(cm),scaleY-(major?12:halfTick?8:4),major?'#c1d3d9':'#657b87',major?.85:.55);
   }
-  const every=mobile?3:1;
-  for(let cm=-HALF;cm<=HALF;cm+=every){
+  const every=mobile?(magnified?2:3):1;
+  for(let cm=-half;cm<=half;cm+=every){
     const px=toPx(cm);
-    if(cm===-HALF)text(ctx,'−'+HALF,px+2,scaleY+14,'#d2dfe5',9,'left');
-    else if(cm===HALF)text(ctx,'+'+HALF,px-2,scaleY+14,'#d2dfe5',9,'right');
+    if(cm===-half)text(ctx,'−'+half,px+2,scaleY+14,'#d2dfe5',9,'left');
+    else if(cm===half)text(ctx,'+'+half,px-2,scaleY+14,'#d2dfe5',9,'right');
     else text(ctx,cm<0?'−'+Math.abs(cm):cm>0?'+'+cm:'0',px,scaleY+14,'#b8cdd5',mobile?9:10);
   }
   text(ctx,'см',cx,bottom-4,'#9cb1bc',9);
@@ -108,13 +108,14 @@ export function drawEyeView(ctx:CanvasRenderingContext2D,w:number,h:number,dista
   const labelsPlaced:number[]=[cx];
   for(const k of [1,2])for(const sign of [-1,1]){
     const y1=apparentSpectralPositionCm(VIOLET,density,distance,k),y2=apparentSpectralPositionCm(RED,density,distance,k);
-    if(y1===null||y2===null||y1>HALF)continue;
-    const x=toPx(sign*(y1+Math.min(HALF,y2))/2);
+    if(y1===null||y2===null||y1>half)continue;
+    const x=toPx(sign*(y1+Math.min(half,y2))/2);
     if(labelsPlaced.some(p=>Math.abs(p-x)<(mobile?18:24)))continue;
     labelsPlaced.push(x);text(ctx,(sign<0?'−':'+')+k,x,top+22,k===order?'#e5eff2':'#9daeb8',10);
   }
   if(showReticles){
     for(const [x,side] of [[-reticles.left,'left'],[reticles.right,'right']] as const){
+      if(Math.abs(x)>half)continue;
       const px=toPx(x),color='#d9faff';
       line2(ctx,px,barTop-6,px,scaleY+1,color,1.25,true);
       ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(px,scaleY+1);ctx.lineTo(px-5,scaleY-7);ctx.lineTo(px+5,scaleY-7);ctx.closePath();ctx.fill();
@@ -126,8 +127,8 @@ export function drawEyeView(ctx:CanvasRenderingContext2D,w:number,h:number,dista
       line2(ctx,px,top-1,px,barTop-6,'#91bdc9',.85,true);
     }
   }
-  text(ctx,mobile?'Вид через решётку':'Вид через решётку · наблюдаемые изображения щели',w/2,18,'#e0edf2',mobile?11:12);
-  text(ctx,`L = ${distance.toFixed(0)} см   ·   N = ${density} штр/мм`,w/2,h-18,'#aac2ce',11);
+  text(ctx,magnified?'Увеличенная шкала ×2':mobile?'Вид через решётку':'Вид через решётку · наблюдаемые изображения щели',w/2,18,'#e0edf2',mobile?11:12);
+  text(ctx,`L = ${distance.toFixed(0)} см   ·   N = ${Number(density.toFixed(4))} штр/мм`,w/2,h-18,'#aac2ce',11);
   return {left,right,top,bottom,toPx,toCm};
 }
 
@@ -203,6 +204,6 @@ export function drawSchoolBench(ctx:CanvasRenderingContext2D,w:number,h:number,d
   label(ctx,w,'Лампа',lamp.x+9,lamp.y+9,{size:10,back:true});
   const eye=c.project(axis(-3.5,0,Z));label(ctx,w,'Глаз',eye.x-5,eye.y+17,{size:10,back:true});
   label(ctx,w,'Школьный прибор с линейкой 0–50 см',w/2,19,{size:12});
-  label(ctx,w,w<500?'Цвета видны через решётку':`N = ${density} штр/мм · Цветные изображения видны через решётку`,w/2,h-16,{size:w<500?10:11});
+  label(ctx,w,w<500?'Цвета видны через решётку':`N = ${Number(density.toFixed(4))} штр/мм · Цветные изображения видны через решётку`,w/2,h-16,{size:w<500?10:11});
   return c;
 }

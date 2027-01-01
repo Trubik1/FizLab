@@ -2,15 +2,16 @@ import { graspSlitPlate } from './plateDrag';
 import type { Camera } from '../optical3d/project';
 import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
+import type { DraftSchema } from '../../utils/savedLabStorage';
 import { diffraction as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, ClipboardCheck, Eye, Plus, Ruler, Trash2, X } from 'lucide-react';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
-import { evaluateAnswer, type AnswerEvaluation } from '../../physics/answerValidation';
+import { evaluateAnswer, parseMeasurement, type AnswerEvaluation } from '../../physics/answerValidation';
 import {
   apparentSpectralPositionCm, completedSchoolDistances, meanBilateralDisplacementCm,
-  meanSchoolEdgeWavelength, schoolGratingPeriodNm, SCHOOL_PLATE_HALF_CM,
+  meanSchoolEdgeWavelength, gratingMarkToDensity, isModeledGratingDensity, type GratingMarkUnit, schoolGratingPeriodNm, SCHOOL_PLATE_HALF_CM,
   SCHOOL_RED_NM, SCHOOL_VIOLET_NM, type SchoolSpectralEdge, type SchoolSpectralMeasurement,
 } from '../../physics/diffraction';
 import { labAudio } from '../../utils/sound';
@@ -19,7 +20,7 @@ import { drawEyeView, drawSchoolBench, type EyeGeometry, type Reticles } from '.
 
 const HALF=SCHOOL_PLATE_HALF_CM;
 const PRESETS:LabPreset[]=[
-  {id:'school',label:'Школьный прибор · 50 см',description:'Белый свет, N=100 штр/мм, L=50 см'},
+  {id:'school',label:'Прибор · 50 см',description:'Белый свет, расстояние 50 см'},
   {id:'closer',label:'Повторный замер · 40 см',description:'Сдвинуть пластинку к решётке на 10 см'},
 ];
 type View='eye'|'bench';
@@ -31,6 +32,11 @@ const initialFlags=():MoveFlags=>({violet:{left:false,right:false},red:{left:fal
 const edgeLabel=(e:SchoolSpectralEdge)=>e==='violet'?'Фиолетовый':'Красный';
 const edgeNm=(e:SchoolSpectralEdge)=>e==='violet'?SCHOOL_VIOLET_NM:SCHOOL_RED_NM;
 const fmt=(n:number,d=1)=>n.toFixed(d).replace('.',',');
+const densityText=(n:number)=>String(Number(n.toFixed(4))).replace('.',',');
+const periodText=(n:number)=>fmt(n,2).replace(/,00$/,'');
+const schoolRecordSchema:DraftSchema={object:{...draftSchemas.recordsByMode.object.free.array.object,id:'string'},optional:['id']};
+const schoolRecordsSchema:DraftSchema={object:{free:{array:schoolRecordSchema},labwork:{array:schoolRecordSchema}}};
+const newMeasurementId=()=>globalThis.crypto?.randomUUID?.()??`${Date.now()}-${Math.random().toString(36).slice(2)}`;
 interface WorkResult {violet:AnswerEvaluation;red:AnswerEvaluation;measurementsGood:boolean}
 interface ReticleSliderProps {side:Side; value:number; onChange:(v:number)=>void;}
 const ReticleSlider:React.FC<ReticleSliderProps>=({side,value,onChange})=>{
@@ -52,14 +58,22 @@ export const DiffractionLab:React.FC=()=>{
   const [mode,setMode]=useSavedLabState<LabMode>('diffraction','mode','free',draftSchemas.mode),working=mode==='labwork';
   const [view,setView]=useState<View>('eye');
   const [fineOpen,setFineOpen]=useState(false);
+  const [magnify,setMagnify]=useState(false);
   const [freeL,setFreeL]=useSavedLabState('diffraction','freeL',50,draftSchemas.freeL),[labL,setLabL]=useSavedLabState('diffraction','labL',50,draftSchemas.labL);
   const [freeN,setFreeN]=useSavedLabState('diffraction','freeN',100,draftSchemas.freeN),[freeM,setFreeM]=useSavedLabState('diffraction','freeM',1,draftSchemas.freeM);
-  const L=working?labL:freeL,N=working?100:freeN,m=working?1:Math.min(2,freeM);
+  const [labN,setLabN]=useSavedLabState('diffraction','labGratingDensity',100,{number:[50,150]});
+  const L=working?labL:freeL,N=working?labN:freeN,m=working?1:Math.min(2,freeM);
+  const zoom=m===1&&magnify;
+  const [mark,setMark]=useState('');
+  const [markUnit,setMarkUnit]=useState<GratingMarkUnit>('lines/mm');
+  const [markMessage,setMarkMessage]=useState('');
+  const markValue=parseMeasurement(mark);
+  const markDensity=markValue===null?null:gratingMarkToDensity(markValue,markUnit);
   const [showMarkers,setShowMarkers]=useState(true),[showLight,setShowLight]=useState(false);
   const [edge,setEdge]=useSavedLabState<SchoolSpectralEdge>('diffraction','edge','violet',draftSchemas.edge);
   const [markers,setMarkers]=useSavedLabState<MarkerState>('diffraction','markers',initialMarkers,draftSchemas.markers);
   const [moved,setMoved]=useSavedLabState<MoveFlags>('diffraction','moved',initialFlags,draftSchemas.moved);
-  const [recordsByMode,setRecordsByMode]=useSavedLabState<Record<LabMode,SchoolSpectralMeasurement[]>>('diffraction','recordsByMode',{free:[],labwork:[]},draftSchemas.recordsByMode);
+  const [recordsByMode,setRecordsByMode]=useSavedLabState<Record<LabMode,SchoolSpectralMeasurement[]>>('diffraction','recordsByMode',{free:[],labwork:[]},schoolRecordsSchema);
   const records=recordsByMode[mode].filter(r=>r.linesPerMm===N);
   const [violetAnswer,setVioletAnswer]=useSavedLabState('diffraction','violetAnswer','',draftSchemas.violetAnswer),[redAnswer,setRedAnswer]=useSavedLabState('diffraction','redAnswer','',draftSchemas.redAnswer);
   const [checkedAttempt,setCheckedAttempt]=useSavedLabState<string|null>('diffraction','checkedAttempt',null,{anyOf:['null','string']});
@@ -82,6 +96,14 @@ export const DiffractionLab:React.FC=()=>{
   const ensureEye=()=>{setView('eye');setShowMarkers(true);};
   const clearMoves=()=>{setMoved(initialFlags());setCheckedAttempt(null);};
   const changeL=(d:number)=>{const value=Math.min(50,Math.max(20,d));(working?setLabL:setFreeL)(value);clearMoves();};
+  const applyMark=(density:number)=>{
+    if(!isModeledGratingDensity(density))return;
+    if(density!==labN){
+      setLabN(density);clearMoves();setVioletAnswer('');setRedAnswer('');
+      setMarkers(initialMarkers());
+    }
+    setMarkMessage(`Виртуальная решётка: ${densityText(density)} штр/мм. Другие серии сохранены.`);
+  };
   const moveMarker=(side:Side,value:number)=>{
     const q=Math.max(0,Math.min(HALF,Math.round(value*10)/10));
     setMarkers(prev=>({...prev,[edge]:{...prev[edge],[side]:q}}));
@@ -99,7 +121,7 @@ export const DiffractionLab:React.FC=()=>{
     (working?setLabL:setFreeL)(50);if(!working){setFreeN(100);setFreeM(1);}
     setEdge('violet');setMarkers(initialMarkers());clearMoves();
     setRecordsByMode(prev=>({...prev,[mode]:[]}));
-    if(working){setVioletAnswer('');setRedAnswer('');}
+    if(working){setLabN(100);setMark('');setMarkMessage('');setVioletAnswer('');setRedAnswer('');}
     setShowLight(false);ensureEye();
   };
   useEffect(()=>{
@@ -109,11 +131,11 @@ export const DiffractionLab:React.FC=()=>{
       const width=Math.max(1,Math.floor(host.clientWidth)),height=Math.max(1,Math.floor(host.clientHeight));
       if(width<120||height<160)return;const dpr=Math.min(window.devicePixelRatio||1,2);
       cv.width=Math.floor(width*dpr);cv.height=Math.floor(height*dpr);cv.style.width=width+'px';cv.style.height=height+'px';ctx.setTransform(dpr,0,0,dpr,0,0);
-      geometry.current=view==='eye'?drawEyeView(ctx,width,height,L,N,markers[edge],showMarkers,m):null;
+      geometry.current=view==='eye'?drawEyeView(ctx,width,height,L,N,markers[edge],showMarkers,m,zoom):null;
       benchCamera.current=view==='bench'?drawSchoolBench(ctx,width,height,L,N,showLight):null;
     };
     draw();const obs=new ResizeObserver(draw);obs.observe(host);return()=>obs.disconnect();
-  },[view,L,N,m,markers,edge,showMarkers,showLight]);
+  },[view,L,N,m,markers,edge,showMarkers,showLight,zoom]);
 
   const moveFromPointer=(ev:React.PointerEvent<HTMLCanvasElement>,side:Side)=>{
     const rect=ev.currentTarget.getBoundingClientRect(),g=geometry.current;if(!g)return;
@@ -122,12 +144,12 @@ export const DiffractionLab:React.FC=()=>{
   };
   const recordPair=()=>{
     if(!pairReady)return;
-    const row:SchoolSpectralMeasurement={edge,distanceCm:L,linesPerMm:N,order:m,leftCm:-markers[edge].left,rightCm:markers[edge].right};
+    const row:SchoolSpectralMeasurement={id:newMeasurementId(),edge,distanceCm:L,linesPerMm:N,order:m,leftCm:-markers[edge].left,rightCm:markers[edge].right};
     labAudio.playRecord();setRecordsByMode(prev=>({...prev,[mode]:[...prev[mode].filter(r=>!(r.edge===row.edge&&r.distanceCm===L&&r.linesPerMm===N&&r.order===m)),row]}));
     setCheckedAttempt(null);
   };
   const deletePair=(row:SchoolSpectralMeasurement)=>{
-    setRecordsByMode(prev=>({...prev,[mode]:prev[mode].filter(r=>r!==row)}));setCheckedAttempt(null);
+    setRecordsByMode(prev=>({...prev,[mode]:prev[mode].filter(r=>row.id?r.id!==row.id:r!==row)}));setCheckedAttempt(null);
   };
   const alignedRow=(r:SchoolSpectralMeasurement)=>{
     const correct=apparentSpectralPositionCm(edgeNm(r.edge),r.linesPerMm,r.distanceCm,r.order);
@@ -149,12 +171,12 @@ export const DiffractionLab:React.FC=()=>{
   const checked=working&&ready&&checkedAttempt===attempt?evaluateWork():null;
   const resultOk=checked?.violet.status==='ok'&&checked.red.status==='ok'&&checked.measurementsGood;
   const verificationSteps=[
-    'Для виртуальной решётки N = 100 штр/мм. Установите расстояние L (например, 50 см).',
+    `Виртуальная решётка: N = ${densityText(N)} штр/мм. Установите расстояние L (например, 50 см).`,
     'Снимите обе пары отсчётов первого порядка: внутреннюю фиолетовую и внешнюю красную границы слева и справа.',
     'Передвиньте пластинку на другое расстояние (например, 40 см) и повторите обе пары измерений.',
     'Для каждой записанной строки вычислите x = (|x₋| + |x₊|)/2 и длину волны. Усредните все свои отсчёты отдельно для каждого цвета.',
   ];
-  const progress=[working&&N===100&&m===1&&L>=20&&L<=50,validDistances.length>=1,validDistances.length>=2,Boolean(resultOk)];
+  const progress=[working&&isModeledGratingDensity(N)&&m===1&&L>=20&&L<=50,validDistances.length>=1,validDistances.length>=2,Boolean(resultOk)];
   const next=progress.findIndex(done=>!done);
   const nextInstruction=next<0?'Работа выполнена.':ready&&validDistances.length<2?'Уточните положение визиров на обеих границах и переснимите неточные пары.':verificationSteps[next];
   const verify=(event:React.FormEvent)=>{
@@ -175,6 +197,7 @@ export const DiffractionLab:React.FC=()=>{
             <button type="button" aria-pressed={view==='eye'} onClick={()=>setView('eye')} className={`inline-flex items-center gap-1 rounded-md px-3 py-2 text-xs font-semibold ${view==='eye'?'bg-sky-700 text-white':'text-slate-700'}`}><Eye className="h-4 w-4"/>Через решётку</button>
             <button type="button" aria-pressed={view==='bench'} onClick={()=>setView('bench')} className={`rounded-md px-3 py-2 text-xs font-semibold ${view==='bench'?'bg-sky-700 text-white':'text-slate-700'}`}>3D-стенд</button>
           </div>
+          {view==='eye'&&m===1&&<button type="button" aria-pressed={zoom} onClick={()=>setMagnify(v=>!v)} className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800">{zoom?'Вся шкала':'Увеличить ×2'}</button>}
           <span className="text-xs text-slate-600 diffraction-view-help">{view==='eye'?(edge==='violet'?`Внутренние края полос ±${m}`:`Внешние края полос ±${m}`):'Перетащите пластинку со щелью вдоль линейки.'}</span>
         </div>
         <div className="diffraction-measure-strip">
@@ -224,8 +247,9 @@ export const DiffractionLab:React.FC=()=>{
             }}
             onPointerUp={finishDrag} onPointerCancel={finishDrag} onLostPointerCapture={finishDrag}/>
         </div>
+        {view==='eye'&&zoom&&(markers[edge].left>6||markers[edge].right>6)&&<p className="px-3 py-1.5 text-xs text-slate-600">Визир вне области увеличения. Верните всю шкалу или передвиньте визир к нужной полосе.</p>}
         <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-600">
-          Цветные полосы — кажущиеся изображения щели, которые видит наблюдатель через решётку. На самой пластинке они не проецируются. Показаны центральный максимум и спектры ±1 и ±2; фиолетовый ближе к центру, красный дальше. Перед сравнением с опытом в классе сверьте маркировку реальной решётки: 100 штр/мм — параметр виртуальной работы.
+          Цветные полосы — кажущиеся изображения щели, которые видит наблюдатель через решётку. На самой пластинке они не проецируются. Показаны центральный максимум и спектры ±1 и ±2; фиолетовый ближе к центру, красный дальше. Перед сравнением с опытом в классе сверьте маркировку реальной решётки: 100 штр/мм — только настройка по умолчанию.
         </p>
       </section>
 
@@ -248,6 +272,27 @@ export const DiffractionLab:React.FC=()=>{
       {working?<div data-workspace-task data-workspace-goal="Определить длины волн фиолетовой и красной границ видимого спектра." data-workspace-next={nextInstruction} className="rounded-2xl border border-sky-200 bg-white p-4 shadow-sm">
         <h3 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-900"><ClipboardCheck className="h-4 w-4 text-sky-700"/>Лабораторная работа № 4</h3>
         <p className="mb-2 rounded-lg bg-sky-50 p-2 text-xs text-slate-800"><strong>Цель:</strong> определить длины волн фиолетовой и красной границ видимого спектра.</p>
+        <details className="mb-3 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2">
+          <summary className="cursor-pointer text-xs font-semibold text-slate-800">Маркировка решётки в школе (если известна)</summary>
+          <p className="mt-2 text-xs text-slate-600">Сейчас модель использует {densityText(labN)} штр/мм. Если на реальном приборе не видно N или периода d, уточните у учителя. Не подставляйте 100 как реальное значение без проверки.</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <label className="min-w-24 flex-1 text-xs text-slate-800">Значение с решётки
+              <input aria-label="Значение с решётки" type="text" inputMode="decimal" value={mark} onChange={e=>{setMark(e.target.value);setMarkMessage('');}} className="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-2 text-sm" placeholder="Например, 100"/>
+            </label>
+            <label className="min-w-24 flex-1 text-xs text-slate-800">Единица маркировки
+              <select aria-label="Единица маркировки решётки" value={markUnit} onChange={e=>{setMarkUnit(e.target.value as GratingMarkUnit);setMarkMessage('');}} className="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-2 text-sm">
+                <option value="lines/mm">N, штр/мм</option><option value="period-mm">d, мм</option>
+              </select>
+            </label>
+          </div>
+          {mark.trim()&&<p role="status" className="mt-2 text-xs text-slate-700">{markDensity===null?'Введите положительное число в выбранных единицах.':!isModeledGratingDensity(markDensity)?`Это ${densityText(markDensity)} штр/мм. Стенд рассчитан на 50–150 штр/мм, поэтому прямое сравнение при этой маркировке недоступно.`:`Эквивалентная плотность N = ${densityText(markDensity)} штр/мм.`}</p>}
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" disabled={markDensity===null||!isModeledGratingDensity(markDensity)} onClick={()=>{if(markDensity!==null)applyMark(markDensity);}} className="rounded-md bg-sky-700 px-2.5 py-2 text-xs font-semibold text-white disabled:bg-slate-200 disabled:text-slate-600">Применить к модели</button>
+            {labN!==100&&<button type="button" onClick={()=>applyMark(100)} className="rounded border border-slate-300 px-2.5 py-2 text-xs font-semibold text-slate-700">Модель 100 штр/мм</button>}
+          </div>
+          {markMessage&&<p role="status" className="mt-2 text-xs text-slate-600">{markMessage}</p>}
+          <p className="mt-2 text-xs text-slate-600">Сравнивайте только серии с одинаковыми N, L, порядком и границей спектра. Реальные показания записывайте в отчёт → «Сравнить», не вместо виртуальных.</p>
+        </details>
         <div className="mb-3 space-y-1.5">
           <div className="flex justify-between text-[11px] font-bold text-slate-700"><span>Порядок выполнения</span><span>{progress.filter(Boolean).length} из {progress.length}</span></div>
           <progress aria-label="Выполнение работы" value={progress.filter(Boolean).length} max={progress.length} className="h-1.5 w-full accent-emerald-600"/>
@@ -258,7 +303,7 @@ export const DiffractionLab:React.FC=()=>{
         </div>
         <div className="rounded border border-slate-200 bg-slate-50 p-2 text-xs text-slate-700">
           <p className="font-semibold">λ = d·x / (m·√(L² + x²))</p>
-          <p className="mt-1">При малых углах можно использовать школьное приближение λ ≈ d·x/(m·L). x и L берите в одинаковых единицах, d = 10 000 нм.</p>
+          <p className="mt-1">При малых углах можно использовать школьное приближение λ ≈ d·x/(m·L). x и L берите в одинаковых единицах, d = {periodText(periodNm)} нм.</p>
         </div>
         <p className="mt-2 text-xs font-medium text-slate-700">Дистанций с обеими границами: {Math.min(completeDistances.length,2)}/2</p>
         <form onSubmit={verify} className="mt-3 space-y-2 border-t border-slate-100 pt-3">
@@ -289,9 +334,9 @@ export const DiffractionLab:React.FC=()=>{
           <button type="button" aria-label="Очистить текущие измерения" onClick={()=>{setRecordsByMode(prev=>({...prev,[mode]:prev[mode].filter(r=>r.linesPerMm!==N)}));setCheckedAttempt(null);}} className="rounded border border-slate-200 p-1.5 text-slate-600"><Trash2 className="h-4 w-4"/></button>
         </div>
         {records.length===0?<p className="py-3 text-xs text-slate-500">Здесь появятся два отсчёта для каждой измеренной границы спектра.</p>:<div className="overflow-x-auto">
-          <MeasurementTable labId="diffraction" mode={mode} recordCount={records.length} contextLabel={`N = ${N} штр/мм; d = ${fmt(periodNm,0)} нм`} className="w-full text-left text-xs tabular-nums">
+          <MeasurementTable labId="diffraction" mode={mode} recordCount={records.length} contextLabel={`N = ${densityText(N)} штр/мм; d = ${periodText(periodNm)} нм`} className="w-full text-left text-xs tabular-nums">
             <thead><tr className="border-b border-slate-200 text-slate-500"><th className="py-2 pr-1">L, см</th><th className="pr-1">m / край</th><th className="pr-1">x₋, см</th><th className="pr-1">x₊, см</th><th className="pr-1">x̄, см</th><th><span className="sr-only">Удалить</span></th></tr></thead>
-            <tbody>{records.map(r=><tr data-measurement-row="true" key={r.distanceCm+':'+r.order+':'+r.edge} className="border-b border-slate-100">
+            <tbody>{records.map(r=><tr data-measurement-row="true" data-measurement-id={r.id} key={r.distanceCm+':'+r.order+':'+r.edge} className="border-b border-slate-100">
               <td className="py-2">{r.distanceCm}</td><td className={r.edge==='violet'?'text-violet-700':'text-red-700'}>{r.order} / {r.edge==='violet'?'ф.':'кр.'}</td>
               <td>{fmt(r.leftCm)}</td><td>+{fmt(r.rightCm)}</td><td>{fmt(meanBilateralDisplacementCm(r.leftCm,r.rightCm),2)}</td>
               <td><button type="button" aria-label={'Удалить замер '+edgeLabel(r.edge)+' '+r.distanceCm+' см'} onClick={()=>deletePair(r)} className="rounded p-1 text-slate-500"><X className="h-3.5 w-3.5"/></button></td>
