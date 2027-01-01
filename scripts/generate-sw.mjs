@@ -20,7 +20,7 @@ for (const file of files) {
   hash.update(bytes);
   digests[file]=createHash('sha256').update(bytes).digest('hex');
 }
-hash.update('fizlab-core-optional-v2');
+hash.update('fizlab-core-optional-v3');
 const version = hash.digest('hex').slice(0, 20);
 const sw = `/* Generated from the production build. */
 const SCOPE = self.registration.scope;
@@ -94,14 +94,34 @@ self.addEventListener('message', event => {
   })());
 });
 
+// A normal online visit can also restore an evicted file. Only persist bytes
+// belonging to this worker, and do not fail a working online request if the
+// cache is full. A newer index may bootstrap the current online release but
+// must never become this worker's offline index.
+async function serveAsset(url,allowNewShell) {
+  const cache=await caches.open(CACHE);
+  const hit=await cache.match(url);
+  if(hit)return hit;
+  if(self.navigator.onLine===false)return Response.error();
+  const response=await fetch(new Request(url,{cache:'reload'}));
+  if(await matchesRelease(url,response)) {
+    try{await cache.put(url,response.clone());}catch{/* best-effort refill */}
+    return response;
+  }
+  return allowNewShell || !response.ok ? response : Response.error();
+}
 self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET' || !req.url.startsWith(SCOPE)) return;
-  if (req.mode === 'navigate') {
-    // Serve one coherent version, including during an offline reload.
-    event.respondWith(caches.open(CACHE).then(async cache => (await cache.match(INDEX)) || fetch(req)));
-  } else if (URLS.has(req.url)) {
-    event.respondWith(caches.open(CACHE).then(async cache => (await cache.match(req)) || (self.navigator.onLine===false ? Response.error() : fetch(req))));
+  const url=new URL(req.url);
+  const documentUrl=url.origin+url.pathname;
+  if(req.mode==='navigate' && (documentUrl===SCOPE || documentUrl===INDEX)) {
+    // Hash routes and query-string links request the same application shell.
+    event.respondWith(serveAsset(INDEX,true));
+  } else if(URLS.has(req.url)) {
+    // Opening an image or the install manifest in a new tab is a navigation
+    // too: respond with the file, not the application's HTML.
+    event.respondWith(serveAsset(req.url,false));
   }
 });
 `;

@@ -7,7 +7,7 @@ import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
-import { computeGasState, type GasProcess, R_GAS } from '../../physics/gasLaws';
+import { computeGasState, gasProcessCurve, GAS_TEMPERATURE_RANGE, GAS_VOLUME_RANGE, snapGasSetting, type GasScale, type GasProcess, R_GAS } from '../../physics/gasLaws';
 import { gasMeasuredConstant, instrumentReading } from '../../physics/electrothermoMeasurements';
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
@@ -19,6 +19,27 @@ interface GasRecord {
   vL: number;
   tK: number;
   pvJ: number;
+}
+
+/** A typed number may be temporarily incomplete (e.g. "4" on the way to
+ * 450 K). Do not change or erase a series until the edit is committed. */
+function GasSetpoint({ value, range, label, accent, disabled, onCommit }: {
+  value: number; range: GasScale; label: string; accent: string; disabled?: boolean;
+  onCommit: (next: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return <input type="number" {...range} aria-label={label} disabled={disabled} enterKeyHint="done"
+    value={draft ?? value} onChange={e => setDraft(e.currentTarget.value)}
+    onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+    onBlur={e => {
+      const input = e.currentTarget.valueAsNumber;
+      if (draft !== null && Number.isFinite(input)) {
+        const next = snapGasSetting(input, range);
+        if (next !== value) onCommit(next);
+      }
+      setDraft(null);
+    }}
+    className={`font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold ${accent}`} />;
 }
 
 const GAS_PRESETS: LabPreset[] = [
@@ -49,13 +70,14 @@ export const GasLawsLab: React.FC = () => {
   const [sessions,setSessions]=useSavedLabState<Partial<Record<LabMode,{process:GasProcess;moles:number;volumeL:number;temperatureK:number;fixedPressureKpa:number;records:GasRecord[]}>>>('gas-laws','sessions',{},draftSchemas.sessions);
 
   const inLabWork = mode === 'labwork';
-  const metrics = computeGasState({
+  const gasParams = {
     process,
     moles,
     volumeL,
     temperatureK,
     fixedPressureKpa,
-  });
+  };
+  const metrics = computeGasState(gasParams);
 
   const contextLabel = process === 'isothermal'
     ? `Изотерма (T = const); ν = ${moles} моль; T = ${temperatureK} K`
@@ -63,22 +85,14 @@ export const GasLawsLab: React.FC = () => {
       ? `Изобара (p = const); ν = ${moles} моль; p = ${fixedPressureKpa} кПа`
       : `Изохора (V = const); ν = ${moles} моль; V = ${volumeL} л`;
   const isobaric = process === 'isobaric';
-  const volumeScaleL = isobaric ? Math.max(metrics.volumeL, moles * R_GAS * 600 / fixedPressureKpa) : 3;
+  const volumeScaleL = isobaric ? Math.max(metrics.volumeL, moles * R_GAS * GAS_TEMPERATURE_RANGE.max / fixedPressureKpa) : GAS_VOLUME_RANGE.max;
   const maxX = Math.max(0.25, Math.ceil(Math.max(metrics.volumeL, ...records.map(r => r.vL)) * 2) / 2);
   const maxY = Math.max(20, Math.ceil(Math.max(metrics.pressureKpa, ...records.map(r => r.pKpa)) / 20) * 20);
   const targets = [0.5, 1, 1.5, 2];
   const matchedTargets = targets.filter(v => records.some(r => Math.abs(r.vL - v) < 0.001)).length;
   const measuredReference=gasMeasuredConstant(records);
   const validMeasurement=targets.some(v=>Math.abs(metrics.volumeL-v)<.001);
-  const theoryPoints = process === 'isochoric'
-    ? [{ x: volumeL, y: 0 }, { x: volumeL, y: maxY }]
-    : isobaric
-      ? [{ x: 0, y: fixedPressureKpa }, { x: maxX, y: fixedPressureKpa }]
-      : Array.from({ length: 61 }, (_, i) => {
-        const x = moles * R_GAS * temperatureK / maxY +
-          i * Math.max(0, maxX - moles * R_GAS * temperatureK / maxY) / 60;
-        return { x, y: moles * R_GAS * temperatureK / x };
-      });
+  const theoryPoints = inLabWork ? undefined : gasProcessCurve(gasParams);
   const blockedReason = inLabWork && measuredReference===null
     ? `Снимите не менее трёх разных пар для V = 0,5; 1; 1,5; 2 л (${matchedTargets} из 3).`
     : undefined;
@@ -204,9 +218,9 @@ export const GasLawsLab: React.FC = () => {
             mode="scatter-line"
             points={records.map((r) => ({ x: r.vL, y: r.pKpa }))}
             slope={0}
-            maxX={maxX}
-            maxY={maxY}
-            theoryPoints={inLabWork ? undefined : theoryPoints}
+            maxX={inLabWork ? maxX : undefined}
+            maxY={inLabWork ? maxY : undefined}
+            theoryPoints={theoryPoints}
             xLabel="V, л"
             yLabel="p, кПа"
           />
@@ -278,25 +292,14 @@ export const GasLawsLab: React.FC = () => {
               <div>
                 <div className="mb-1 flex justify-between">
                   <span className="font-semibold text-slate-700">Объём V (л)</span>
-                  <input
-                    type="number"
-                    min={0.25}
-                    max={3.0}
-                    step={0.05}
-                    aria-label="Объём, литры (число)"
-                    value={volumeL}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      if (Number.isFinite(v) && v >= 0.25) { setVolumeL(Math.min(v, 3.0)); if (process === 'isochoric') setRecords([]); }
-                    }}
-                    className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700"
-                  />
+                  <GasSetpoint value={volumeL} range={GAS_VOLUME_RANGE} label="Объём, литры (число)" accent="text-emerald-700"
+                    onCommit={v => { setVolumeL(v); if (process === 'isochoric') setRecords([]); }} />
                 </div>
                 <input
                   type="range"
-                  min={0.25}
-                  max={3.0}
-                  step={0.05}
+                  min={GAS_VOLUME_RANGE.min}
+                  max={GAS_VOLUME_RANGE.max}
+                  step={GAS_VOLUME_RANGE.step}
                   value={volumeL}
                   aria-label="Объём, литры"
                   onChange={(e) => { setVolumeL(Number(e.target.value)); if (process === 'isochoric') setRecords([]); }}
@@ -329,26 +332,14 @@ export const GasLawsLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Температура T (K)</span>
-                <input
-                  type="number"
-                  min={250}
-                  max={600}
-                  step={10}
-                  aria-label="Температура, кельвины (число)"
-                  disabled={inLabWork}
-                  value={temperatureK}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 250) { setTemperatureK(Math.min(v, 600)); if (process === 'isothermal') setRecords([]); }
-                  }}
-                  className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-red-600"
-                />
+                <GasSetpoint value={temperatureK} range={GAS_TEMPERATURE_RANGE} label="Температура, кельвины (число)" accent="text-red-600" disabled={inLabWork}
+                  onCommit={t => { setTemperatureK(t); if (process === 'isothermal') setRecords([]); }} />
               </div>
               <input
                 type="range"
-                min={250}
-                max={600}
-                step={10}
+                min={GAS_TEMPERATURE_RANGE.min}
+                max={GAS_TEMPERATURE_RANGE.max}
+                step={GAS_TEMPERATURE_RANGE.step}
                 aria-label="Температура, кельвины"
                 disabled={inLabWork}
                 value={temperatureK}

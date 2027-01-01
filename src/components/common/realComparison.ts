@@ -1,6 +1,7 @@
+import { stableReportHeaders } from './reportSchema.ts';
 import type { LabReportSnapshot } from './labReport.ts';
 
-export interface ComparisonPoint { key:string; legacyKey?:string; row:number; reference:number; condition:string }
+export interface ComparisonPoint { key:string; legacyKey?:string; formerKeys?:string[]; row:number; reference:number; condition:string }
 export interface ComparisonSeries { id:string; label:string; context:string; points:ComparisonPoint[]; preferred:boolean }
 const preferred:Record<string,string[]>={pendulum:['t, с','T, с'],hooke:['Δx, см','F, Н'],diffraction:['x̄, см','x₋, см'],optics:['b, см','F, см'],lever:['l₂, м'],refraction:['β, °'],circuits:['U, В'],capacitor:['q, нКл'],archimedes:['P, Н']};
 
@@ -17,10 +18,20 @@ export function comparisonSeries(s:LabReportSnapshot):ComparisonSeries[]{
   // on the user's mutable answer, date or newly appended unrelated rows.
   const tableSeen=new Map<string,number>();
   for(const table of s.tables){
-    const signature=JSON.stringify([table.title,table.context??'',table.headers]);
+    const headers=stableReportHeaders(s.meta.id,table.headers);
+    const signature=JSON.stringify([table.title,table.context??'',headers]);
     const tableOccurrence=tableSeen.get(signature)??0;tableSeen.set(signature,tableOccurrence+1);
     const family=JSON.stringify([s.meta.id,s.mode,signature,tableOccurrence]);
+    // These two older journals lacked the source/setup context. Old manual
+    // measurements are *hints only*, never used in a comparison or export
+    // until the learner has confirmed them by entering them again.
+    const formerHeaders=s.meta.id==='circuits'&&table.context&&JSON.stringify(headers)===JSON.stringify(['Ключ','R, Ом','I, А','U, В','P нагрузки, Вт'])
+      ?['Ключ','R, Ом','I, А','U, В','P, Вт']
+      :s.meta.id==='generator'&&s.mode==='labwork'&&table.context&&JSON.stringify(headers)===JSON.stringify(['f, Гц','ℰ₀, В'])?headers:null;
+    const formerFamily=formerHeaders?JSON.stringify([s.meta.id,s.mode,JSON.stringify([table.title,'',formerHeaders]),tableOccurrence]):null;
     const rowSeen=new Map<string,number>();
+    const idCounts=new Map<string,number>();
+    for(const rowId of table.rowIds??[])if(rowId)idCounts.set(rowId,(idCounts.get(rowId)??0)+1);
     const rowKeys=table.rows.map(row=>{
       const raw=JSON.stringify(row),n=rowSeen.get(raw)??0;rowSeen.set(raw,n+1);
       return JSON.stringify([raw,n]);
@@ -38,9 +49,14 @@ export function comparisonSeries(s:LabReportSnapshot):ComparisonSeries[]{
         // attempt's physical reading. Keep a legacy hint, never a silent import.
         const positional=JSON.stringify([id,rowKeys[i]]);
         const recordId=table.rowIds?.[i];
-        const uniqueId=recordId&&table.rowIds?.filter(id=>id===recordId).length===1?recordId:null;
+        const uniqueId=recordId&&idCounts.get(recordId)===1?recordId:null;
         const key=uniqueId?JSON.stringify([id,'record',uniqueId,JSON.stringify(row)]):positional;
-        return [{key,...(key!==positional?{legacyKey:positional}:{}),row:i+1,reference:value,condition:condition||'Условия см. в таблице замеров'}];
+        const formerId=formerFamily&&JSON.stringify([formerFamily,col]);
+        const formerKeys=formerId?[
+          ...(uniqueId?[JSON.stringify([formerId,'record',uniqueId,JSON.stringify(row)])]:[]),
+          JSON.stringify([formerId,rowKeys[i]]),
+        ]:[];
+        return [{key,...(key!==positional?{legacyKey:positional}:{}),...(formerKeys.length?{formerKeys}:{}),row:i+1,reference:value,condition:condition||'Условия см. в таблице замеров'}];
       });
       if(points.length)result.push({id,label:table.title+' · '+header,context:table.context??'',points,preferred:preferred[s.meta.id]?.[0]===header});
     });
@@ -74,9 +90,13 @@ export function readRealValue(point:ComparisonPoint,storage:Pick<Storage,'getIte
 // an explicitly unverified suggestion; a user must choose to re-enter it.
 export function readLegacyRealValue(point:ComparisonPoint,storage:Pick<Storage,'getItem'>):string{
   try {
-    if(!point.legacyKey||storage.getItem(storageKey(point))!==null)return '';
-    const value=storage.getItem(storageKey({...point,key:point.legacyKey}));
-    return typeof value==='string'&&value.length<=48?value:'';
+    if((!point.legacyKey&&!point.formerKeys?.length)||storage.getItem(storageKey(point))!==null)return '';
+    for(const key of [point.legacyKey,...(point.formerKeys??[])]){
+      if(!key)continue;
+      const value=storage.getItem(storageKey({...point,key}));
+      if(value!==null)return typeof value==='string'&&value.length<=48?value:'';
+    }
+    return '';
   }catch{return ''}
 }
 export function saveRealValue(point:ComparisonPoint,value:string,storage:Pick<Storage,'getItem'|'setItem'>):boolean{

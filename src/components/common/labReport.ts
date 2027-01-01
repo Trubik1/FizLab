@@ -1,3 +1,5 @@
+import { focusFromDistances, meanMeasuredFocus } from '../../physics/optics.ts';
+
 /** Printable evidence snapshot. All values are copied from explicitly recorded,
  * rendered observations or from the learner's own answer. Never inspect state,
  * hidden reference values, live theoretical tables or free-mode formula cards. */
@@ -296,7 +298,18 @@ export function suggestedCalculation(s:LabReportSnapshot):string {
       const work=dp*dv,heat=(3*vMin*dp+5*pMax*dv)/2;if(heat<=0)return '';
       return `Δp = ${fmt(dp)} кПа; ΔV = ${fmt(dv)} л.\nA = ${fmt(dp)} · ${fmt(dv)} = ${fmt(work)} Дж.\nQподв = (3 · ${fmt(vMin)} · ${fmt(dp)} + 5 · ${fmt(pMax)} · ${fmt(dv)}) / 2 = ${fmt(heat)} Дж.\nη = ${fmt(work)} / ${fmt(heat)} · 100% ≈ ${fmt(work/heat*100,2)}%.`;
     }
-    case 'optics':return first?show('Для записанного замера: F = ',[cell(first,0),cell(first,1)],([d,b])=>d+b!==0?`(${fmt(d)} · ${fmt(b)}) / (${fmt(d)} + ${fmt(b)}) ≈ ${fmt(d*b/(d+b),2)} см`:''):'';
+    case 'optics':{
+      if(!first)return '';
+      const example=show('Для записанного замера: F = ',[cell(first,0),cell(first,1)],([d,b])=>d+b!==0?`(${fmt(d)} · ${fmt(b)}) / (${fmt(d)} + ${fmt(b)}) ≈ ${fmt(focusFromDistances(d,b),2)} см`:'');
+      // The guided check uses the mean of *all* readings once at least three
+      // different object distances have been measured, including repeat trials.
+      const readings=rows.flatMap(r=>{const dCm=cell(r,0),bCm=cell(r,1);return dCm!==null&&bCm!==null&&dCm>0&&bCm>0?[{dCm,bCm}]:[];});
+      const mean=readings.length===rows.length?meanMeasuredFocus(readings):null;
+      if(mean===null)return example;
+      const focalLengths=readings.map(r=>focusFromDistances(r.dCm,r.bCm));
+      const numerator=focalLengths.length<=8?'('+focalLengths.map(f=>fmt(f,3)).join(' + ')+')':fmt(focalLengths.reduce((sum,f)=>sum+f,0),3);
+      return example+'\n'+`Среднее по всем замерам: Fср ≈ ${numerator} / ${readings.length} ≈ ${fmt(mean,2)} см.`;
+    }
     case 'refraction':return first?show('Для записанного замера: n₂ = ',[cell(first,0),cell(first,1)],([a,b])=>Math.abs(Math.sin(b*Math.PI/180))>1e-8?`sin(${fmt(a)}°) / sin(${fmt(b)}°) ≈ ${fmt(Math.sin(a*Math.PI/180)/Math.sin(b*Math.PI/180))}`:''):'';
     case 'diffraction':{
       const d=numeric(t?.context?.match(/\bd\s*=\s*([\d.,]+)\s*нм/)?.[1]);if(d===null)return '';

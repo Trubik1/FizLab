@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { computeOptics, type OpticsParams } from '../../physics/optics';
+import { computeOptics, benchFocus, type OpticsParams } from '../../physics/optics';
 import { labAudio } from '../../utils/sound';
 import { draggedOpticsDistance, pickOpticsHolder, type HolderSegment, type OpticsHolder } from './opticsDrag';
 
@@ -328,8 +328,16 @@ export const OpticsBench3D: React.FC<Props> = ({params,showRays,hideFocalMarkers
       label('ЛИНЗА',hideFocalMarkers?'F = ?':`F = ${Number(f.toFixed(1))} см`,Math.round(width*.36));
       label('ЭКРАН',`${scr.toFixed(1)} см`,Math.round(width*.69),res.isFocusedOnScreen?'#A3F1C6':'#D6E5E7');
       ctx.textBaseline='middle';ctx.textAlign='center';ctx.font='700 12px system-ui,sans-serif';
+      const focus=benchFocus(res);
+      const labHint:Record<typeof focus,string>={
+        infinity:'Предмет в фокусе: лучи параллельны',
+        virtual:'Изображение мнимое: отодвиньте предмет',
+        'past-end':'Экран не достаёт: отодвиньте предмет от линзы',
+        'before-start':'Изображение до начала рейки: приблизьте предмет',
+        sharp:'Изображение резкое — снимите замер', adjust:'Переместите экран до резкого изображения',
+      };
       const message=res.isAtFocus?'Предмет в фокусе: лучи параллельны'
-        : hideFocalMarkers?(res.isFocusedOnScreen?'Изображение резкое — снимите замер':'Переместите экран до резкого изображения')
+        : hideFocalMarkers?labHint[focus]
           : res.isFocusedOnScreen?'Резкое перевёрнутое изображение на экране'
             : imageCanShow?(res.isReal?`Действительное: b = ${b!.toFixed(1)} см`:`Мнимое: b = ${b!.toFixed(1)} см`)
               : 'Изображение за границей стенда';

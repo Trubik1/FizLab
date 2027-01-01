@@ -37,6 +37,7 @@ const HIDDEN_WORK_EV = 2.4;
 export const PhotoelectricLab: React.FC = () => {
   const [mode, setMode] = useSavedLabState<LabMode>('photoelectric','mode','free',draftSchemas.mode);
   const [wavelengthNm, setWavelengthNm] = useSavedLabState<number>('photoelectric','wavelengthNm',400,draftSchemas.wavelengthNm);
+  const [wavelengthDraft, setWavelengthDraft] = useState<string | null>(null);
   const [workFunctionEv, setWorkFunctionEv] = useSavedLabState<number>('photoelectric','workFunctionEv',2.3,draftSchemas.workFunctionEv);
   const [intensityPct, setIntensityPct] = useSavedLabState<number>('photoelectric','intensityPct',70,draftSchemas.intensityPct);
   const [voltageV, setVoltageV] = useSavedLabState<number>('photoelectric','voltageV',1.5,draftSchemas.voltageV);
@@ -201,16 +202,24 @@ export const PhotoelectricLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Длина волны λ (нм)</span>
-                <input aria-label="Длина волны, нм" disabled={mode==='labwork'}
+                <input aria-label="Длина волны — число, нм" disabled={mode==='labwork'}
                   type="number"
                   min={200}
                   max={750}
-                  step={10}
-                  value={wavelengthNm}
+                  step={1}
+                  value={wavelengthDraft ?? wavelengthNm}
                   onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 200) setWavelengthNm(Math.min(v, 750));
+                    setWavelengthDraft(e.target.value);
+                    const v = e.target.valueAsNumber;
+                    if (Number.isInteger(v) && v >= 200 && v <= 750) setWavelengthNm(v);
                   }}
+                  onBlur={() => {
+                    if (wavelengthDraft?.trim() && Number.isFinite(Number(wavelengthDraft))) {
+                      setWavelengthNm(Math.max(200, Math.min(750, Math.round(Number(wavelengthDraft)))));
+                    }
+                    setWavelengthDraft(null);
+                  }}
+                  onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
                   className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
                 />
               </div>
@@ -218,8 +227,8 @@ export const PhotoelectricLab: React.FC = () => {
                 type="range"
                 min={200}
                 max={750}
-                step={10}
-                value={Math.min(wavelengthNm, 750)}
+                step={1}
+                value={wavelengthNm}
                 onChange={(e) => setWavelengthNm(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-sky-600"
               />

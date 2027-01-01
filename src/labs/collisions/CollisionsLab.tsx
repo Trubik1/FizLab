@@ -56,6 +56,7 @@ export const CollisionsLab: React.FC = () => {
   const params = { m1Kg, m2Kg, u1Ms, u2Ms, restitution };
   const outcome = computeCollisionOutcome(params);
   const series = [m1Kg,m2Kg,u1Ms,u2Ms].join("|");
+  const displayedRecords = mode === 'labwork' ? records.filter(r => r.series === series) : records;
 
   const [tel, setTel] = useState<CollisionTelemetry>({
     x1M: -1.4,
@@ -345,12 +346,13 @@ export const CollisionsLab: React.FC = () => {
                 <Plus className="h-3.5 w-3.5" />
                 В таблицу
               </button>
-              {records.length > 0 && (
+              {displayedRecords.length > 0 && (
                 <button
-                   aria-label="Очистить таблицу" type="button"
+                   aria-label={mode === 'labwork' ? 'Очистить текущую серию' : 'Очистить таблицу'} type="button"
                   onClick={() => {
                     labAudio.playClick();
-                    setRecords([]);
+                    const shown = new Set(displayedRecords.map(r => r.id));
+                    setRecords(previous => previous.filter(r => !shown.has(r.id)));
                   }}
                   className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-red-600"
                 >
@@ -361,7 +363,7 @@ export const CollisionsLab: React.FC = () => {
           </div>
           {recordReason && <p className="mb-2 text-xs text-slate-600">{recordReason}</p>}
           <div className="overflow-x-auto">
-            <MeasurementTable labId="collisions" mode={mode} recordCount={(mode==='labwork'?records.filter(r=>r.series===series):records).length} contextLabel={mode==='labwork'?`m₁ = ${m1Kg} кг; m₂ = ${m2Kg} кг; u₁ = ${u1Ms} м/с; u₂ = ${u2Ms} м/с`:undefined} className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="collisions" mode={mode} data-retained-measurements={records.length > 0} recordCount={displayedRecords.length} contextLabel={mode==='labwork'?`m₁ = ${m1Kg} кг; m₂ = ${m2Kg} кг; u₁ = ${u1Ms} м/с; u₂ = ${u2Ms} м/с`:undefined} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">e</th>
@@ -372,7 +374,7 @@ export const CollisionsLab: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="font-mono-tech divide-y divide-slate-100">
-                {(mode==='labwork'?records.filter(r=>r.series===series):records).map((r) => (
+                {displayedRecords.map((r) => (
                   <tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}>
                     <td className="py-1 pr-2">{r.e.toFixed(2)}</td>
                     <td className="py-1 pr-2 text-sky-700">{r.pBefore.toFixed(2)}</td>

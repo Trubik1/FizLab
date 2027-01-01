@@ -138,7 +138,7 @@ export function drawSchoolBench(ctx:CanvasRenderingContext2D,w:number,h:number,d
   background(ctx,w,h);
   const L=distance,Z=8,mid=28,axis=(x:number,y=0,z=Z):V3=>[x,y,z];
   const c=camera([mid-58,-72,51],[mid,0,5],[
-    ...corners([-5,-16,-1],[66,16,0]),...corners([L-.3,-12,2],[L+.3,12,14]),...corners([L+7,-4,1],[L+16,4,13]),...corners([-2,-3,1],[2,3,13])
+    ...corners([-5,-16,-1],[66,16,0]),...corners([19.5,-12.2,2],[50.5,12.2,14.4]),...corners([57,-4,1],[66,4,13]),...corners([-2,-3,1],[2,3,13])
   ],w,h,w<500?5:16,35);
   const steel:[number,number,number]=[164,184,191],dark:[number,number,number]=[46,63,73],black:[number,number,number]=[25,29,32];
   mesh(ctx,c,box([-5,-16,-1],[66,16,-.15],[69,87,98],1,'#83959f'));
@@ -165,11 +165,11 @@ export function drawSchoolBench(ctx:CanvasRenderingContext2D,w:number,h:number,d
   // Lamp is behind the slit plate and is a separate light source. A real
   // opaque plate blocks most light in the apparatus view.
   mesh(ctx,c,[
-    ...box([L+8,-3.3,0],[L+15,3.3,1.1],dark),
-    ...cylinder([L+11.8,0,1.1],[L+11.8,0,Z-2.5],.8,steel,16),
-    ...cylinder(axis(L+14.7),axis(L+9.4),2.8,[134,153,163],28),
-    ...cylinder(axis(L+9.4),axis(L+9.2),2.36,[240,239,212],28),
-    ...cylinder(axis(L+14.7),axis(L+15.6),2.4,dark,24)
+    ...box([58,-3.3,0],[65,3.3,1.1],dark),
+    ...cylinder([61.8,0,1.1],[61.8,0,Z-2.5],.8,steel,16),
+    ...cylinder(axis(64.7),axis(59.4),2.8,[134,153,163],28),
+    ...cylinder(axis(59.4),axis(59.2),2.36,[240,239,212],28),
+    ...cylinder(axis(64.7),axis(65.6),2.4,dark,24)
   ]);
   // Slider gripping the ruler and two matte leaves with a true open slit.
   mesh(ctx,c,[
@@ -190,12 +190,13 @@ export function drawSchoolBench(ctx:CanvasRenderingContext2D,w:number,h:number,d
   if(showLight){
     // One straight central transmitted path only. Diffraction spectra are
     // apparent off-axis images visible when looking through the grating.
+    beam(ctx,c,axis(59.2),axis(L+.19),'#fff7db',1.2);
     beam(ctx,c,axis(L-.19),axis(0),'#fff7db',1.2);
     beam(ctx,c,axis(-.25),axis(-3.5),'#fff7db',.85,true);
   }
   line(ctx,c,[axis(0,-5.2,.6),axis(L,-5.2,.6)],'#95c6db',1,true);
   for(const x of [0,L])line(ctx,c,[axis(x,-6,.6),axis(x,-4.4,.6)],'#f0f6f8',1.1);
-  const dist=c.project(axis(L/2,-5.2,.6)),g=c.project(axis(0,0,12.4)),s=c.project(axis(L,0,14.5)),lamp=c.project(axis(L+12,0,11.5));
+  const dist=c.project(axis(L/2,-5.2,.6)),g=c.project(axis(0,0,12.4)),s=c.project(axis(L,0,14.5)),lamp=c.project(axis(62,0,11.5));
   label(ctx,w,`L = ${distance.toFixed(0)} см`,dist.x,dist.y+14,{size:11,back:true});
   label(ctx,w,'Решётка',g.x,g.y-7,{size:10,back:true});
   label(ctx,w,'Пластинка со щелью',s.x,s.y-8,{size:w<500?9:10,back:true});
@@ -203,4 +204,5 @@ export function drawSchoolBench(ctx:CanvasRenderingContext2D,w:number,h:number,d
   const eye=c.project(axis(-3.5,0,Z));label(ctx,w,'Глаз',eye.x-5,eye.y+17,{size:10,back:true});
   label(ctx,w,'Школьный прибор с линейкой 0–50 см',w/2,19,{size:12});
   label(ctx,w,w<500?'Цвета видны через решётку':`N = ${density} штр/мм · Цветные изображения видны через решётку`,w/2,h-16,{size:w<500?10:11});
+  return c;
 }

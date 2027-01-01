@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { type CircuitMetrics, type CircuitParams } from '../../physics/circuits';
+import { switchTapGesture } from '../electrical/switchTap';
 import { labAudio } from '../../utils/sound';
 import { drawCircuit3D, type CircuitCache } from '../electrical/scene3d';
 import { bench, casing, digitalMeter, fastener, groundedShadow, knife, path, roundBox, shade, terminal, text, wire, type Point } from '../electrical/bench';
@@ -21,6 +22,13 @@ export const CircuitsCanvas: React.FC<CircuitsCanvasProps> = (props) => {
   const switchPos = useRef({ x: 0, y: 0, half:20 });
   const hit3D=useRef<{x:number;y:number;radius:number}|null>(null);
   const phase = useRef(0);
+  const [gesture]=React.useState(switchTapGesture);
+  const onSwitch=(e:React.PointerEvent<HTMLCanvasElement>)=>{
+    const rect=e.currentTarget.getBoundingClientRect();
+    const x=e.clientX-rect.left,y=e.clientY-rect.top,hit=hit3D.current;
+    return props.spatial ? !!hit&&Math.hypot(x-hit.x,y-hit.y)<hit.radius
+      : Math.abs(x-switchPos.current.x)<switchPos.current.half+15 && y-switchPos.current.y>-34 && y-switchPos.current.y<23;
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -149,13 +157,9 @@ export const CircuitsCanvas: React.FC<CircuitsCanvasProps> = (props) => {
   return (
     <div ref={containerRef} className="relative h-full min-h-[320px] w-full select-none overflow-hidden">
       <canvas ref={canvasRef} aria-label={props.spatial?'Пространственная цепь с источником, амперметром, вольтметром, реостатом и ключом':'Схема цепи с вольтметром на клеммах источника и амперметром в цепи'}
-        onPointerDown={e => {
-          const rect=e.currentTarget.getBoundingClientRect();
-          const x=e.clientX-rect.left,y=e.clientY-rect.top,hit=hit3D.current;
-          if (hit?Math.hypot(x-hit.x,y-hit.y)<hit.radius:Math.abs(x-switchPos.current.x)<switchPos.current.half+15 && y-switchPos.current.y>-34 && y-switchPos.current.y<23) {
-            labAudio.playClick(); state.current.onToggleSwitch();
-          }
-        }} className="block h-full w-full cursor-pointer touch-pan-y" />
+        onPointerDown={e=>gesture.down(e,onSwitch(e))}
+        onPointerMove={gesture.move} onPointerCancel={gesture.cancel} onPointerLeave={gesture.cancel}
+        onPointerUp={e=>{if(gesture.up(e,onSwitch(e))){labAudio.playClick();state.current.onToggleSwitch();}}} className="block h-full w-full cursor-pointer touch-pan-y" />
     </div>
   );
 };

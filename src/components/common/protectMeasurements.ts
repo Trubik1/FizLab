@@ -9,7 +9,7 @@ export function presetMayDiscard(labId:string):boolean{return RESETTING_PRESETS.
 export function modeChangeMayDiscard(labId:string):boolean{return SHARED_SERIES.has(labId);}
 export function hasRecordedWork(root:HTMLElement, mode:LabMode|'mini'):boolean {
   const id=root.closest<HTMLElement>('[data-lab]')?.dataset.lab??'';
-  if(root.querySelector('table[data-report-table="recorded"] [data-measurement-row="true"],[data-wave-finding][data-completed="true"]'))return true;
+  if(root.querySelector('[data-retained-measurements="true"],table[data-report-table="recorded"] [data-measurement-row="true"],[data-wave-finding][data-completed="true"]'))return true;
   if(specificReportReadings(root,id,mode).length)return true;
   // Protect an unfinished typed answer as well, even before a check.
   return [...root.querySelectorAll<HTMLInputElement>('[data-workspace-task] form input[type="text"],[data-report-student-answer]')].some(input=>input.value.trim()!=='');

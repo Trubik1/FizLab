@@ -586,12 +586,13 @@ export const InclineLab: React.FC = () => {
                 <Plus className="h-3.5 w-3.5" />
                 В таблицу
               </button>
-              {records.length > 0 && (
+              {displayedRecords.length > 0 && (
                 <button
-                   aria-label="Очистить таблицу" type="button"
+                   aria-label={mode === 'labwork' ? 'Очистить текущую серию' : 'Очистить таблицу'} type="button"
                   onClick={() => {
                     labAudio.playClick();
-                    setRecords([]);
+                    const shown = new Set(displayedRecords.map(r => r.id));
+                    setRecords(previous => previous.filter(r => !shown.has(r.id)));
                   }}
                   className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-red-600"
                 >
@@ -600,7 +601,7 @@ export const InclineLab: React.FC = () => {
               )}
             </div>
           </div>
-          <MeasurementTable labId="incline" mode={mode} recordCount={displayedRecords.length} contextLabel={mode==='labwork'?`Длина плоскости s = ${lengthM} м; угол ${angleDeg}°; тяга ${pullForceN.toFixed(2)} Н`:undefined} className="w-full text-left text-xs tabular-nums">
+          <MeasurementTable labId="incline" mode={mode} data-retained-measurements={records.length > 0} recordCount={displayedRecords.length} contextLabel={mode==='labwork'?`Длина плоскости s = ${lengthM} м; угол ${angleDeg}°; тяга ${pullForceN.toFixed(2)} Н`:undefined} className="w-full text-left text-xs tabular-nums">
             <thead>
               <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                 <th className="py-1">m, кг</th>

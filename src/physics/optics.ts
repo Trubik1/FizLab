@@ -61,7 +61,7 @@ export function computeOptics(params: OpticsParams): OpticsResult {
   const isReal = bCm > 0;
   const isInverted = magnification < 0;
   const isFocusedOnScreen =
-    isReal && Math.abs(params.screenDistanceCm - bCm) <= Math.max(2.5, bCm * 0.04);
+    isReal && Math.abs(params.screenDistanceCm - bCm) <= screenFocusToleranceCm(bCm);
 
   return {
     focalLengthCm: fCm,
@@ -85,4 +85,30 @@ export function focusFromDistances(dCm:number,bCm:number):number {
 export function meanMeasuredFocus(readings:readonly {dCm:number;bCm:number}[]):number|null {
   if(new Set(readings.map(r=>r.dCm)).size<3)return null;
   return readings.reduce((sum,r)=>sum+focusFromDistances(r.dCm,r.bCm),0)/readings.length;
+}
+
+/** The simplified sharpness band used by the virtual screen, not the
+ * uncertainty of a real lens. Both endpoints are included. */
+export function screenFocusToleranceCm(bCm:number):number {
+  return Math.max(2.5, bCm*.04);
+}
+
+export type BenchFocus = 'infinity'|'virtual'|'past-end'|'before-start'|'sharp'|'adjust';
+export function benchFocus(result:OpticsResult):BenchFocus {
+  const b=result.imageDistanceCm;
+  if (b===null) return 'infinity';
+  if (!result.isReal) return 'virtual';
+  if (result.isFocusedOnScreen) return 'sharp';
+  const tolerance=screenFocusToleranceCm(b);
+  if (b-tolerance>150) return 'past-end';
+  if (b+tolerance<10) return 'before-start';
+  return 'adjust';
+}
+
+/** Range of the measured focal lengths in one series. This is dispersion
+ * of independent settings, not an estimate of the full measurement error. */
+export function focalSpreadCm(readings:readonly {dCm:number;bCm:number}[]):number|null {
+  if(new Set(readings.map(r=>r.dCm)).size<3) return null;
+  const values=readings.map(r=>focusFromDistances(r.dCm,r.bCm));
+  return Math.max(...values)-Math.min(...values);
 }

@@ -89,7 +89,7 @@ export const EclipsesLab: React.FC = () => {
         else starHalo(ctx!,cx,cy,rSun);
         drawSphere(ctx!,cx,cy,rSun,{material:'sun',light:[0,0,1]},id+'-sun');
         if(res.centerSeparationDeg<1.25){
-          const x=cx+res.longitudeOffsetDeg*scale,y=cy-offsetDeg*scale;
+          const x=cx+res.diskOffset.eastDeg*scale,y=cy-res.diskOffset.northDeg*scale;
           ctx!.fillStyle='#050b12';ctx!.beginPath();ctx!.arc(x,y,rMoon,0,2*Math.PI);ctx!.fill();
           ctx!.strokeStyle='rgba(174,189,199,.35)';ctx!.lineWidth=.65;ctx!.stroke();
         }
@@ -316,7 +316,7 @@ export const EclipsesLab: React.FC = () => {
             {inside!==null&&outside!==null&&recordedContact===null&&<p>Уточните оба отсчёта: разница должна быть не более 0,012°.</p>}
             {recordedContact!==null&&<p>Граница заключена между двумя измерениями. Найдите её середину, затем вычтите известный радиус Солнца.</p>}
           </div>}
-          <p className="mt-3 text-xs text-slate-600">Видимое расстояние центров d ≈ {(res.centerSeparationDeg).toFixed(3)}°. Рядом с новолунием геометрия рассчитана в приближении малых углов. Для тонкой настройки φ используй числовое поле.</p>
+          <p className="mt-3 text-xs text-slate-600">Видимое расстояние центров d ≈ {(res.centerSeparationDeg).toFixed(3)}°. Это угол между направлениями на Солнце и Луну, если смотреть с Земли. Для тонкой настройки φ используй числовое поле.</p>
         </div>
 
         {mode === 'free' ? (

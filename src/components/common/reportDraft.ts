@@ -1,3 +1,4 @@
+import { stableReportHeaders } from './reportSchema.ts';
 import { suggestedCalculation, suggestedConclusion, type LabReportSnapshot } from './labReport.ts';
 
 export interface ReportDraft { name:string; calculation:string; conclusion:string }
@@ -5,7 +6,7 @@ interface StoredDraft { evidence:string; draft:ReportDraft }
 const legacyKey=(s:LabReportSnapshot)=>'fizlab:report:1:'+s.meta.id+':'+s.mode;
 // An edit is attached to these exact observations, not the lab's current
 // live sensor values. Do not copy a conclusion to a different experiment.
-export const reportEvidence=(s:LabReportSnapshot)=>JSON.stringify([s.tables.map(({rowIds:_rowIds,...table})=>table),s.readings,s.answers,s.goal,s.formula]);
+export const reportEvidence=(s:LabReportSnapshot)=>JSON.stringify([s.tables.map(({rowIds:_rowIds,...table})=>({...table,headers:stableReportHeaders(s.meta.id,table.headers)})),s.readings,s.answers,s.goal,s.formula]);
 // Use the full evidence as part of the key. Unlike a truncated hash this
 // cannot collide with another set of observations. Reports are already
 // bounded (see MAX_BYTES below); browser quota is handled without eviction.

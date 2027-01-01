@@ -6,6 +6,7 @@ import {
   type PendulumState,
   stepPendulum,
 } from '../../physics/pendulum';
+import { draggedPendulumAngle, gripPendulum, type PendulumGrip } from './pendulumDrag';
 import { labAudio } from '../../utils/sound';
 import { laboratoryBench, footedStand, digitalGauge, contactShadow, finishPlate, darkFinish, screwHead } from '../mechanicsScene';
 
@@ -118,26 +119,23 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
     timeS: 0,
   });
 
-  const dragRef = useRef<{
-    active: boolean;
-    pointerId: number | null;
-    pivotX: number;
-    pivotY: number;
-    bobX: number;
-    bobY: number;
-  }>({
-    active: false,
-    pointerId: null,
-    pivotX: 0,
-    pivotY: 0,
-    bobX: 0,
-    bobY: 0,
-  });
+  const handleRef = useRef<HTMLButtonElement>(null);
+  const geometry = useRef({ pivot: { x: 0, y: 0 }, bob: { x: 0, y: 0 } });
+  const gripRef = useRef<PendulumGrip | null>(null);
+
+  function clearGrip() {
+    const grip = gripRef.current;
+    gripRef.current = null;
+    const handle = handleRef.current;
+    if (grip && handle?.hasPointerCapture(grip.pointerId)) handle.releasePointerCapture(grip.pointerId);
+    handle?.removeAttribute('data-grabbing');
+  }
 
   const lastReset = useRef(resetSignal);
   useLayoutEffect(() => {
     if (resetSignal !== lastReset.current) {
       lastReset.current = resetSignal;
+      clearGrip();
       simRef.current = {
         angleRad: (initialAngleDeg * Math.PI) / 180,
         angularVelRadS: 0,
@@ -181,7 +179,7 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
       lastTime = now;
 
       const curParams = paramsRef.current;
-      if (!dragRef.current.active && !isPausedRef.current) {
+      if (!gripRef.current && !isPausedRef.current) {
         const scaledDt = realDt * timeScaleRef.current;
         if (scaledDt > 0.0002) {
           const before = simRef.current;
@@ -218,8 +216,7 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
       const pivotY = width < 430 ? 68 : 62;
       const maxVisualLen = Math.max(80, Math.min(height - pivotY - 108, (width/2-50) / Math.sin(55*Math.PI/180)));
       const stringPx = Math.min(maxVisualLen, Math.max(78, maxVisualLen*curParams.lengthM / Math.max(.95,curParams.lengthM)));
-      dragRef.current.pivotX = pivotX;
-      dragRef.current.pivotY = pivotY;
+      geometry.current.pivot = { x: pivotX, y: pivotY };
       const rodX = width < 430 ? 14 : Math.max(45,pivotX-Math.min(280,width*.36));
       const baseY=height-26;
       footedStand(ctx,rodX,pivotY-10,baseY,pivotX+7,width<430?32:108);
@@ -255,8 +252,7 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
       // Bob position
       const bobX = pivotX + Math.sin(state.angleRad) * stringPx;
       const bobY = pivotY + Math.cos(state.angleRad) * stringPx;
-      dragRef.current.bobX = bobX;
-      dragRef.current.bobY = bobY;
+      geometry.current.bob = { x: bobX, y: bobY };
 
       // String
       ctx.save();
@@ -273,6 +269,13 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
 
       // Bob sphere
       const bobR = Math.min(width < 430 ? 25 : 35, (width<430?17:23)+Math.round(curParams.massKg * 10));
+      const handle = handleRef.current;
+      if (handle) {
+        const size = Math.max(44, bobR * 2);
+        handle.style.width = handle.style.height = `${size}px`;
+        handle.style.transform = `translate(${bobX-size/2}px, ${bobY-size/2}px)`;
+        handle.style.visibility = 'visible';
+      }
       contactShadow(ctx,bobX+8,baseY-2,bobR*1.5,7,.09);
       const grad = ctx.createRadialGradient(bobX - bobR * 0.3, bobY - bobR * 0.3, 2, bobX, bobY, bobR);
       grad.addColorStop(0,'#FFF1C8');grad.addColorStop(.25,'#E3D0A3');grad.addColorStop(.68,'#B19561');grad.addColorStop(1,'#725B35');
@@ -345,57 +348,63 @@ export const PendulumCanvas: React.FC<PendulumCanvasProps> = ({
     return () => {
       cancelAnimationFrame(animId);
       observer.disconnect();
+      clearGrip();
     };
   }, []);
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>): void => {
+  function localPoint(event: React.PointerEvent<HTMLButtonElement>) {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    if (Math.hypot(x - dragRef.current.bobX, y - dragRef.current.bobY) < 48) {
-      dragRef.current.active = true;
-      onDisturbance?.();
-      dragRef.current.pointerId = e.pointerId;
-      canvas.setPointerCapture(e.pointerId);
-      labAudio.playClick();
-    }
-  };
+    if (!(rect.width > 0 && rect.height > 0)) return null;
+    return { x: (event.clientX - rect.left) * canvas.clientWidth / rect.width,
+             y: (event.clientY - rect.top) * canvas.clientHeight / rect.height };
+  }
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>): void => {
-    if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const dx = x - dragRef.current.pivotX;
-    const dy = Math.max(20, y - dragRef.current.pivotY);
-    const angle = Math.atan2(dx, dy);
-    const maxRad = (55 * Math.PI) / 180;
-    simRef.current.angleRad = Math.min(Math.max(angle, -maxRad), maxRad);
+  function handlePointerDown(event: React.PointerEvent<HTMLButtonElement>) {
+    if (gripRef.current || !event.isPrimary || event.button !== 0) return;
+    const point = localPoint(event);
+    if (!point) return;
+    gripRef.current = gripPendulum(event.pointerId, point, geometry.current.bob);
+    // Catching the moving bob stops it even if the finger does not move.
     simRef.current.angularVelRadS = 0;
-  };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    event.currentTarget.setAttribute('data-grabbing', '');
+    onDisturbance?.();
+    labAudio.playClick();
+  }
 
-  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>): void => {
-    if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) return;
-    dragRef.current.active = false;
-    dragRef.current.pointerId = null;
+  function handlePointerMove(event: React.PointerEvent<HTMLButtonElement>) {
+    const grip = gripRef.current;
+    if (!grip || grip.pointerId !== event.pointerId) return;
+    const point = localPoint(event);
+    if (point) simRef.current.angleRad = draggedPendulumAngle(grip, point, geometry.current.pivot);
+  }
+
+  function handlePointerUp(event: React.PointerEvent<HTMLButtonElement>) {
+    if (gripRef.current?.pointerId !== event.pointerId) return;
+    clearGrip();
     onReleaseAmplitude?.(simRef.current.angleRad);
     labAudio.playPluck();
-  };
+  }
 
   return (
     <div ref={containerRef} className="relative h-full min-h-[370px] w-full select-none overflow-hidden">
       <canvas role="img" aria-label="Колебания груза на нити с положением равновесия и векторами сил"
-        ref={canvasRef}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        className="block h-full w-full cursor-grab touch-none active:cursor-grabbing"
-      />
+        ref={canvasRef} className="block h-full w-full touch-pan-y" />
+      <button type="button" ref={handleRef}
+        aria-label={`Груз маятника: отпустить с заданной амплитуды ${initialAngleDeg}°`}
+        onPointerDown={handlePointerDown} onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp} onLostPointerCapture={handlePointerUp} onPointerCancel={handlePointerUp}
+        onClick={event => {
+          if (event.detail !== 0 || gripRef.current) return;
+          simRef.current = { ...simRef.current, angleRad: initialAngleDeg * Math.PI / 180, angularVelRadS: 0 };
+          onDisturbance?.();
+          onReleaseAmplitude?.(simRef.current.angleRad);
+          labAudio.playPluck();
+        }}
+        className="absolute top-0 left-0 touch-none cursor-grab rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 data-[grabbing]:cursor-grabbing"
+        style={{ visibility: 'hidden' }} />
     </div>
   );
 };

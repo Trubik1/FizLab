@@ -345,14 +345,14 @@ export const CircuitsLab: React.FC = () => {
           </div>
 
           <div className="overflow-x-auto">
-            <MeasurementTable labId="circuits" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="circuits" mode={mode} recordCount={records.length} contextLabel={mode==='free' ? `Источник: ℰ = ${params.emfV} В; r = ${params.internalResistanceOhm} Ом. Вольтметр на клеммах источника.` : 'Неизвестный источник: U измерено на клеммах, I — в цепи.'} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">Ключ</th>
                   <th className="py-1 pr-2">R, Ом</th>
                   <th className="py-1 pr-2">I, А</th>
                   <th className="py-1 pr-2">U, В</th>
-                  <th className="py-1 pr-2">P, Вт</th>
+                  <th className="py-1 pr-2">P нагрузки, Вт</th>
                   <th className="py-1 text-right">×</th>
                 </tr>
               </thead>

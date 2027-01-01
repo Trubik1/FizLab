@@ -2,6 +2,7 @@ import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { generator as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useEffect, useRef, useState } from 'react';
+import { generatorRecordSchema, recordGeneratorPeak, type GeneratorRecord } from './observations';
 import { Activity, Plus, RotateCw, Trash2, X } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
@@ -21,7 +22,6 @@ const GEN_PRESETS: LabPreset[]=[
   {id:'reverse',label:'Реверс вращения',description:'Вращение меняет направление без скачка положения рамки'},
 ];
 type Sample={time:number,emf:number};
-type Record={frequency:number,amplitude:number};
 interface SliderProps {label:string; min:number; max:number; step:number; value:number; onChange:(value:number)=>void; unit?:string; decimals?:number; disabled?:boolean;}
 const Slider: React.FC<SliderProps>=({label,min,max,step,value,onChange,unit='',decimals=0,disabled=false})=><div>
   <label className="mb-1 flex justify-between gap-2 font-semibold">
@@ -36,13 +36,15 @@ export const GeneratorLab: React.FC = () => {
   const [spatial,setSpatial]=useState(true);
   const [freeParams,setFreeParams]=useSavedLabState<GeneratorParams>('generator','freeParams',NOMINAL,draftSchemas.freeParams);
   const [labParams,setLabParams]=useSavedLabState<GeneratorParams>('generator','labParams',NOMINAL,draftSchemas.labParams);
-  const params=mode==='free'?freeParams:labParams;
+  // The guided experiment varies only frequency; keep its constants identical to its journal.
+  const fixedLab=React.useMemo(()=>({...NOMINAL,frequencyHz:labParams.frequencyHz}),[labParams.frequencyHz]);
+  const params=mode==='free'?freeParams:fixedLab;
   const setParams=mode==='free'?setFreeParams:setLabParams;
   const updateParam=(patch:Partial<GeneratorParams>)=>setParams(prev=>({...prev,...patch}));
   const [showVectors,setShowVectors]=useState(true);
   const [timeScale,setTimeScale]=useState(.5);
   const [isPaused,setIsPaused]=useState(false);
-  const [records,setRecords]=useSavedLabState<Record[]>('generator','records',[],draftSchemas.records);
+  const [records,setRecords]=useSavedLabState<GeneratorRecord[]>('generator','records',[],generatorRecordSchema);
   const one=records.find(r=>r.frequency===1),two=records.find(r=>r.frequency===2);
   const measuredRatio=one&&two&&one.amplitude>0?two.amplitude/one.amplitude:null;
   const [snapshot,setSnapshot]=useState(()=>({instant:evaluateGeneratorAtAngle(NOMINAL,0),samples:[] as Sample[],epoch:0}));
@@ -108,7 +110,9 @@ export const GeneratorLab: React.FC = () => {
       const magW=43+42*wide,magH=Math.min(height*.36,145);
       const margin=8+15*wide,magLeft=left+margin,magRight=left+stageW-margin-magW;
       const poleL=magLeft+magW,poleR=magRight;
-      const frameHalf=Math.max(16,Math.min(115,(poleR-poleL)/2-11)),frameH=magH*.70;
+      // Linear dimensions follow sqrt(S); reserve room for the largest frame.
+      const sideScale=Math.sqrt(p.areaCm2/200);
+      const frameHalf=Math.max(16,Math.min(115,(poleR-poleL)/2-11))*sideScale,frameH=magH*.82*sideScale;
       const depth=5+7*wide;
       const baseY=height-12,baseH=15;
       groundedShadow(ctx,cx,baseY-2,stageW/2,12,.31);
@@ -152,7 +156,8 @@ export const GeneratorLab: React.FC = () => {
         poly(ctx,[[x2,y2],[x2-len*Math.cos(a-.45),y2-len*Math.sin(a-.45)],[x2-len*Math.cos(a+.45),y2-len*Math.sin(a+.45)]],color);
       };
       if(state.showVectors){
-        for(let j=-2;j<=2;j++)arrow(poleL+depth+4,cy+j*magH*.155,poleR-4,cy+j*magH*.155,'#74929e',1.1);
+        const lines=2+Math.min(3,Math.round(p.magneticFieldT*5));
+        for(let j=0;j<lines;j++){const y=cy+magH*.62*(j/(lines-1)-.5);arrow(poleL+depth+4,y,poleR-4,y,'#74929e',1.1);}
         text(ctx,'B',poleL+depth+12,cy-magH*.43,{size:10,color:'#557581',weight:700});
       }
 
@@ -184,7 +189,8 @@ export const GeneratorLab: React.FC = () => {
       path(ctx,winding(2),'#624739',7);
       path(ctx,winding(2),'#b77b46',5.5);
       path(ctx,winding(1),'#e1b482',1.6);
-      for(let k=0;k<3;k++)path(ctx,winding(4+k*1.15),'#a5683d',1.15);
+      const visibleTurns=Math.max(2,Math.min(5,Math.round(p.turns/45)+2));
+      for(let k=0;k<visibleTurns;k++)path(ctx,winding(4+k*1.15),'#a5683d',1.15);
       terminal(ctx,cx+projected,cy-frameH/2+perspective,3.4,'#55483b');
       if(state.showVectors){
         const nlen=Math.min(frameHalf,43),nx=cx+Math.cos(i.angleRad)*nlen,ny=cy-Math.sin(i.angleRad)*12;
@@ -257,7 +263,7 @@ export const GeneratorLab: React.FC = () => {
   const save=()=>{
     if(observedPeak===null||mode!=='labwork')return;
     labAudio.playRecord();
-    setRecords(prev=>[{frequency:params.frequencyHz,amplitude:observedPeak},...prev.filter(r=>r.frequency!==params.frequencyHz)].slice(0,11));
+    setRecords(prev=>recordGeneratorPeak(prev,params.frequencyHz,observedPeak));
   };
   return <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
     <div className="flex min-w-0 flex-col gap-4 lg:col-span-7 xl:col-span-8">
@@ -271,10 +277,10 @@ export const GeneratorLab: React.FC = () => {
         <p className="px-3 py-2 text-center text-xs text-slate-600">B направлено от N к S. θ — угол между B и нормалью; при θ=0 поток максимален. Два контактных кольца и щётки передают переменный ток лампе. I=ℰ/R (идеальная нагрузка).</p>
         <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
           {[
-            ['Пиковый вольтметр ℰ₀',showPeak!==null?showPeak.toFixed(2)+' В':'Ожидание оборота'],
+            ['Пиковый вольтметр ℰ₀',showPeak!==null?showPeak.toFixed(2)+' В':params.frequencyHz===0?'Нет вращения':'Ожидание оборота'],
             ['Ток Iд (RMS)',inst.rmsCurrentA.toFixed(2)+' А'],
             ['Поток Φ (один виток)',inst.fluxMwb.toFixed(2)+' мВб'],
-            ['Период T',inst.periodS>0?inst.periodS.toFixed(2)+' с':'∞'],
+            ['Период T',inst.periodS!==null?inst.periodS.toFixed(2)+' с':'Нет вращения'],
           ].map(([label,value])=><div key={label}><div className="text-[11px] font-medium text-slate-500">{label}</div><div className="font-mono-tech text-sm font-bold text-sky-700">{value}</div></div>)}
         </div>
       </section>
@@ -316,8 +322,8 @@ export const GeneratorLab: React.FC = () => {
               <button aria-label="Очистить измерения" onClick={()=>setRecords([])} className="rounded-lg border border-slate-200 px-2 text-slate-600"><Trash2 className="h-4 w-4"/></button></div>
           </div>
           {observedPeak===null&&<p className="mb-2 text-xs text-slate-600">{params.frequencyHz===0?'Установите частоту выше нуля.':'Дождитесь полного оборота после изменения частоты; пик снимается с осциллограммы.'}</p>}
-          <MeasurementTable labId="generator" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums"><thead><tr className="border-b border-slate-200"><th className="py-2">f, Гц</th><th>ℰ₀, В</th><th><span className="sr-only">Удалить</span></th></tr></thead>
-            <tbody>{records.map(r=><tr data-measurement-row="true" key={r.frequency} className="border-b border-slate-100"><td className="py-2">{r.frequency.toFixed(1)}</td><td>{r.amplitude.toFixed(2)}</td><td><button className="rounded p-1" aria-label={'Удалить замер '+r.frequency+' Гц'} onClick={()=>setRecords(prev=>prev.filter(x=>x.frequency!==r.frequency))}><X className="h-4 w-4"/></button></td></tr>)}</tbody></MeasurementTable>
+          <MeasurementTable labId="generator" mode={mode} recordCount={records.length} contextLabel="N = 100; B = 0,20 Тл; S = 100 см²; R = 10 Ом. Пик снят с осциллограммы за полный оборот." className="w-full text-left text-xs tabular-nums"><thead><tr className="border-b border-slate-200"><th className="py-2">f, Гц</th><th>ℰ₀, В</th><th><span className="sr-only">Удалить</span></th></tr></thead>
+            <tbody>{records.map(r=><tr data-measurement-row="true" data-measurement-id={r.id} key={r.frequency} className="border-b border-slate-100"><td className="py-2">{r.frequency.toFixed(1)}</td><td>{r.amplitude.toFixed(2)}</td><td><button className="rounded p-1" aria-label={'Удалить замер '+r.frequency+' Гц'} onClick={()=>setRecords(prev=>prev.filter(x=>x.frequency!==r.frequency))}><X className="h-4 w-4"/></button></td></tr>)}</tbody></MeasurementTable>
           {!records.length&&<p className="py-3 text-xs text-slate-500">Добавьте измерения пикового напряжения.</p>}
         </div>
       </>}

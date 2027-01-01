@@ -1,3 +1,5 @@
+import { graspSlitPlate } from './plateDrag';
+import type { Camera } from '../optical3d/project';
 import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { diffraction as draftSchemas } from '../../utils/generatedDraftSchemas';
@@ -8,7 +10,7 @@ import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { evaluateAnswer, type AnswerEvaluation } from '../../physics/answerValidation';
 import {
   apparentSpectralPositionCm, completedSchoolDistances, meanBilateralDisplacementCm,
-  measuredSchoolWavelengthNm, schoolGratingPeriodNm, SCHOOL_PLATE_HALF_CM,
+  meanSchoolEdgeWavelength, schoolGratingPeriodNm, SCHOOL_PLATE_HALF_CM,
   SCHOOL_RED_NM, SCHOOL_VIOLET_NM, type SchoolSpectralEdge, type SchoolSpectralMeasurement,
 } from '../../physics/diffraction';
 import { labAudio } from '../../utils/sound';
@@ -52,7 +54,7 @@ export const DiffractionLab:React.FC=()=>{
   const [fineOpen,setFineOpen]=useState(false);
   const [freeL,setFreeL]=useSavedLabState('diffraction','freeL',50,draftSchemas.freeL),[labL,setLabL]=useSavedLabState('diffraction','labL',50,draftSchemas.labL);
   const [freeN,setFreeN]=useSavedLabState('diffraction','freeN',100,draftSchemas.freeN),[freeM,setFreeM]=useSavedLabState('diffraction','freeM',1,draftSchemas.freeM);
-  const L=working?labL:freeL,N=working?100:freeN,m=working?1:freeM;
+  const L=working?labL:freeL,N=working?100:freeN,m=working?1:Math.min(2,freeM);
   const [showMarkers,setShowMarkers]=useState(true),[showLight,setShowLight]=useState(false);
   const [edge,setEdge]=useSavedLabState<SchoolSpectralEdge>('diffraction','edge','violet',draftSchemas.edge);
   const [markers,setMarkers]=useSavedLabState<MarkerState>('diffraction','markers',initialMarkers,draftSchemas.markers);
@@ -65,11 +67,18 @@ export const DiffractionLab:React.FC=()=>{
   const ready=completeDistances.length>=2;
   const pairReady=moved[edge].left&&moved[edge].right&&markers[edge].left>0&&markers[edge].right>0;
   const periodNm=schoolGratingPeriodNm(N);
-  const firstV=apparentSpectralPositionCm(SCHOOL_VIOLET_NM,N,L,1);
-  const firstR=apparentSpectralPositionCm(SCHOOL_RED_NM,N,L,1);
+  const selectedV=apparentSpectralPositionCm(SCHOOL_VIOLET_NM,N,L,m);
+  const selectedR=apparentSpectralPositionCm(SCHOOL_RED_NM,N,L,m);
   const centerMarker=meanBilateralDisplacementCm(-markers[edge].left,markers[edge].right);
   const canvasRef=useRef<HTMLCanvasElement>(null),containerRef=useRef<HTMLDivElement>(null);
   const geometry=useRef<EyeGeometry|null>(null),dragging=useRef<{id:number;side:Side}|null>(null);
+  const benchCamera=useRef<Camera|null>(null);
+  const plateDrag=useRef<{id:number;startX:number;distanceAt:(dx:number)=>number}|null>(null);
+  const finishDrag=(e:React.PointerEvent<HTMLCanvasElement>)=>{
+    if(dragging.current?.id!==e.pointerId && plateDrag.current?.id!==e.pointerId)return;
+    dragging.current=null;plateDrag.current=null;
+    if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
+  };
   const ensureEye=()=>{setView('eye');setShowMarkers(true);};
   const clearMoves=()=>{setMoved(initialFlags());setCheckedAttempt(null);};
   const changeL=(d:number)=>{const value=Math.min(50,Math.max(20,d));(working?setLabL:setFreeL)(value);clearMoves();};
@@ -101,7 +110,7 @@ export const DiffractionLab:React.FC=()=>{
       if(width<120||height<160)return;const dpr=Math.min(window.devicePixelRatio||1,2);
       cv.width=Math.floor(width*dpr);cv.height=Math.floor(height*dpr);cv.style.width=width+'px';cv.style.height=height+'px';ctx.setTransform(dpr,0,0,dpr,0,0);
       geometry.current=view==='eye'?drawEyeView(ctx,width,height,L,N,markers[edge],showMarkers,m):null;
-      if(view==='bench')drawSchoolBench(ctx,width,height,L,N,showLight);
+      benchCamera.current=view==='bench'?drawSchoolBench(ctx,width,height,L,N,showLight):null;
     };
     draw();const obs=new ResizeObserver(draw);obs.observe(host);return()=>obs.disconnect();
   },[view,L,N,m,markers,edge,showMarkers,showLight]);
@@ -128,13 +137,11 @@ export const DiffractionLab:React.FC=()=>{
   };
   const validDistances=completedSchoolDistances(records.filter(alignedRow));
   const evaluateWork=():WorkResult=>{
-    const use=records.filter(r=>completeDistances.includes(r.distanceCm)&&r.order===1);
-    const means=(e:SchoolSpectralEdge)=>{
-      const vals=use.filter(r=>r.edge===e).map(measuredSchoolWavelengthNm).filter((v):v is number=>v!==null);
-      return vals.reduce((sum,v)=>sum+v,0)/Math.max(1,vals.length);
-    };
-    const measurementsGood=use.every(alignedRow)&&evaluateAnswer(violetAnswer,means('violet'),{relativePercent:7}).status==='ok'
-      &&evaluateAnswer(redAnswer,means('red'),{relativePercent:7}).status==='ok';
+    const use=records.filter(r=>r.order===1);
+    const violetMean=meanSchoolEdgeWavelength(use,'violet'),redMean=meanSchoolEdgeWavelength(use,'red');
+    const measurementsGood=violetMean!==null&&redMean!==null&&use.every(alignedRow)
+      &&evaluateAnswer(violetAnswer,violetMean,{relativePercent:7}).status==='ok'
+      &&evaluateAnswer(redAnswer,redMean,{relativePercent:7}).status==='ok';
     const violet=evaluateAnswer(violetAnswer,SCHOOL_VIOLET_NM,{relativePercent:7}),red=evaluateAnswer(redAnswer,SCHOOL_RED_NM,{relativePercent:7});
     return {violet,red,measurementsGood};
   };
@@ -142,10 +149,10 @@ export const DiffractionLab:React.FC=()=>{
   const checked=working&&ready&&checkedAttempt===attempt?evaluateWork():null;
   const resultOk=checked?.violet.status==='ok'&&checked.red.status==='ok'&&checked.measurementsGood;
   const verificationSteps=[
-    'Решётка с N = 100 штр/мм готова. Установите расстояние L (например, 50 см).',
+    'Для виртуальной решётки N = 100 штр/мм. Установите расстояние L (например, 50 см).',
     'Снимите обе пары отсчётов первого порядка: внутреннюю фиолетовую и внешнюю красную границы слева и справа.',
     'Передвиньте пластинку на другое расстояние (например, 40 см) и повторите обе пары измерений.',
-    'Для каждой строки вычислите x = (|x₋| + |x₊|)/2 и длину волны, усредните результаты и проверьте ответы.',
+    'Для каждой записанной строки вычислите x = (|x₋| + |x₊|)/2 и длину волны. Усредните все свои отсчёты отдельно для каждого цвета.',
   ];
   const progress=[working&&N===100&&m===1&&L>=20&&L<=50,validDistances.length>=1,validDistances.length>=2,Boolean(resultOk)];
   const next=progress.findIndex(done=>!done);
@@ -168,7 +175,7 @@ export const DiffractionLab:React.FC=()=>{
             <button type="button" aria-pressed={view==='eye'} onClick={()=>setView('eye')} className={`inline-flex items-center gap-1 rounded-md px-3 py-2 text-xs font-semibold ${view==='eye'?'bg-sky-700 text-white':'text-slate-700'}`}><Eye className="h-4 w-4"/>Через решётку</button>
             <button type="button" aria-pressed={view==='bench'} onClick={()=>setView('bench')} className={`rounded-md px-3 py-2 text-xs font-semibold ${view==='bench'?'bg-sky-700 text-white':'text-slate-700'}`}>3D-стенд</button>
           </div>
-          <span className="text-xs text-slate-600 diffraction-view-help">{view==='eye'?(edge==='violet'?`Внутренние края полос ±${m}`:`Внешние края полос ±${m}`):'Решётка у глаза; пластинка скользит по линейке 0–50 см.'}</span>
+          <span className="text-xs text-slate-600 diffraction-view-help">{view==='eye'?(edge==='violet'?`Внутренние края полос ±${m}`:`Внешние края полос ±${m}`):'Перетащите пластинку со щелью вдоль линейки.'}</span>
         </div>
         <div className="diffraction-measure-strip">
           <div className="diffraction-measure-row">
@@ -195,20 +202,30 @@ export const DiffractionLab:React.FC=()=>{
           </div>
         </div>
         <div ref={containerRef} className="diffraction-basin">
-          <canvas ref={canvasRef} className={`block h-full w-full ${view==='eye'?'cursor-crosshair touch-pan-y':''}`} role="img"
+          <canvas ref={canvasRef} className={`block h-full w-full ${view==='eye'?'cursor-crosshair touch-pan-y':'cursor-ew-resize touch-pan-y'}`} role="img"
             aria-label={view==='eye'?'Вид через решётку: белая центральная щель, слева и справа спектры первого и второго порядков, горизонтальная шкала в сантиметрах.':'Школьный трёхмерный прибор с линейкой длиной 50 см, решёткой у глаза, чёрной пластинкой со щелью и лампой за ней.'}
             onPointerDown={e=>{
-              const g=geometry.current;if(view!=='eye'||!g)return;
+              if(e.button!==0||!e.isPrimary||dragging.current||plateDrag.current)return;
               const rect=e.currentTarget.getBoundingClientRect(),y=e.clientY-rect.top,x=e.clientX-rect.left;
+              if(view==='bench'&&benchCamera.current){
+                const distanceAt=graspSlitPlate(benchCamera.current,L,{x,y});
+                if(distanceAt){plateDrag.current={id:e.pointerId,startX:e.clientX,distanceAt};e.currentTarget.setPointerCapture(e.pointerId);}
+                return;
+              }
+              const g=geometry.current;if(view!=='eye'||!g)return;
               if(x<g.left||x>g.right||y<g.top||y>g.bottom)return;
               const side:Side=g.toCm(x)<0?'left':'right';
               dragging.current={id:e.pointerId,side};e.currentTarget.setPointerCapture(e.pointerId);moveFromPointer(e,side);
             }}
-            onPointerMove={e=>{const d=dragging.current;if(d?.id===e.pointerId)moveFromPointer(e,d.side);}}
-            onPointerUp={()=>{dragging.current=null;}} onPointerCancel={()=>{dragging.current=null;}}/>
+            onPointerMove={e=>{
+              const p=plateDrag.current;
+              if(p?.id===e.pointerId){const next=p.distanceAt(e.clientX-p.startX);if(next!==L)changeL(next);return;}
+              const d=dragging.current;if(d?.id===e.pointerId)moveFromPointer(e,d.side);
+            }}
+            onPointerUp={finishDrag} onPointerCancel={finishDrag} onLostPointerCapture={finishDrag}/>
         </div>
         <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-600">
-          Цветные полосы — кажущиеся изображения щели, которые видит наблюдатель через решётку. На самой пластинке они не проецируются. Показаны центральный максимум и спектры ±1 и ±2; фиолетовый ближе к центру, красный дальше.
+          Цветные полосы — кажущиеся изображения щели, которые видит наблюдатель через решётку. На самой пластинке они не проецируются. Показаны центральный максимум и спектры ±1 и ±2; фиолетовый ближе к центру, красный дальше. Перед сравнением с опытом в классе сверьте маркировку реальной решётки: 100 штр/мм — параметр виртуальной работы.
         </p>
       </section>
 
@@ -263,7 +280,7 @@ export const DiffractionLab:React.FC=()=>{
         </form>
       </div>:<LiveFormulaCard items={[
         {label:'Период решётки',symbolic:'d = 1/N',substituted:`1 / ${N} мм`,result:fmt(periodNm/1e6,5)+' мм'},
-        {label:'Границы спектра первого порядка',symbolic:'x = L·tan(arcsin(λ/d))',substituted:'λ = 400…760 нм',result:firstV===null||firstR===null?'—':fmt(firstV,2)+'…'+fmt(firstR,2)+' см'},
+        {label:`Границы спектра порядка m = ${m}`,symbolic:'|x| = L·tan(arcsin(m·λ/d))',substituted:'λ = 400…760 нм',result:selectedV===null||selectedR===null?'—':fmt(selectedV,2)+'…'+fmt(selectedR,2)+' см'},
         {label:'Вычисление по визирам',symbolic:'λ = d·x/(m·√(L²+x²))',substituted:`${fmt(periodNm,0)}·${fmt(centerMarker,2)} / (${m}·√(${L}²+${fmt(centerMarker,2)}²))`,result:fmt(periodNm*centerMarker/(m*Math.hypot(L,centerMarker)),0)+' нм'},
       ]}/>}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">

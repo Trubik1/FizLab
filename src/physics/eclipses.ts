@@ -20,26 +20,38 @@ export interface EclipseResult {
   longitudeOffsetDeg: number;
   /** Angular separation of the apparent disk centers in degrees. */
   centerSeparationDeg: number;
+  /** Sun-centred observer view. The vector's length equals the angular separation. */
+  diskOffset: { eastDeg: number; northDeg: number };
 }
 
 export function computeEclipse(params: EclipseParams): EclipseResult {
   const longitudeOffsetDeg = ((params.phaseDeg % 360 + 540) % 360) - 180;
   const longitudeRad = longitudeOffsetDeg * Math.PI / 180;
   const latitudeRad = params.offsetDeg * Math.PI / 180;
-  // For small offsets close to conjunction, a tangent-plane approximation
-  // yields the same separation as the observer-view geometry below.
-  const centerSeparationDeg = Math.hypot(longitudeOffsetDeg, params.offsetDeg);
-  const phaseRad = Math.acos(Math.min(1, Math.max(-1, Math.cos(longitudeRad) * Math.cos(latitudeRad))));
-  const illuminatedFraction = (1 - Math.cos(phaseRad)) / 2;
+  // Unit lunar direction in a Sun-centred sky frame. atan2 gives the
+  // great-circle angle at both conjunction and opposition without acos loss.
+  const east = Math.cos(latitudeRad) * Math.sin(longitudeRad);
+  const north = Math.sin(latitudeRad);
+  const towardSun = Math.cos(latitudeRad) * Math.cos(longitudeRad);
+  const transverse = Math.hypot(east, north);
+  const centerSeparationDeg = Math.atan2(transverse, towardSun) * 180 / Math.PI;
+  // Azimuthal equidistant projection: keep the position angle on the sky
+  // while using the same angular ruler for the picture and the contact test.
+  const scale = transverse > 0 ? centerSeparationDeg / transverse : 0;
+  const diskOffset = { eastDeg: east * scale, northDeg: north * scale };
+  const illuminatedFraction = (1 - towardSun) / 2;
   const contactThresholdDeg = params.moonRadiusDeg + params.sunRadiusDeg;
 
   // Overlap requires both longitude and latitude to be close to conjunction.
   let eclipseType: EclipseType = 'none';
   let eclipseLabel = 'Затмения нет';
 
-  if (centerSeparationDeg < contactThresholdDeg) {
+  // At external tangency the overlap area is zero. Avoid flipping a tangent
+  // disk to 'partial' merely because degree-to-radian conversion rounded down.
+  const roundoffDeg = 1e-10;
+  if (centerSeparationDeg < contactThresholdDeg - roundoffDeg) {
     const d = centerSeparationDeg;
-    if (d <= Math.abs(params.moonRadiusDeg - params.sunRadiusDeg)) {
+    if (d <= Math.abs(params.moonRadiusDeg - params.sunRadiusDeg) + roundoffDeg) {
       if (params.moonRadiusDeg >= params.sunRadiusDeg) {
         eclipseType = 'total';
         eclipseLabel = 'Полное солнечное затмение';
@@ -47,7 +59,7 @@ export function computeEclipse(params: EclipseParams): EclipseResult {
         eclipseType = 'annular';
         eclipseLabel = 'Кольцеобразное затмение';
       }
-    } else if (d < contactThresholdDeg) {
+    } else {
       eclipseType = 'partial';
       eclipseLabel = 'Частичное солнечное затмение';
     }
@@ -60,6 +72,7 @@ export function computeEclipse(params: EclipseParams): EclipseResult {
     contactThresholdDeg,
     longitudeOffsetDeg,
     centerSeparationDeg,
+    diskOffset,
   };
 }
 

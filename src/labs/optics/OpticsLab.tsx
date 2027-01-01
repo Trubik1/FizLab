@@ -7,7 +7,7 @@ import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
-import { computeOptics, meanMeasuredFocus, focusFromDistances, type LensType, type OpticsParams } from '../../physics/optics';
+import { computeOptics, benchFocus, focalSpreadCm, meanMeasuredFocus, focusFromDistances, type LensType, type OpticsParams } from '../../physics/optics';
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 import { OpticsCanvas } from './OpticsCanvas';
@@ -90,15 +90,16 @@ export const OpticsLab: React.FC = () => {
     }
   };
 
-  const measurementIssue = res.imageDistanceCm === null
-    ? 'При d = F нет конечного изображения.'
-    : mode === 'labwork' && !res.isReal
-      ? 'Для работы нужно действительное изображение: отодвиньте предмет от линзы.'
-      : res.isReal && !res.isFocusedOnScreen
-        ? 'Перед записью совместите экран с плоскостью резкого изображения.'
-        : null;
+  const focus=benchFocus(res);
+  const measurementIssue = focus==='infinity' ? 'При d = F лучи параллельны. Отодвиньте предмет от линзы, чтобы получить изображение на экране.'
+    : focus==='virtual' && mode==='labwork' ? 'Мнимое изображение нельзя получить на экране. Отодвиньте предмет от линзы.'
+    : focus==='past-end' ? 'Даже в конце скамьи (150 см) резкости не будет. Отодвиньте предмет от линзы, затем снова настройте экран.'
+    : focus==='before-start' ? 'Резкое изображение лежит до начала хода экрана (10 см). Приблизьте предмет к линзе.'
+    : focus==='adjust' ? 'Перед записью совместите экран с плоскостью резкого изображения.'
+    : null;
   const validDistinct = new Set(records.map((r) => r.dCm)).size;
   const meanFocus=meanMeasuredFocus(records);
+  const spread=focalSpreadCm(records);
   const handleAddRecord = (): void => {
     if (measurementIssue || res.imageDistanceCm === null) return;
     labAudio.playRecord();
@@ -385,7 +386,7 @@ min={1}
               {
                 label: '3. Оптическая сила',
                 symbolic: 'D = 1 / F(м)',
-                substituted: `1 / ${(res.focalLengthCm / 100).toFixed(2)}`,
+                substituted: `1 / ${Number((res.focalLengthCm / 100).toFixed(3))}`,
                 result: `${res.opticalPowerD.toFixed(2)} дптр`,
                 accentClass: 'text-slate-800',
               },
@@ -409,7 +410,7 @@ min={1}
           />
         )}
 
-        {mode==='labwork'&&meanFocus!==null&&<div className="rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700"><strong>Качество наведения:</strong> допустимая зона резкости экрана составляет ±2,5 см или ±4% от расстояния изображения (большее из двух). {Math.abs(meanFocus-HIDDEN_LAB_F_CM)>HIDDEN_LAB_F_CM*.06?'Измерения приняты, но наведение у края зоны резкости может создать систематическое отклонение. Уточните экран.':'Средний результат согласуется с точностью модели.'} Расчёт по своей таблице проверяется отдельно.</div>}
+        {mode==='labwork'&&meanFocus!==null&&<div className="rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700"><strong>Качество наведения:</strong> допустимая зона резкости экрана составляет ±2,5 см или ±4% от расстояния изображения (большее из двух). {Math.abs(meanFocus-HIDDEN_LAB_F_CM)>HIDDEN_LAB_F_CM*.06?'Измерения приняты, но наведение у края зоны резкости может создать систематическое отклонение. Уточните экран.':'Средний результат согласуется с точностью модели.'} {spread!==null&&<> Разброс значений F (наибольшее минус наименьшее) — {spread.toFixed(2).replace('.',',')} см. Он показывает повторяемость, но не учитывает систематические ошибки.</>} Расчёт по своей таблице проверяется отдельно.</div>}
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="mb-2.5 flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">Таблица замеров</h3>

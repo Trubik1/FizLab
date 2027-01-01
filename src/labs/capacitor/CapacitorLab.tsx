@@ -11,6 +11,7 @@ import { computeCapacitor } from '../../physics/capacitor';
 import { capacitorReadingPf, instrumentReading } from '../../physics/electrothermoMeasurements';
 import { labAudio } from '../../utils/sound';
 import { drawCapacitor3D } from '../electrical/scene3d';
+import { switchTapGesture } from '../electrical/switchTap';
 import { ViewSwitch } from '../electrical/ViewSwitch';
 import { bench, casing, digitalMeter, fastener, groundedShadow, knife, path, poly, roundBox, shade, terminal, text, wire } from '../electrical/bench';
 import type { LabMode, LabPreset } from '../types';
@@ -72,6 +73,13 @@ export const CapacitorLab: React.FC = () => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hits=useRef<{x:number,y:number,radius:number}[]>([]);
+
+  const [gesture]=useState(switchTapGesture);
+  const onSwitch=(e:React.PointerEvent<HTMLCanvasElement>)=>{
+    if(mode==='labwork')return false;
+    const rect=e.currentTarget.getBoundingClientRect();
+    return hits.current.some(hit=>Math.hypot(e.clientX-rect.left-hit.x,e.clientY-rect.top-hit.y)<hit.radius);
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -248,10 +256,10 @@ export const CapacitorLab: React.FC = () => {
 
           <ViewSwitch spatial={spatial} onChange={setSpatial} hint="Вертикальные обкладки в 3D; зазор показан увеличенным."/>
           <div ref={containerRef} className="h-[350px] lg:h-[420px]">
-            <canvas ref={canvasRef} aria-label={spatial?'Пространственный стенд с металлическими обкладками, диэлектриком, источником и вольтметром':'Две обкладки конденсатора, поле и вольтметр'} onPointerDown={e=>{
-              if(mode==='labwork')return;const rect=e.currentTarget.getBoundingClientRect();
-              if(hits.current.some(hit=>Math.hypot(e.clientX-rect.left-hit.x,e.clientY-rect.top-hit.y)<hit.radius))handleToggleConnection();
-            }} className="block h-full w-full cursor-pointer touch-pan-y" />
+            <canvas ref={canvasRef} aria-label={spatial?'Пространственный стенд с металлическими обкладками, диэлектриком, источником и вольтметром':'Две обкладки конденсатора, поле и вольтметр'}
+              onPointerDown={e=>gesture.down(e,onSwitch(e))}
+              onPointerMove={gesture.move} onPointerCancel={gesture.cancel} onPointerLeave={gesture.cancel}
+              onPointerUp={e=>{if(gesture.up(e,onSwitch(e)))handleToggleConnection();}} className="block h-full w-full cursor-pointer touch-pan-y" />
           </div>
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
@@ -396,8 +404,8 @@ export const CapacitorLab: React.FC = () => {
             items={[
               {
                 label: '1. Электроёмкость',
-                symbolic: 'C = ε₀ · εᵣ · S / d',
-                substituted: `8.85·10⁻¹² · ${epsilonR} · ${(areaCm2 * 1e-4).toFixed(5)} / ${(gapMm * 1e-3).toFixed(4)}`,
+                symbolic: 'C = ε₀ · εᵣ · S / d (Ф); 1 Ф = 10¹² пФ',
+                substituted: `10¹² · 8.854·10⁻¹² · ${epsilonR} · ${(areaCm2 * 1e-4).toFixed(5)} / ${(gapMm * 1e-3).toFixed(4)}`,
                 result: `${metrics.capacitancePf.toFixed(1)} пФ`,
                 accentClass: 'text-sky-700',
               },
@@ -479,7 +487,7 @@ export const CapacitorLab: React.FC = () => {
             <thead>
               <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                 <th className="py-1">d, мм</th>
-                <th className="py-1">1/d</th>
+                <th className="py-1">1/d, мм⁻¹</th>
                 <th className="py-1">U, В</th>
                 <th className="py-1">q, нКл</th>
                 {mode==='free' && <th className="py-1">C, пФ</th>}

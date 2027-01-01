@@ -242,6 +242,19 @@ export function archimedesSupportForce(state:ArchimedesState, params:ArchimedesP
   return onBottom&&netWeight>0?{kind:'normal',newtons:netWeight}:null;
 }
 
+/** Zero speed alone is not equilibrium: it is also attained at release and
+ * at every turning point. For a free sample require support or force balance. */
+export function archimedesReadingSettled(
+  state: ArchimedesState, params: ArchimedesParams, forces: ArchimedesForces,
+): boolean {
+  if (params.isSuspended) {
+    return Math.abs(forces.submergedFraction - achievableSuspendedFraction(params)) < 0.005;
+  }
+  if (Math.abs(state.velocityNorm) >= 0.003) return false;
+  if (archimedesSupportForce(state, params, forces)?.kind === 'normal') return true;
+  return Math.abs(forces.gravityN - forces.buoyancyN) <= 0.005 * forces.gravityN;
+}
+
 export function archimedesRunId(params: ArchimedesParams): string {
   return [params.liquidDensityKgM3, params.bodyDensityKgM3, params.bodyVolumeCm3, params.isSuspended, params.targetSubmergedFraction].join('|');
 }

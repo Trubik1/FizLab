@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { PistonRig3D,thermoBackground } from '../thermoVisual';
-import { type GasMetrics } from '../../physics/gasLaws';
+import { GAS_VOLUME_RANGE, snapGasSetting, type GasMetrics } from '../../physics/gasLaws';
+import { advanceMolecule, type Molecule } from './moleculeMotion';
 
 interface GasLawsCanvasProps {
   metrics: GasMetrics;
@@ -9,15 +10,6 @@ interface GasLawsCanvasProps {
   showVectors: boolean;
   volumeScaleL: number;
   onChangeVolume?: (volumeL:number)=>void;
-}
-
-interface Molecule {
-  x: number;
-  y: number;
-  z: number;
-  vx: number;
-  vy: number;
-  vz: number;
 }
 
 function createInitialMolecules(): Molecule[] {
@@ -105,24 +97,8 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
 
       if (!isPausedRef.current) {
         const dt = realDt * timeScaleRef.current * speedFactor;
-        for (const m of moleculesRef.current) {
-          m.x += m.vx * dt;
-          m.z += m.vz * dt;
-          m.y += m.vy * dt;
-          const radius=Math.hypot(m.x,m.z);
-          if(radius>.96){
-            const nx=m.x/radius,nz=m.z/radius,dot=m.vx*nx+m.vz*nz;
-            m.x=.96*nx;m.z=.96*nz;
-            if(dot>0){m.vx-=2*dot*nx;m.vz-=2*dot*nz;}
-          }
-          if (m.y < 0.02) {
-            m.y = 0.02;
-            m.vy = Math.abs(m.vy);
-          } else if (m.y > 0.98) {
-            m.y = 0.98;
-            m.vy = -Math.abs(m.vy);
-          }
-        }
+        const fill = cur.volumeL / displayRef.current.volumeScaleL;
+        for (const m of moleculesRef.current) advanceMolecule(m, dt, fill);
       }
 
       thermoBackground(ctx,width,height);
@@ -147,12 +123,12 @@ export const GasLawsCanvas: React.FC<GasLawsCanvasProps> = ({
   return (
     <div ref={containerRef} className="relative h-full min-h-[370px] w-full select-none overflow-hidden">
       <canvas ref={canvasRef} className="block h-full w-full" role="img" aria-label="Газовый цилиндр с подвижным поршнем, манометром и термометром" />
-      {onChangeVolume&&<div ref={pistonRef} role="slider" tabIndex={0} aria-label="Поршень — объём газа" aria-describedby="piston-drag-tip" aria-orientation="vertical" aria-valuemin={.25} aria-valuemax={3} aria-valuenow={metrics.volumeL} aria-valuetext={`${metrics.volumeL.toFixed(2)} л`}
+      {onChangeVolume&&<div ref={pistonRef} role="slider" tabIndex={0} aria-label="Поршень — объём газа" aria-describedby="piston-drag-tip" aria-orientation="vertical" aria-valuemin={GAS_VOLUME_RANGE.min} aria-valuemax={GAS_VOLUME_RANGE.max} aria-valuenow={metrics.volumeL} aria-valuetext={`${metrics.volumeL.toFixed(2)} л`}
         className={`absolute grid size-11 -translate-x-1/2 -translate-y-1/2 touch-none select-none place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-sky-400 ${dragging?'cursor-grabbing':'cursor-ns-resize'}`} style={{visibility:'hidden'}}
         onPointerDown={e=>{if(dragRef.current||e.button!==0||!(scaleRef.current>0))return;dragRef.current={id:e.pointerId,y:e.clientY,volume:metrics.volumeL,litresPerPixel:scaleRef.current};e.currentTarget.setPointerCapture(e.pointerId);setDragging(true);}}
-        onPointerMove={e=>{const d=dragRef.current;if(!d||d.id!==e.pointerId)return;onChangeVolume(Math.round(Math.min(3,Math.max(.25,d.volume+(d.y-e.clientY)*d.litresPerPixel))*20)/20);}}
+        onPointerMove={e=>{const d=dragRef.current;if(!d||d.id!==e.pointerId)return;onChangeVolume(snapGasSetting(d.volume+(d.y-e.clientY)*d.litresPerPixel,GAS_VOLUME_RANGE));}}
         onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}
-        onKeyDown={e=>{const v=e.key==='Home'?.25:e.key==='End'?3:e.key==='ArrowUp'||e.key==='ArrowRight'?metrics.volumeL+.05:e.key==='ArrowDown'||e.key==='ArrowLeft'?metrics.volumeL-.05:null;if(v===null)return;e.preventDefault();onChangeVolume(Math.round(Math.min(3,Math.max(.25,v))*20)/20);}}>
+        onKeyDown={e=>{const v=e.key==='Home'?GAS_VOLUME_RANGE.min:e.key==='End'?GAS_VOLUME_RANGE.max:e.key==='ArrowUp'||e.key==='ArrowRight'?metrics.volumeL+GAS_VOLUME_RANGE.step:e.key==='ArrowDown'||e.key==='ArrowLeft'?metrics.volumeL-GAS_VOLUME_RANGE.step:null;if(v===null)return;e.preventDefault();onChangeVolume(snapGasSetting(v,GAS_VOLUME_RANGE));}}>
         <span aria-hidden="true" className={`grid size-7 place-items-center rounded-full border-2 border-white text-sm font-bold text-white shadow-md ${dragging?'bg-sky-800':'bg-sky-600'}`}>↕</span>
       </div>}
     </div>

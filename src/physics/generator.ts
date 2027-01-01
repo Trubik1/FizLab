@@ -21,7 +21,8 @@ export interface GeneratorInstant {
   peakEmfV: number;
   peakCurrentA: number;
   rmsCurrentA: number;
-  periodS: number;
+  /** No rotation has no measurable period. */
+  periodS: number | null;
 }
 
 /** Advance an already-established rotor position without altering its past phase. */
@@ -38,7 +39,7 @@ export function evaluateGeneratorAtAngle(params: GeneratorParams, angleRad: numb
   const peakEmfV = params.turns * params.magneticFieldT * sM2 * Math.abs(omega);
   const peakCurrentA = peakEmfV / Math.max(0.5, params.resistanceOhm);
   const rmsCurrentA = peakCurrentA / Math.SQRT2;
-  const periodS = params.frequencyHz > 0 ? 1 / params.frequencyHz : 0;
+  const periodS = params.frequencyHz > 0 ? 1 / params.frequencyHz : null;
 
   const fluxMwb = params.magneticFieldT * sM2 * Math.cos(angleRad) * 1000;
   const emfV = params.turns * params.magneticFieldT * sM2 * omega * Math.sin(angleRad);

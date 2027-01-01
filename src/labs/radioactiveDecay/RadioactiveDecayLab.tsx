@@ -281,7 +281,7 @@ export const RadioactiveDecayLab: React.FC = () => {
             xLabel="t, с"
             unitLabel="N, ядер"
           />
-          <p className="mt-2 text-xs text-slate-600">Пунктир — N₀/2. {halfTime !== null ? `Первый отсчёт ниже половины: t ≈ ${halfTime.toFixed(1)} с.` : 'Начни наблюдение и найди пересечение кривой с половиной.'}</p>
+          <p className="mt-2 text-xs text-slate-600">Пунктир — N₀/2. {halfTime !== null ? `Первый отсчёт при N ≤ N₀/2: t ≈ ${halfTime.toFixed(1)} с.` : 'Начни наблюдение и найди пересечение кривой с половиной.'}</p>
         </section>
       </div>
 
@@ -357,8 +357,8 @@ export const RadioactiveDecayLab: React.FC = () => {
                 accentClass: 'text-sky-700',
               },
               {
-                label: '2. Закон распада',
-                symbolic: 'N(t) = N₀ · 2^(−t/T½)',
+                label: '2. Среднее число оставшихся ядер',
+                symbolic: 'E[N(t)] = N₀ · 2^(−t/T½)',
                 substituted: `${initialCount} · 2^(−${simTimeS.toFixed(1)}/${effectiveT.toFixed(1)})`,
                 result: `${expN.toFixed(0)} ядер`,
                 accentClass: 'text-emerald-600',
@@ -424,7 +424,9 @@ export const RadioactiveDecayLab: React.FC = () => {
               )}
             </div>
           </div>
-          <MeasurementTable labId="radioactive-decay" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums">
+          <MeasurementTable labId="radioactive-decay" mode={mode} recordCount={records.length} contextLabel={
+            `N₀ = ${initialCount} ядер; ${mode === 'labwork' ? 'период полураспада неизвестен' : `T½ = ${halfLifeS} с`}; одна виртуальная случайная серия № ${seed}`
+          } className="w-full text-left text-xs tabular-nums">
             <thead>
               <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                 <th className="py-1">t, с</th>

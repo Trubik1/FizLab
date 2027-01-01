@@ -5,6 +5,7 @@ import {
   type ArchimedesState,
   BODY_HEIGHT_NORM,
   archimedesRunId,
+  archimedesReadingSettled,
   archimedesSupportForce,
   achievableSuspendedFraction,
   computeLiquidSurfaceYNorm,
@@ -260,7 +261,7 @@ export const ArchimedesCanvas: React.FC<ArchimedesCanvasProps> = ({
           forces: stepRes.forces,
           liquidLevelMl,
           runId: archimedesRunId(curParams),
-          stable: curParams.isSuspended ? !dragRef.current && Math.abs(stepRes.forces.submergedFraction - achievableSuspendedFraction(curParams)) < 0.005 : Math.abs(stepRes.nextState.velocityNorm) < 0.003,
+          stable: !dragRef.current && archimedesReadingSettled(stepRes.nextState, curParams, stepRes.forces),
         });
       }
 
