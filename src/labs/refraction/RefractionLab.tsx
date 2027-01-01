@@ -1,3 +1,5 @@
+import { InstrumentNumber } from '../classical/InstrumentNumber';
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { refraction as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useState } from 'react';
@@ -42,6 +44,7 @@ export const RefractionLab: React.FC = () => {
   const [incidentDeg, setIncidentDeg] = useSavedLabState<number>('refraction','incidentDeg',45,draftSchemas.incidentDeg);
   const [showAngles, setShowAngles] = useState<boolean>(true);
   const [spatial,setSpatial]=useState(true);
+  const [setupRevision,setSetupRevision]=useState(0);
   const [recordsByMode, setRecordsByMode] = useSavedLabState<Record<LabMode, RefractionRecord[]>>('refraction','recordsByMode',{ free: [], labwork: [] },draftSchemas.recordsByMode);
   const allRecords = recordsByMode[mode];
 
@@ -55,7 +58,7 @@ export const RefractionLab: React.FC = () => {
       ...prev,
       [mode]: [
         ...prev[mode].filter((r) => r.n1 !== effectiveN1 || r.n2 !== effectiveN2),
-        ...(typeof update === 'function' ? update(records) : update),
+        ...(typeof update === 'function' ? update(prev[mode].filter(r=>r.n1===effectiveN1&&r.n2===effectiveN2)) : update),
       ],
     }));
   const res = computeRefraction({
@@ -66,6 +69,7 @@ export const RefractionLab: React.FC = () => {
 
   const handleApplyPreset = (presetId: string): void => {
     labAudio.playClick();
+    setSetupRevision(n=>n+1);
     setMode('free');
     if (presetId === 'air-glass') {
       setN1(1.0);
@@ -122,6 +126,7 @@ export const RefractionLab: React.FC = () => {
             }}
             onReset={() => {
               labAudio.playClick();
+              setSetupRevision(n=>n+1);
               setRecords([]);
               setN1(1.0);
               setN2(1.5);
@@ -138,7 +143,7 @@ export const RefractionLab: React.FC = () => {
             <span className="text-xs text-slate-600">Перетащите лазер. Цвета лучей условно различают направления, а не длины волн; точнее углы видны на схеме сверху.</span>
           </div>
           <div className="min-h-[380px] flex-1 lg:min-h-[430px]">
-            <RefractionCanvas
+            <RefractionCanvas key={`${mode}:${spatial}:${effectiveN1}:${effectiveN2}:${setupRevision}`}
               params={{ n1: effectiveN1, n2: effectiveN2, incidentDeg }}
               spatial={spatial}
               showAngles={showAngles}
@@ -209,19 +214,8 @@ export const RefractionLab: React.FC = () => {
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Угол падения α (°)</span>
-                <input
-                  type="number"
-                  aria-label="Угол падения α (°)"
-                  min={0}
-                  max={89.9}
-                  step={0.01}
-                  value={incidentDeg}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 0) setIncidentDeg(Math.min(v, 89.9));
-                  }}
-                  className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-red-600"
-                />
+                <InstrumentNumber label="Угол падения α (°)" min={0} max={89.9} step={0.1} value={incidentDeg} onCommit={setIncidentDeg}
+                    className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-red-600"/>
               </div>
               <input
                 type="range"
@@ -299,11 +293,11 @@ export const RefractionLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[records.length>0,distinctAngles>=3,false]} automaticAnswerStep
             goal="Определить показатель преломления стекла n₂, измеряя углы падения и преломления (n₁ = 1.00)."
             steps={[
-              'Установите несколько углов падения α (например, 30°, 45°, 60°).',
-              'Снимите углы β и добавьте замеры в таблицу.',
+              'Установите первый угол падения α (например, 30°) и запишите углы падения и преломления.',
+              'Повторите измерение при двух других углах (например, 45° и 60°).',
               'Вычислите n₂ = sin(α) / sin(β) и введите среднее значение.',
             ]}
             targetLabel="Показатель преломления стекла n₂"
@@ -346,7 +340,7 @@ export const RefractionLab: React.FC = () => {
           </div>
           {measurementIssue && <p className="mb-2 text-xs text-slate-600">{measurementIssue}</p>}
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="refraction" mode={mode} recordCount={records.length} contextLabel={mode==='labwork'?`Первая среда: n₁ = ${effectiveN1.toFixed(2)}; n₂ требуется определить`:`Первая среда n₁ = ${effectiveN1.toFixed(2)}; вторая среда n₂ = ${effectiveN2.toFixed(2)}`} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">α, °</th>
@@ -358,7 +352,7 @@ export const RefractionLab: React.FC = () => {
               <tbody className="font-mono-tech divide-y divide-slate-100">
                 {records.length === 0 && <tr><td colSpan={mode === "free" ? 4 : 3} className="py-4 text-center text-slate-500">Пока нет замеров для этих сред</td></tr>}
                 {records.map((r) => (
-                  <tr key={r.id}>
+                  <tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}>
                     <td className="py-1 pr-2 text-red-600">{r.alphaDeg.toFixed(2)}</td>
                     <td className="py-1 pr-2 text-emerald-600">{r.betaDeg.toFixed(2)}</td>
                     {mode === "free" && <td className="py-1 pr-2 font-semibold text-sky-700">{r.nRatio.toFixed(2)}</td>}
@@ -378,7 +372,7 @@ export const RefractionLab: React.FC = () => {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </MeasurementTable>
           </div>
         </div>
       </aside>

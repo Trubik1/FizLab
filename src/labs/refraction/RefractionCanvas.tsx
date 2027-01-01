@@ -330,6 +330,13 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
     onChangeRef.current(Number(deg.toFixed(1)));
   };
 
+  const finishDrag=(e:React.PointerEvent<HTMLCanvasElement>)=>{
+    if(dragRef.current.pointerId!==e.pointerId)return;
+    dragRef.current.active=false;
+    dragRef.current.pointerId=null;
+    if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
+  };
+
   return (
     <div ref={containerRef} className="relative h-full min-h-[370px] w-full select-none overflow-hidden">
       <canvas
@@ -337,6 +344,7 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
         role="img"
         aria-label={spatial?'3D-гониометр с лазером и объёмным полукруглым образцом. Перетащите лазер или измените угол в панели.':'Вид сверху: красный падающий, жёлтый отражённый и зелёный преломлённый луч.'}
         onPointerDown={(e) => {
+          if(e.button!==0||!e.isPrimary||dragRef.current.active)return;
           const rect = e.currentTarget.getBoundingClientRect();
           const x = e.clientX - rect.left;
           const y = e.clientY - rect.top;
@@ -355,18 +363,9 @@ export const RefractionCanvas: React.FC<RefractionCanvasProps> = ({
             updateAngleFromPointer(e.clientX, e.clientY);
           }
         }}
-        onPointerUp={(e) => {
-          if (dragRef.current.pointerId === e.pointerId) {
-            dragRef.current.active = false;
-            dragRef.current.pointerId = null;
-          }
-        }}
-        onPointerCancel={(e) => {
-          if (dragRef.current.pointerId === e.pointerId) {
-            dragRef.current.active = false;
-            dragRef.current.pointerId = null;
-          }
-        }}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
+        onLostPointerCapture={finishDrag}
         className="block h-full w-full cursor-crosshair touch-none"
       />
     </div>

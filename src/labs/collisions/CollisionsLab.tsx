@@ -1,3 +1,4 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { collisions as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useCallback, useState } from 'react';
@@ -55,6 +56,7 @@ export const CollisionsLab: React.FC = () => {
   const params = { m1Kg, m2Kg, u1Ms, u2Ms, restitution };
   const outcome = computeCollisionOutcome(params);
   const series = [m1Kg,m2Kg,u1Ms,u2Ms].join("|");
+  const displayedRecords = mode === 'labwork' ? records.filter(r => r.series === series) : records;
 
   const [tel, setTel] = useState<CollisionTelemetry>({
     x1M: -1.4,
@@ -67,10 +69,10 @@ export const CollisionsLab: React.FC = () => {
 
   const measured = tel.collided && tel.runId === collisionRunId(params, resetSignal);
   const recordReason = measured ? undefined : outcome.willCollide ? "Дождитесь столкновения, затем запишите замер." : "Тележки не столкнутся: задайте u₁ > u₂.";
-  const sample = records.find(r=>r.runId===tel.runId && r.series===series);
+  const sample = records.find(r=>r.series===series && r.e===restitution);
   const compared = [0,1].every(e=>records.some(r=>r.series===series && r.e===e));
   const workReference=sample?m1Kg*Number(sample.v1.toFixed(2))+m2Kg*Number(sample.v2.toFixed(2)):0;
-  const workReason=recordReason ?? (!sample ? 'Добавьте состоявшийся удар в таблицу.' : !compared ? 'Сравните e = 0 и e = 1 при одинаковых массах и начальных скоростях.' : undefined);
+  const workReason=!sample ? 'Добавьте состоявшийся удар в таблицу.' : !compared ? 'Сравните e = 0 и e = 1 при одинаковых массах и начальных скоростях.' : undefined;
   const handleTel = useCallback((d: CollisionTelemetry) => setTel(d), []);
 
   const handleApplyPreset = (presetId: string): void => {
@@ -128,6 +130,7 @@ export const CollisionsLab: React.FC = () => {
             onReset={() => {
               labAudio.playClick();
               setIsPaused(false);
+              if(mode==='labwork')setRecords([]);
               setResetSignal((n) => n + 1);
             }}
           />
@@ -298,11 +301,11 @@ export const CollisionsLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[records.some(r=>r.series===series&&r.e===1),!workReason,false]} automaticAnswerStep
             goal="Проверить закон сохранения импульса при упругом и неупругом соударении двух тележек."
             steps={[
-              'Задайте массы и начальные скорости u₁ > u₂. Установите e = 1.',
-              'Дождитесь удара и запишите скорости в таблицу. Затем повторите при e = 0, сохранив массы и начальные скорости.',
+              'Задайте массы и скорости u₁ > u₂. Установите e = 1, дождитесь удара и запишите скорости.',
+              'Повторите при e = 0, сохранив массы и начальные скорости. Запишите состоявшийся удар.',
               'По последнему удару вычислите Pпосле = m₁v₁ + m₂v₂. Сравните с Pдо.',
             ]}
             targetLabel="Суммарный импульс после удара Pпосле"
@@ -343,12 +346,13 @@ export const CollisionsLab: React.FC = () => {
                 <Plus className="h-3.5 w-3.5" />
                 В таблицу
               </button>
-              {records.length > 0 && (
+              {displayedRecords.length > 0 && (
                 <button
-                   aria-label="Очистить таблицу" type="button"
+                   aria-label={mode === 'labwork' ? 'Очистить текущую серию' : 'Очистить таблицу'} type="button"
                   onClick={() => {
                     labAudio.playClick();
-                    setRecords([]);
+                    const shown = new Set(displayedRecords.map(r => r.id));
+                    setRecords(previous => previous.filter(r => !shown.has(r.id)));
                   }}
                   className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-red-600"
                 >
@@ -359,19 +363,19 @@ export const CollisionsLab: React.FC = () => {
           </div>
           {recordReason && <p className="mb-2 text-xs text-slate-600">{recordReason}</p>}
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="collisions" mode={mode} data-retained-measurements={records.length > 0} recordCount={displayedRecords.length} contextLabel={mode==='labwork'?`m₁ = ${m1Kg} кг; m₂ = ${m2Kg} кг; u₁ = ${u1Ms} м/с; u₂ = ${u2Ms} м/с`:undefined} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">e</th>
-                  <th className="py-1 pr-2">Pдо</th>
-                  {mode==='labwork'?<><th className="py-1 pr-2">v₁, м/с</th><th className="py-1 pr-2">v₂, м/с</th></>:<th className="py-1 pr-2">Pпосле</th>}
+                  <th className="py-1 pr-2">Pдо, кг·м/с</th>
+                  {mode==='labwork'?<><th className="py-1 pr-2">v₁, м/с</th><th className="py-1 pr-2">v₂, м/с</th></>:<th className="py-1 pr-2">Pпосле, кг·м/с</th>}
                   <th className="py-1 pr-2">Q, Дж</th>
                   <th className="py-1 text-right">×</th>
                 </tr>
               </thead>
               <tbody className="font-mono-tech divide-y divide-slate-100">
-                {(mode==='labwork'?records.filter(r=>r.series===series):records).map((r) => (
-                  <tr key={r.id}>
+                {displayedRecords.map((r) => (
+                  <tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}>
                     <td className="py-1 pr-2">{r.e.toFixed(2)}</td>
                     <td className="py-1 pr-2 text-sky-700">{r.pBefore.toFixed(2)}</td>
                     {mode==='labwork'?<><td>{r.v1.toFixed(2)}</td><td>{r.v2.toFixed(2)}</td></>:<td className="py-1 pr-2 text-emerald-600">{r.pAfter.toFixed(2)}</td>}
@@ -391,7 +395,7 @@ export const CollisionsLab: React.FC = () => {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </MeasurementTable>
           </div>
         </div>
       </aside>

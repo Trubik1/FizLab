@@ -1,3 +1,5 @@
+import { InstrumentNumber } from '../classical/InstrumentNumber';
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { optics as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useState } from 'react';
@@ -6,7 +8,7 @@ import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
-import { computeOptics, meanMeasuredFocus, focusFromDistances, type LensType, type OpticsParams } from '../../physics/optics';
+import { computeOptics, benchFocus, screenProjection, focalSpreadCm, meanMeasuredFocus, focusFromDistances, type LensType, type OpticsParams } from '../../physics/optics';
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 import { OpticsCanvas } from './OpticsCanvas';
@@ -50,6 +52,10 @@ export const OpticsLab: React.FC = () => {
   const [showRays, setShowRays] = useState<boolean>(true);
   const [view, setView] = useState<'3d' | 'diagram'>('3d');
   const [flipped, setFlipped] = useState(false);
+  // A new setup owns a new canvas. Removing the old canvas releases its
+  // pointer capture, so movement from the previous setup cannot change d or b.
+  const [setupRevision,setSetupRevision]=useState(0);
+  const benchKey=`${mode}:${flipped}:${setupRevision}`;
   const [recordsByMode, setRecordsByMode] = useSavedLabState<Record<LabMode, OpticsRecord[]>>('optics','recordsByMode',{ free: [], labwork: [] },draftSchemas.recordsByMode);
   const effectiveF = mode === 'labwork' ? HIDDEN_LAB_F_CM : focalLengthAbsCm;
   const params: OpticsParams = {
@@ -68,11 +74,12 @@ export const OpticsLab: React.FC = () => {
       ...prev,
       [mode]: [
         ...prev[mode].filter((r) => r.lensF !== res.focalLengthCm),
-        ...(typeof update === 'function' ? update(records) : update),
+        ...(typeof update === 'function' ? update(prev[mode].filter(r=>r.lensF===res.focalLengthCm)) : update),
       ],
     }));
 
   const handleApplyPreset = (presetId: string): void => {
+    setSetupRevision(n=>n+1);
     labAudio.playClick();
     setMode('free');
     setLensType('converging');
@@ -89,15 +96,17 @@ export const OpticsLab: React.FC = () => {
     }
   };
 
-  const measurementIssue = res.imageDistanceCm === null
-    ? 'При d = F нет конечного изображения.'
-    : mode === 'labwork' && !res.isReal
-      ? 'Для работы нужно действительное изображение: отодвиньте предмет от линзы.'
-      : res.isReal && !res.isFocusedOnScreen
-        ? 'Перед записью совместите экран с плоскостью резкого изображения.'
-        : null;
+  const focus=benchFocus(res);
+  const projection=screenProjection(params,res);
+  const measurementIssue = focus==='infinity' ? 'При d = F лучи параллельны. Отодвиньте предмет от линзы, чтобы получить изображение на экране.'
+    : focus==='virtual' && mode==='labwork' ? 'Мнимое изображение нельзя получить на экране. Отодвиньте предмет от линзы.'
+    : focus==='past-end' ? 'Даже в конце скамьи (150 см) резкости не будет. Отодвиньте предмет от линзы, затем снова настройте экран.'
+    : focus==='before-start' ? 'Резкое изображение лежит до начала хода экрана (10 см). Приблизьте предмет к линзе.'
+    : focus==='adjust' ? 'Перед записью совместите экран с плоскостью резкого изображения.'
+    : null;
   const validDistinct = new Set(records.map((r) => r.dCm)).size;
   const meanFocus=meanMeasuredFocus(records);
+  const spread=focalSpreadCm(records);
   const handleAddRecord = (): void => {
     if (measurementIssue || res.imageDistanceCm === null) return;
     labAudio.playRecord();
@@ -136,6 +145,7 @@ export const OpticsLab: React.FC = () => {
               setShowRays((v) => !v);
             }}
             onReset={() => {
+              setSetupRevision(n=>n+1);
               labAudio.playClick();
               setRecords([]);
               setObjectHeightCm(5);
@@ -160,10 +170,11 @@ export const OpticsLab: React.FC = () => {
             {view === '3d' && <button type="button" onClick={() => setFlipped(v => !v)} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700">Сменить ракурс</button>}
           </div>
           <div className="min-h-[340px] flex-1 lg:min-h-[430px]">
-            {view === '3d' ? <OpticsBench3D params={params} showRays={showRays} hideFocalMarkers={mode === 'labwork'} flipped={flipped} onChangeObjectDist={setObjectDistanceCm} onChangeScreenDist={setScreenDistanceCm} />
-              : <OpticsCanvas params={params} showRays={showRays} hideFocalMarkers={mode === 'labwork'} onChangeObjectDist={setObjectDistanceCm} onChangeScreenDist={setScreenDistanceCm} />}
+            {view === '3d' ? <OpticsBench3D key={benchKey} params={params} showRays={showRays} hideFocalMarkers={mode === 'labwork'} flipped={flipped} onChangeObjectDist={setObjectDistanceCm} onChangeScreenDist={setScreenDistanceCm} />
+              : <OpticsCanvas key={benchKey} params={params} showRays={showRays} hideFocalMarkers={mode === 'labwork'} onChangeObjectDist={setObjectDistanceCm} onChangeScreenDist={setScreenDistanceCm} />}
           </div>
-          <p className="border-t border-slate-100 px-3 py-1.5 text-xs text-slate-600">{view === '3d' ? 'Пространственный вид установки; форма стекла иллюстрирует тип тонкой линзы. Для точного построения выберите схему лучей.' : 'Боковая схема: горизонтальный и вертикальный масштабы подписаны.'} Предмет и экран перемещаются по скамье или ползунками. Пунктир — геометрическое продолжение луча.</p>
+          <p className="border-t border-slate-100 px-3 py-1.5 text-xs text-slate-600">{view === '3d' ? 'Пространственный вид установки; форма стекла иллюстрирует тип тонкой линзы. Для точного построения выберите схему лучей.' : 'Боковая схема: рейка показывает координаты относительно линзы (0 см); отдельный масштаб высот сохраняется при перемещениях.'} Предмет и экран перемещаются по скамье или ползунками. Пунктир — геометрическое продолжение луча.</p>
+          {focus==='sharp'&&projection?.clipped&&<p role="status" className="border-t border-amber-100 bg-amber-50 px-3 py-2 text-xs text-amber-900">Изображение резкое, но не помещается на экран. Уменьшите высоту предмета, если нужно увидеть его полностью; расстояние b при этом не изменится.</p>}
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
             <div>
               <div className="text-[11px] font-medium text-slate-500">Расстояние b</div>
@@ -260,19 +271,8 @@ export const OpticsLab: React.FC = () => {
               <div>
                 <div className="mb-1 flex justify-between">
                   <span className="font-semibold text-slate-700">Фокус |F| (см)</span>
-                  <input
-                    type="number"
-                    aria-label="Фокус |F| (см)"
-min={10}
-                    max={50}
-                    step={0.1}
-                    value={focalLengthAbsCm}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      if (Number.isFinite(v) && v >= 10) setFocalLengthAbsCm(Math.min(v, 50));
-                    }}
-                    className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"
-                  />
+                  <InstrumentNumber label="Фокус |F| (см)" min={10} max={50} step={0.1} value={focalLengthAbsCm} onCommit={setFocalLengthAbsCm}
+                    className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-sky-700"/>
                 </div>
                 <input
                   type="range"
@@ -290,19 +290,8 @@ min={10}
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Предмет d (см)</span>
-                <input
-                  type="number"
-                  aria-label="Предмет d (см)"
-min={5}
-                  max={150}
-                  step={0.1}
-                  value={objectDistanceCm}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 5) setObjectDistanceCm(Math.min(v, 150));
-                  }}
-                  className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-red-600"
-                />
+                <InstrumentNumber label="Предмет d (см)" min={5} max={150} step={0.1} value={objectDistanceCm} onCommit={setObjectDistanceCm}
+                    className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-red-600"/>
               </div>
               <input
                 type="range"
@@ -319,19 +308,8 @@ min={5}
             <div>
               <div className="mb-1 flex justify-between">
                 <span className="font-semibold text-slate-700">Экран (см)</span>
-                <input
-                  type="number"
-                  aria-label="Экран (см)"
-min={10}
-                  max={150}
-                  step={0.1}
-                  value={screenDistanceCm}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 10) setScreenDistanceCm(Math.min(v, 150));
-                  }}
-                  className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700"
-                />
+                <InstrumentNumber label="Экран (см)" min={10} max={150} step={0.1} value={screenDistanceCm} onCommit={setScreenDistanceCm}
+                    className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right font-bold text-emerald-700"/>
               </div>
               <input
                 type="range"
@@ -384,19 +362,20 @@ min={1}
               {
                 label: '3. Оптическая сила',
                 symbolic: 'D = 1 / F(м)',
-                substituted: `1 / ${(res.focalLengthCm / 100).toFixed(2)}`,
+                substituted: `1 / ${Number((res.focalLengthCm / 100).toFixed(3))}`,
                 result: `${res.opticalPowerD.toFixed(2)} дптр`,
                 accentClass: 'text-slate-800',
               },
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[objectDistanceCm>25||records.length>0,records.length>0,validDistinct>=3,false]} automaticAnswerStep
             goal="Экспериментально определить фокусное расстояние F неизвестной собирающей линзы по резкому изображению на экране."
             steps={[
               'Установите предмет на расстоянии d > 25 см от линзы.',
-              'Двигайте экран до получения чёткого изображения («Экран (резко!)»).',
-              'Повторите замер для трёх разных d. Для каждого вычислите F = (d · b) / (d + b), затем найдите среднее.',
+              'Двигайте экран до получения чёткого изображения («Экран (резко!)»). Запишите первый замер.',
+              'Повторите замер для трёх разных d.',
+              'Для каждого вычислите F = (d · b) / (d + b), найдите среднее и проверьте ответ.',
             ]}
             targetLabel="Фокусное расстояние линзы F"
             targetUnit="см"
@@ -407,7 +386,7 @@ min={1}
           />
         )}
 
-        {mode==='labwork'&&meanFocus!==null&&<div className="rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700"><strong>Качество наведения:</strong> допустимая зона резкости экрана составляет ±2,5 см или ±4% от расстояния изображения (большее из двух). {Math.abs(meanFocus-HIDDEN_LAB_F_CM)>HIDDEN_LAB_F_CM*.06?'Измерения приняты, но наведение у края зоны резкости может создать систематическое отклонение. Уточните экран.':'Средний результат согласуется с точностью модели.'} Расчёт по своей таблице проверяется отдельно.</div>}
+        {mode==='labwork'&&meanFocus!==null&&<div className="rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700"><strong>Качество наведения:</strong> допустимая зона резкости экрана составляет ±2,5 см или ±4% от расстояния изображения (большее из двух). {Math.abs(meanFocus-HIDDEN_LAB_F_CM)>HIDDEN_LAB_F_CM*.06?'Измерения приняты, но наведение у края зоны резкости может создать систематическое отклонение. Уточните экран.':'Средний результат согласуется с точностью модели.'} {spread!==null&&<> Разброс значений F (наибольшее минус наименьшее) — {spread.toFixed(2).replace('.',',')} см. Он показывает повторяемость, но не учитывает систематические ошибки.</>} Расчёт по своей таблице проверяется отдельно.</div>}
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="mb-2.5 flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900">Таблица замеров</h3>
@@ -440,7 +419,7 @@ min={1}
 
           {measurementIssue && <p className="mb-2 text-xs text-slate-600">{measurementIssue}</p>}
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="optics" mode={mode} recordCount={records.length} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">d, см</th>
@@ -458,7 +437,7 @@ min={1}
                   </tr>
                 ) : (
                   records.map((r) => (
-                    <tr key={r.id}>
+                    <tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}>
                       <td className="py-1 pr-2">{r.dCm.toFixed(1)}</td>
                       <td className="py-1 pr-2 text-sky-700">{r.bCm.toFixed(1)}</td>
                       {mode === "free" && <td className="py-1 pr-2 font-semibold text-emerald-600">
@@ -481,7 +460,7 @@ min={1}
                   ))
                 )}
               </tbody>
-            </table>
+            </MeasurementTable>
           </div>
         </div>
       </aside>

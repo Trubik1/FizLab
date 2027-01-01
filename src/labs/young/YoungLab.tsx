@@ -1,4 +1,7 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
+import { freshObservationId } from '../classical/observationId';
+import type { DraftSchema } from '../../utils/savedLabStorage';
 import { young as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React,{useEffect,useRef,useState} from 'react';
 import { Activity,Focus,Plus,RotateCcw,Trash2,X } from 'lucide-react';
@@ -19,7 +22,9 @@ const PRESETS:LabPreset[]=[
   {id:'wide',label:'Редкие полосы',description:'650 нм, d = 0,15 мм, L = 2 м'},
 ];
 const CASES:Record<string,YoungParams>={green:DEFAULT,red:{...DEFAULT,wavelengthNm:650},close:{wavelengthNm:480,separationMm:.45,distanceM:.6},wide:{wavelengthNm:650,separationMm:.15,distanceM:2}};
-type RecordRow={order:number;xMm:number;intensity:number};
+type RecordRow={id?:string;order:number;xMm:number;intensity:number};
+const rowSchema:DraftSchema={object:{...draftSchemas.recordsByMode.object.free.array.object,id:'string'},optional:['id']};
+const recordsSchema:DraftSchema={object:{free:{array:rowSchema},labwork:{array:rowSchema}}};
 const fmt=(v:number,n=2)=>v.toFixed(n);
 const clampX=(x:number,range:number)=>Math.round(Math.max(-range,Math.min(range,x))*100)/100;
 
@@ -99,7 +104,7 @@ export const YoungLab:React.FC=()=>{
   const [range,setRange]=useSavedLabState('young','range',15,draftSchemas.range);
   const [xMm,setXmm]=useSavedLabState('young','xMm',0,draftSchemas.xMm);
   const [order,setOrder]=useSavedLabState('young','order',0,draftSchemas.order);
-  const [recordsByMode,setRecordsByMode]=useSavedLabState<Record<LabMode,RecordRow[]>>('young','recordsByMode',{free:[],labwork:[]},draftSchemas.recordsByMode);
+  const [recordsByMode,setRecordsByMode]=useSavedLabState<Record<LabMode,RecordRow[]>>('young','recordsByMode',{free:[],labwork:[]},recordsSchema);
   const records=recordsByMode[mode];
   function setRecords(update:RecordRow[]|((rows:RecordRow[])=>RecordRow[])) {
     setRecordsByMode(prev=>({...prev,[mode]:typeof update==='function'?update(prev[mode]):update}));
@@ -113,7 +118,20 @@ export const YoungLab:React.FC=()=>{
 
   function clear(){setRecords([]);setMessage(null);setXmm(0);setOrder(0);}
   function preset(id:string){labAudio.playClick();setFree(CASES[id]??DEFAULT);setRange(id==='close'?5:id==='wide'?30:15);clear();}
-  function change(p:Partial<YoungParams>){setFree(prev=>({...prev,...p}));clear();}
+  const blockedSlider=useRef<HTMLInputElement|null>(null);
+  const allowSlider=()=>{blockedSlider.current=null;};
+  const sliderInteraction={onPointerDown:allowSlider,onKeyDown:allowSlider};
+  function change(p:Partial<YoungParams>,slider:HTMLInputElement){
+    if(blockedSlider.current===slider)return;
+    const next={...free,...p};
+    if(next.wavelengthNm===free.wavelengthNm&&next.separationMm===free.separationMm&&next.distanceM===free.distanceM)return;
+    // A parameter edit starts a new series: do not erase a journal merely
+    // because a pupil brushed against a slider.
+    if(records.length&&!window.confirm('Изменить параметры и начать новую серию? Текущие замеры будут удалены.')){
+      blockedSlider.current=slider;return;
+    }
+    setFree(next);clear();
+  }
   function selectX(v:number){setXmm(clampX(v,range));setMessage(null);}
   function record(){
     labAudio.playClick();
@@ -127,7 +145,7 @@ export const YoungLab:React.FC=()=>{
       setMessage({good:false,text:'Визир не совпадает со светлой полосой выбранного номера. Проверьте номер от центрального максимума (m = 0).'});return;
     }
     labAudio.playRecord();
-    setRecords(prev=>[...prev.filter(row=>row.order!==order),{order,xMm,intensity:I}].sort((a,b)=>a.order-b.order));
+    setRecords(prev=>[...prev.filter(row=>row.order!==order),{id:freshObservationId(),order,xMm,intensity:I}].sort((a,b)=>a.order-b.order));
     setMessage({good:true,text:`Положение полосы m = ${order} записано: ${fmt(xMm)} мм.`});
   }
   return <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -194,13 +212,13 @@ export const YoungLab:React.FC=()=>{
           {inWork ? <p className="rounded-lg bg-sky-50 p-3 text-slate-700">Используется неизвестный когерентный источник. Расстояние L = {WORK.distanceM} м и d = {WORK.separationMm} мм зафиксированы на время этой серии.</p> :
             <>
               <label className="block space-y-1"><span className="flex justify-between font-semibold">Длина волны λ <strong>{params.wavelengthNm} нм</strong></span>
-                <input type="range" aria-label="Длина волны, нм" min={380} max={700} step={1} value={free.wavelengthNm} onChange={e=>change({wavelengthNm:Number(e.target.value)})} className="h-2 w-full accent-sky-700"/>
+                <input type="range" aria-label="Длина волны, нм" min={380} max={700} step={1} value={free.wavelengthNm} {...sliderInteraction} onChange={e=>change({wavelengthNm:Number(e.target.value)},e.currentTarget)} className="h-2 w-full accent-sky-700"/>
               </label>
               <label className="block space-y-1"><span className="flex justify-between font-semibold">Расстояние d между щелями <strong>{fmt(free.separationMm)} мм</strong></span>
-                <input type="range" aria-label="Расстояние между щелями, мм" min={.15} max={.50} step={.01} value={free.separationMm} onChange={e=>change({separationMm:Number(e.target.value)})} className="h-2 w-full accent-sky-700"/>
+                <input type="range" aria-label="Расстояние между щелями, мм" min={.15} max={.50} step={.01} value={free.separationMm} {...sliderInteraction} onChange={e=>change({separationMm:Number(e.target.value)},e.currentTarget)} className="h-2 w-full accent-sky-700"/>
               </label>
               <label className="block space-y-1"><span className="flex justify-between font-semibold">Расстояние L до экрана <strong>{fmt(free.distanceM)} м</strong></span>
-                <input type="range" aria-label="Расстояние до экрана, м" min={.5} max={2} step={.05} value={free.distanceM} onChange={e=>change({distanceM:Number(e.target.value)})} className="h-2 w-full accent-sky-700"/>
+                <input type="range" aria-label="Расстояние до экрана, м" min={.5} max={2} step={.05} value={free.distanceM} {...sliderInteraction} onChange={e=>change({distanceM:Number(e.target.value)},e.currentTarget)} className="h-2 w-full accent-sky-700"/>
               </label>
               <p className="text-[11px] text-slate-600">При смене параметров начинается новая серия замеров. Масштаб шкалы не меняет установку.</p>
             </>}
@@ -210,18 +228,18 @@ export const YoungLab:React.FC=()=>{
         {label:'1. Период светлых полос (малые углы)',symbolic:'Δx ≈ λL / d',substituted:`(${free.wavelengthNm}·10⁻⁹ · ${fmt(free.distanceM)}) / (${fmt(free.separationMm)}·10⁻³)`,result:`${fmt(model.spacingMm,3)} мм`},
         {label:'2. Фазовый максимум m = 1 (точный угол)',symbolic:'x₁ = L·tan(arcsin(λ/d))',substituted:`1000 · ${fmt(free.distanceM)} · tan(arcsin(${free.wavelengthNm}·10⁻⁶ / ${fmt(free.separationMm)}))`,result:`${fmt(model.firstMaximumMm,3)} мм`},
         {label:'3. Первая нулевая огибающей',symbolic:'a·sinθ = λ',substituted:`θ = arcsin(λ/a), a = ${YOUNG_SLIT_WIDTH_UM} мкм; x = L·tanθ`,result:`${fmt(model.envelopeFirstMinimumMm)} мм`},
-      ]}/>:<LabWorkPanel goal="Измерить пространственный период интерференционных полос и определить длину волны неизвестного света."
-        steps={['Найдите центральную светлую полосу (m = 0). От неё считайте полосы вправо и влево.','Передвигайте визир по экрану и запишите минимум 3 светлые полосы, например m = −2, 0 и +2. Между крайними полосами — не менее 4 интервалов.','Вычислите средний период Δx = (x₂−x₁)/(m₂−m₁), затем λ ≈ Δx·d/L. Если Δx и d в мм, L в м: λ (нм) = 1000·Δx·d/L.']}
+      ]}/>:<LabWorkPanel automaticSteps={[records.length>0,!reason,false]} automaticAnswerStep goal="Измерить пространственный период интерференционных полос и определить длину волны неизвестного света."
+        steps={['Найдите и запишите первую светлую полосу. От центральной полосы (m = 0) считайте порядки вправо и влево.','Передвигайте визир по экрану и запишите минимум 3 светлые полосы, например m = −2, 0 и +2. Между крайними полосами — не менее 4 интервалов.','Вычислите средний период Δx = (x₂−x₁)/(m₂−m₁), затем λ ≈ Δx·d/L. Если Δx и d в мм, L в м: λ (нм) = 1000·Δx·d/L.']}
         targetLabel="Длина волны λ" targetUnit="нм" referenceValue={measuredLambda??0} tolerancePercent={2}
         disabledReason={reason} hintText="Используйте крайние строки измерений, учитывайте количество промежутков и переведите единицы."/>}
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="mb-2 flex items-center justify-between gap-2"><h3 className="text-sm font-bold">Таблица замеров</h3>
           {!!records.length&&<button type="button" onClick={()=>{setRecords([]);setMessage(null);}} aria-label="Очистить замеры" className="rounded border border-slate-200 p-1.5 text-slate-600"><Trash2 className="size-4"/></button>}
         </div>
-        <div className="overflow-x-auto"><table className="w-full text-left text-xs tabular-nums">
+        <div className="overflow-x-auto"><MeasurementTable labId="young" mode={mode} recordCount={records.length} contextLabel={`d = ${params.separationMm} мм; L = ${params.distanceM} м`} className="w-full text-left text-xs tabular-nums">
           <thead className="text-slate-600"><tr className="border-b border-slate-200"><th className="py-2">m</th><th>x, мм</th><th>I/I₀</th><th><span className="sr-only">Удаление</span></th></tr></thead>
-          <tbody>{records.map(row=><tr key={row.order} className="border-b border-slate-100"><td className="py-2">{row.order}</td><td>{fmt(row.xMm)}</td><td>{row.intensity.toFixed(3)}</td><td><button type="button" aria-label={`Удалить замер m = ${row.order}`} onClick={()=>setRecords(prev=>prev.filter(r=>r.order!==row.order))} className="rounded p-1 text-slate-600 hover:bg-slate-100"><X className="size-3.5"/></button></td></tr>)}</tbody>
-        </table></div>
+          <tbody>{records.map(row=><tr data-measurement-row="true" data-measurement-id={row.id} key={row.order} className="border-b border-slate-100"><td className="py-2">{row.order}</td><td>{fmt(row.xMm)}</td><td>{row.intensity.toFixed(3)}</td><td><button type="button" aria-label={`Удалить замер m = ${row.order}`} onClick={()=>setRecords(prev=>prev.filter(r=>r.order!==row.order))} className="rounded p-1 text-slate-600 hover:bg-slate-100"><X className="size-3.5"/></button></td></tr>)}</tbody>
+        </MeasurementTable></div>
         {!records.length&&<p className="py-3 text-xs text-slate-600">Пока нет замеров — воспользуйтесь визиром на экране.</p>}
         {records.length>1&&<p className="mt-2 text-xs text-slate-600">Между крайними замерами: {xSpan} интервалов. Координаты записаны в миллиметрах.</p>}
       </section>

@@ -1,3 +1,4 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { incline as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -6,7 +7,7 @@ import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
-import { computeIncline, stepIncline, type InclineState } from '../../physics/incline';
+import { computeIncline, inclinePullReadingN, sameInclineSetup, stepIncline, type InclineState } from '../../physics/incline';
 import { labAudio } from '../../utils/sound';
 import { laboratoryBench, contactShadow, finishPlate, screwHead, engravedWeight, steelFinish, darkFinish, physicalExtrusion, physicalCylinder, physicalWheel, spatialIncline } from '../mechanicsScene';
 import type { LabMode, LabPreset } from '../types';
@@ -63,14 +64,36 @@ export const InclineLab: React.FC = () => {
     pullForceN,
   }), [massKg, angleDeg, lengthM, muStatic, muKinetic, pullForceN]);
   const metrics = computeIncline(physicalParams, motion.velocityMs);
-  const savedLift=records.find(r=>r.uniformUp && r.angleDeg===angleDeg && r.massKg===massKg && r.muKinetic===muKinetic && r.muStatic===muStatic && r.pullForceN===pullForceN);
-  const measuredEfficiency=savedLift?100*savedLift.massKg*9.81*Number((lengthM*Math.sin(savedLift.angleDeg*Math.PI/180)).toFixed(2))/(Number(savedLift.pullForceN.toFixed(2))*lengthM):0;
+  const matchingRecords=records.filter(r=>sameInclineSetup(r,physicalParams));
+  const displayedRecords=mode==='labwork'?matchingRecords:records;
+  const savedLift=matchingRecords.find(r=>r.uniformUp);
+  const measuredEfficiency=savedLift?100*savedLift.massKg*9.81*Number((lengthM*Math.sin(savedLift.angleDeg*Math.PI/180)).toFixed(2))/(inclinePullReadingN(savedLift.pullForceN)*lengthM):0;
   const uniformUp = !motion.atEnd && motion.velocityMs > 0.03 && Math.abs(metrics.accelerationMs2) < 0.02 && Math.abs(pullForceN - metrics.uniformPullN) < 0.03;
 
   const viewRef=useRef({spatial,cameraTurn});
   useEffect(()=>{viewRef.current={spatial,cameraTurn};},[spatial,cameraTurn]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const rampHandleRef = useRef<HTMLDivElement | null>(null);
+  const rampDragRef = useRef<{id:number;startY:number;startAngle:number;degreesPerPixel:number}|null>(null);
+  const [draggingRamp,setDraggingRamp]=useState(false);
+  const updateRampHandle=(x:number,y:number,width:number,height:number)=>{
+    const el=rampHandleRef.current;
+    if(el){el.style.left=`${Math.max(22,Math.min(width-22,x))}px`;el.style.top=`${Math.max(22,Math.min(height-22,y))}px`;el.style.visibility='visible';}
+  };
+  const moveRamp=(e:React.PointerEvent<HTMLDivElement>)=>{
+    const d=rampDragRef.current;if(!d||d.id!==e.pointerId)return;
+    setAngleDeg(Math.round(Math.min(60,Math.max(5,d.startAngle+(d.startY-e.clientY)*d.degreesPerPixel))));
+  };
+  // An accepted toolbar action ends the old gesture before changing the stand.
+  // Ignore a delayed lost-capture event if a new pointer has since taken over.
+  const finishRamp=(e?:React.PointerEvent<HTMLDivElement>)=>{
+    const d=rampDragRef.current;
+    if(!d||(e&&d.id!==e.pointerId))return;
+    rampDragRef.current=null;setDraggingRamp(false);
+    const handle=rampHandleRef.current;
+    if(handle?.hasPointerCapture(d.id))handle.releasePointerCapture(d.id);
+  };
   const motionRef = useRef<InclineState>(motion);
   const startMovingRef = useRef(false);
   const paramsRef = useRef({ physicalParams, showVectors, timeScale, isPaused });
@@ -124,7 +147,7 @@ export const InclineLab: React.FC = () => {
       last = now;
 
       const cur = paramsRef.current;
-      if (!cur.isPaused) motionRef.current = stepIncline(motionRef.current, cur.physicalParams, dt * cur.timeScale);
+      if (!cur.isPaused && !rampDragRef.current) motionRef.current = stepIncline(motionRef.current, cur.physicalParams, dt * cur.timeScale);
       const state = motionRef.current;
       const liveMetrics = computeIncline(cur.physicalParams, state.velocityMs);
       if (now - lastTelemetry > 75) {
@@ -132,7 +155,7 @@ export const InclineLab: React.FC = () => {
         setMotion({ ...state });
       }
 
-      if(viewRef.current.spatial){spatialIncline(ctx,width,height,cur.physicalParams,liveMetrics,state.distanceM,state.velocityMs,state.atEnd,cur.showVectors,viewRef.current.cameraTurn);animId=requestAnimationFrame(render);return;}
+      if(viewRef.current.spatial){const upper=spatialIncline(ctx,width,height,cur.physicalParams,liveMetrics,state.distanceM,state.velocityMs,state.atEnd,cur.showVectors,viewRef.current.cameraTurn);updateRampHandle(upper.x,upper.y,width,height);animId=requestAnimationFrame(render);return;}
       laboratoryBench(ctx,width,height);
 
       const rad = cur.physicalParams.angleDeg * Math.PI / 180;
@@ -144,6 +167,7 @@ export const InclineLab: React.FC = () => {
       const risePx = tan * runPx;
       const topX = baseRight;
       const topY = baseY - risePx;
+      updateRampHandle(topX,topY,width,height);
 
       // Adjustable laboratory ramp: a wooden contact surface on a metal support
       // and hinged base. The top edge is *exactly* the simulated slope.
@@ -303,6 +327,7 @@ export const InclineLab: React.FC = () => {
   }, []);
 
   const handleApplyPreset = (presetId: string): void => {
+    finishRamp();
     labAudio.playClick();
     setIsPaused(false);
     startMovingRef.current = false;
@@ -317,7 +342,7 @@ export const InclineLab: React.FC = () => {
       setMuStatic(0.35);
       setMuKinetic(0.25);
       setAngleDeg(30);
-      setPullForceN(computeIncline({ massKg: 1, angleDeg: 30, lengthM, muStatic: 0.35, muKinetic: 0.25, pullForceN: 0 }).uniformPullN);
+      setPullForceN(inclinePullReadingN(computeIncline({ massKg: 1, angleDeg: 30, lengthM, muStatic: 0.35, muKinetic: 0.25, pullForceN: 0 }).uniformPullN));
       startMovingRef.current = true;
     }
     setResetSignal((n) => n + 1);
@@ -333,7 +358,7 @@ export const InclineLab: React.FC = () => {
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
-              if(m===mode)return;setMode(m);setRecords([]);
+              if(m===mode)return;finishRamp();setMode(m);setRecords([]);
             }}
             presets={INCLINE_PRESETS}
             onApplyPreset={handleApplyPreset}
@@ -353,19 +378,27 @@ export const InclineLab: React.FC = () => {
               setTimeScale(s);
             }}
             onReset={() => {
-              labAudio.playClick();
-              setResetSignal((n) => n + 1);
+              if(mode==='labwork'){setRecords([]);handleApplyPreset('climb');}
+              else {finishRamp();labAudio.playClick();setResetSignal((n) => n + 1);}
             }}
           />
 
           <div role="group" aria-label="Ракурс экспериментальной установки" className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-slate-50 px-3 py-2">
-            <button type="button" aria-pressed={spatial} onClick={()=>setSpatial(true)} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>3D-стенд</button>
-            <button type="button" aria-pressed={!spatial} onClick={()=>setSpatial(false)} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${!spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>Шкала и схема</button>
-            {spatial&&<button type="button" aria-label="Повернуть 3D-стенд" onClick={()=>setCameraTurn(a=>a===0?-.63:0)} className="min-h-9 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700">Ракурс</button>}
+            <button type="button" aria-pressed={spatial} onClick={()=>{if(!spatial){finishRamp();setSpatial(true);}}} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>3D-стенд</button>
+            <button type="button" aria-pressed={!spatial} onClick={()=>{if(spatial){finishRamp();setSpatial(false);}}} className={`min-h-9 rounded-md border px-2.5 text-xs font-bold ${!spatial?'border-sky-500 bg-white text-sky-800':'border-slate-300 text-slate-600'}`}>Шкала и схема</button>
+            {spatial&&<button type="button" aria-label="Повернуть 3D-стенд" onClick={()=>{finishRamp();setCameraTurn(a=>a===0?-.63:0);}} className="min-h-9 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700">Ракурс</button>}
           </div>
-          <div ref={containerRef} className="min-h-[360px] flex-1 lg:min-h-[410px]">
+          <div ref={containerRef} className="relative min-h-[360px] flex-1 lg:min-h-[410px]">
             <canvas role="img" aria-label="Брусок на наклонной плоскости с углом наклона, силами и направлением движения" ref={canvasRef} className="block h-full w-full" />
+            <div ref={rampHandleRef} role="slider" tabIndex={0} aria-label="Подъём края наклонной плоскости" aria-describedby="ramp-drag-tip" aria-orientation="vertical" aria-valuemin={5} aria-valuemax={60} aria-valuenow={angleDeg} aria-valuetext={`${angleDeg}°`}
+              className={`absolute grid size-11 -translate-x-1/2 -translate-y-1/2 touch-none select-none place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-sky-600 ${draggingRamp?'cursor-grabbing':'cursor-ns-resize'}`} style={{visibility:'hidden'}}
+              onPointerDown={e=>{if(rampDragRef.current||e.button!==0)return;const rect=containerRef.current?.getBoundingClientRect();rampDragRef.current={id:e.pointerId,startY:e.clientY,startAngle:angleDeg,degreesPerPixel:55/Math.max(80,(rect?.height??360)*.55)};e.currentTarget.setPointerCapture(e.pointerId);setDraggingRamp(true);labAudio.playClick();}}
+              onPointerMove={moveRamp} onPointerUp={finishRamp} onPointerCancel={finishRamp} onLostPointerCapture={finishRamp}
+              onKeyDown={e=>{const value=e.key==='Home'?5:e.key==='End'?60:e.key==='ArrowUp'||e.key==='ArrowRight'?angleDeg+1:e.key==='ArrowDown'||e.key==='ArrowLeft'?angleDeg-1:null;if(value===null)return;e.preventDefault();setAngleDeg(Math.min(60,Math.max(5,value)));}}>
+              <span aria-hidden="true" className={`grid size-7 place-items-center rounded-full border-2 border-white text-sm font-bold text-white shadow-md ${draggingRamp?'bg-sky-800':'bg-sky-600'}`}>↕</span>
+            </div>
           </div>
+          <p id="ramp-drag-tip" className="border-t border-slate-100 px-3 py-1.5 text-xs text-slate-600">Потяните за край с синей меткой или измените его клавишами-стрелками. Наблюдайте движение бруска.</p>
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
             <div>
@@ -517,10 +550,10 @@ export const InclineLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[uniformUp||!!savedLift,!!savedLift,false]} automaticAnswerStep
             goal="Определить КПД наклонной плоскости η при равномерном подъёме груза."
             steps={[
-              'Выберите «Равномерный подъём (30°)». Брусок уже движется вверх с начальной скоростью 0,5 м/с.',
+              'Получите равномерный подъём. Откройте «Ещё» и выберите пример «Равномерный подъём (30°)».',
               'Пока брусок равномерно движется вверх, зафиксируйте замер («В таблицу»). Рассчитайте Aп = mgh и Aз = Fтяги · L.',
               'Вычислите КПД η = (Aп / Aз) · 100% и проверьте результат.',
             ]}
@@ -558,12 +591,13 @@ export const InclineLab: React.FC = () => {
                 <Plus className="h-3.5 w-3.5" />
                 В таблицу
               </button>
-              {records.length > 0 && (
+              {displayedRecords.length > 0 && (
                 <button
-                   aria-label="Очистить таблицу" type="button"
+                   aria-label={mode === 'labwork' ? 'Очистить текущую серию' : 'Очистить таблицу'} type="button"
                   onClick={() => {
                     labAudio.playClick();
-                    setRecords([]);
+                    const shown = new Set(displayedRecords.map(r => r.id));
+                    setRecords(previous => previous.filter(r => !shown.has(r.id)));
                   }}
                   className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-red-600"
                 >
@@ -572,7 +606,7 @@ export const InclineLab: React.FC = () => {
               )}
             </div>
           </div>
-          <table className="w-full text-left text-xs tabular-nums">
+          <MeasurementTable labId="incline" mode={mode} data-retained-measurements={records.length > 0} recordCount={displayedRecords.length} contextLabel={mode==='labwork'?`Длина плоскости s = ${lengthM} м; угол ${angleDeg}°; тяга ${pullForceN.toFixed(2)} Н`:undefined} className="w-full text-left text-xs tabular-nums">
             <thead>
               <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                 <th className="py-1">m, кг</th>
@@ -582,8 +616,8 @@ export const InclineLab: React.FC = () => {
               </tr>
             </thead>
             <tbody className="font-mono-tech divide-y divide-slate-100">
-              {records.map((r) => (
-                <tr key={r.id}>
+              {displayedRecords.map((r) => (
+                <tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}>
                   <td className="py-1">{r.massKg.toFixed(1)}</td>
                   <td className="py-1 text-emerald-600">{r.normalN.toFixed(2)}</td>
                   <td className="py-1 text-red-600">{r.frictionN.toFixed(2)}</td>{mode==='labwork' && <><td>{r.pullForceN.toFixed(2)}</td><td>{(lengthM*Math.sin(r.angleDeg*Math.PI/180)).toFixed(2)}</td></>}<td className="py-1">{r.uniformUp ? "Подъём" : r.sliding ? "Скольж." : "Покой"}</td>
@@ -602,7 +636,7 @@ export const InclineLab: React.FC = () => {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </MeasurementTable>
         </div>
       </aside>
     </div>

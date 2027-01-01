@@ -1,8 +1,9 @@
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { spectra as draftSchemas } from '../../utils/generatedDraftSchemas';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Sparkles, RotateCw, BookOpen, FlaskConical } from 'lucide-react';
 import { GuidedSpectrum } from './GuidedSpectrum';
+import { freshObservationId } from '../classical/observationId';
 import { drawHydrogenScene } from './HydrogenScene';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
@@ -38,16 +39,28 @@ export const SpectraLab: React.FC = () => {
   const [view,setView]=useSavedLabState<'guide'|'instrument'>('spectra','view','guide',draftSchemas.view);
   const [guideVersion,setGuideVersion]=useState(0);
   const [reticle,setReticle]=useSavedLabState('spectra','reticle',500,draftSchemas.reticle);
-  const [observed,setObserved]=useSavedLabState<{from:number;to:number;nm:number}|null>('spectra','observed',null,draftSchemas.observed);
+  const [observed,setObserved]=useSavedLabState<{from:number;to:number;nm:number;id?:string}|null>('spectra','observed',null,{anyOf:['null',{object:{from:{number:[1,6],integer:true},to:{number:[1,6],integer:true},nm:{number:[380,750]},id:'string'},optional:['id']}]});
+  // Old readings have no durable identity. Keep their measured value, but
+  // assign an ID so their legacy real comparisons are explicitly unverified.
+  useLayoutEffect(()=>{if(observed&&!observed.id)setObserved(prev=>prev&&!prev.id?{...prev,id:freshObservationId()}:prev);},[observed,setObserved]);
   const working=mode==='labwork';
   const guided=mode==='free'&&view==='guide';
 
   const transition = computeHydrogenTransition(nFrom, nTo);
-  const reading=observed?.from===nFrom&&observed.to===nTo?observed.nm:null;
-  const aligned=Math.abs(reticle-transition.wavelengthNm)<=5;
+  const validGuidedSetup=nFrom>=3&&nTo===2;
+  const reading=validGuidedSetup&&observed?.from===nFrom&&observed.to===nTo&&Math.abs(observed.nm-transition.wavelengthNm)<=5?observed.nm:null;
+  const aligned=validGuidedSetup&&Math.abs(reticle-transition.wavelengthNm)<=5;
+  const alignmentCue = !validGuidedSetup?'Выберите видимый переход n = 3…6 → 2.':aligned ? 'Визир на линии.' : reticle < transition.wavelengthNm ? 'Линия правее визира.' : 'Линия левее визира.';
+  const scalePointer = useRef<number | null>(null);
   const xFor=(nm:number)=>10+(nm-380)/370*340;
   const selectLine=(x:number)=>setReticle(Math.round(Math.min(750,Math.max(380,x))/5)*5);
-
+  const moveReticle = (e: React.PointerEvent<SVGSVGElement>) => {
+    const svg = e.currentTarget;
+    const matrix = svg.getScreenCTM();
+    if (!matrix) return;
+    const point = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
+    selectLine(380 + (point.x - 10) / 340 * 370);
+  };
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -111,6 +124,7 @@ export const SpectraLab: React.FC = () => {
             mode={mode}
             onChangeMode={(m) => {
               labAudio.playClick();
+              if(m===mode)return;
               setMode(m);
               if(m==='labwork'){ handleApplyPreset('h-alpha');setView('instrument');setObserved(null);setReticle(500); }
             }}
@@ -176,8 +190,16 @@ export const SpectraLab: React.FC = () => {
           </div>
           {working&&<div className="space-y-2 border-t border-slate-200 bg-white p-3 text-xs">
             <h3 className="font-bold text-slate-900">Измеритель линии · шкала в нм</h3>
-            <p>Совместите белый визир с цветной линией. Это отдельная увеличенная шкала спектроскопа.</p>
-            <svg role="img" aria-label="Шкала спектра от 380 до 750 нанометров с цветной линией и белым визиром" viewBox="0 0 360 70" className="w-full cursor-crosshair rounded-lg" onPointerDown={e=>{const b=e.currentTarget.getBoundingClientRect();selectLine(380+((e.clientX-b.left)/b.width*360-10)/340*370);}}>
+            <p>Перетащите белый визир на цветную линию или двигайте ползунок стрелками. Одно деление — 5 нм.</p>
+            <svg role="img" aria-label="Шкала спектра от 380 до 750 нанометров с цветной линией и белым визиром" viewBox="0 0 360 70" className="w-full cursor-crosshair touch-pan-y select-none rounded-lg"
+              onPointerDown={e=>{
+                if (!e.isPrimary || e.button !== 0) return;
+                scalePointer.current = e.pointerId;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                moveReticle(e);
+              }}
+              onPointerMove={e=>{ if (scalePointer.current === e.pointerId) moveReticle(e); }}
+              onLostPointerCapture={e=>{ if (scalePointer.current === e.pointerId) scalePointer.current = null; }}>
               <rect width="360" height="70" rx="8" fill="#102535"/>
               <rect x="10" y="12" width="340" height="32" fill="#050b13"/>
               <line x1={xFor(transition.wavelengthNm)} x2={xFor(transition.wavelengthNm)} y1="13" y2="43" stroke={transition.colorHex} strokeWidth="3"/>
@@ -185,9 +207,9 @@ export const SpectraLab: React.FC = () => {
               <line x1={xFor(reticle)} x2={xFor(reticle)} y1="9" y2="46" stroke="#f8fafc" strokeWidth="1.5" strokeDasharray="3 2"/>
             </svg>
             <label className="flex items-center justify-between gap-2 font-semibold">Визир <span>{reticle} нм</span></label>
-            <input aria-label="Визир спектроскопа, нм" type="range" min={380} max={750} step={5} value={reticle} onChange={e=>setReticle(e.target.valueAsNumber)} className="w-full accent-sky-700"/>
-            <button type="button" disabled={!aligned} onClick={()=>{setObserved({from:nFrom,to:nTo,nm:reticle});labAudio.playRecord();}} className="rounded-lg bg-sky-700 px-3 py-2 font-semibold text-white disabled:opacity-50">Записать линию</button>
-            <span className="ml-2 text-slate-600">{reading===null?'Наведите визир на линию.':`Измерено: ≈ ${reading} нм.`}</span>
+            <input aria-label="Визир спектроскопа, нм" aria-valuetext={`${reticle} нм. ${alignmentCue}`} type="range" min={380} max={750} step={5} value={reticle} onChange={e=>setReticle(e.target.valueAsNumber)} className="w-full accent-sky-700"/>
+            <button type="button" disabled={!aligned} onClick={()=>{setObserved({from:nFrom,to:nTo,nm:reticle,id:freshObservationId()});labAudio.playRecord();}} className="rounded-lg bg-sky-700 px-3 py-2 font-semibold text-white disabled:opacity-50">Записать линию</button>
+            <span className="ml-2 text-slate-600" data-measurement-id={reading!==null?observed?.id:undefined}>{reading===null?alignmentCue:`Измерено: ≈ ${reading} нм. Переход n = ${nFrom} → ${nTo}.`}</span>
           </div>}
             </>
           )}
@@ -213,6 +235,7 @@ export const SpectraLab: React.FC = () => {
                     aria-pressed={n === nFrom}
                     disabled={n === nTo || (working && n <= nTo)}
                     onClick={() => {
+                      if(n===nFrom)return;
                       labAudio.playClick();
                       setNFrom(n);setObserved(null);
                     }}
@@ -241,6 +264,7 @@ export const SpectraLab: React.FC = () => {
                     aria-pressed={n === nTo}
                     disabled={n === nFrom || (working && n!==2)}
                     onClick={() => {
+                      if(n===nTo)return;
                       labAudio.playClick();
                       setNTo(n);setObserved(null);
                     }}
@@ -266,32 +290,31 @@ export const SpectraLab: React.FC = () => {
               {
                 label: '1. Разность энергий',
                 symbolic: 'ΔE = |−13.6/n₁² − (−13.6/n₂²)|',
-                substituted: `|${energyLevelEv(nFrom).toFixed(2)} − (${energyLevelEv(nTo).toFixed(2)})|`,
-                result: `${transition.energyEv.toFixed(2)} эВ`,
+                substituted: `|${energyLevelEv(nFrom).toFixed(4)} − (${energyLevelEv(nTo).toFixed(4)})|`,
+                result: `${transition.energyEv.toFixed(4)} эВ`,
                 accentClass: 'text-emerald-600',
               },
               {
                 label: '2. Длина волны фотона',
                 symbolic: 'λ = hc / ΔE',
-                substituted: `1239.8 / ${transition.energyEv.toFixed(2)}`,
+                substituted: `1239.842 / ${transition.energyEv.toFixed(4)}`,
                 result: `${transition.wavelengthNm.toFixed(1)} нм`,
                 accentClass: 'text-sky-700',
               },
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[reading!==null,false]} automaticAnswerStep
             goal="Измерить видимую линию водорода и рассчитать её длину волны по разности энергий уровней."
             steps={[
               'Выберите переход на второй уровень (серия Бальмера). Совместите визир с линией спектра и запишите показание.',
-              `Вычислите ΔE = E(${nFrom}) − E(${nTo}) в электрон-вольтах.`,
-              'Рассчитайте λ = 1239.8 / ΔE (в нм). Сравните с вашим измерением и проверьте ответ.',
+              `Вычислите ΔE = E(${nFrom}) − E(${nTo}) в электрон-вольтах и λ = 1239.8 / ΔE. Сравните с измерением и проверьте ответ.`,
             ]}
             targetLabel="Длина волны фотона λ"
             targetUnit="нм"
             referenceValue={transition.wavelengthNm}
             tolerancePercent={2}
-            disabledReason={reading===null?'Сначала наведите визир на наблюдаемую линию и запишите измерение.':undefined}
+            disabledReason={!validGuidedSetup?'Сначала выберите переход n = 3…6 → 2.':reading===null?'Сначала наведите визир на наблюдаемую линию и запишите измерение.':undefined}
             hintText="Используйте энергии начального и конечного уровней (в эВ), а не отсчёт прибора. λ (нм) = 1239,84 / ΔE."
           />
         )}

@@ -1,0 +1,4 @@
+.draft-storage-warning{position:sticky;top:var(--header-height,0);z-index:4;display:flex;align-items:flex-start;gap:8px;max-width:1376px;margin:0 auto;padding:10px clamp(12px,4vw,48px);background:#352a19;color:#ffdfaa;border-block:1px solid #916b31;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+.draft-storage-warning svg{flex-shrink:0;margin-top:1px}
+.draft-storage-warning strong{font-weight:700}
+@media print{.draft-storage-warning{display:none!important}}

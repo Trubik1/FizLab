@@ -2,6 +2,16 @@
 export function instrumentReading(value:number,decimals:number):number {
   return Number(value.toFixed(decimals));
 }
+// The persisted draft schema allows at most 2500 rows. Never evict an older
+// measurement to squeeze a new one in; let the student decide which to delete.
+export const MEASUREMENT_JOURNAL_LIMIT=2500;
+export function canWriteMeasurement<T>(records:readonly T[],matches:(row:T)=>boolean):boolean {
+  return records.length<MEASUREMENT_JOURNAL_LIMIT||records.some(matches);
+}
+export function writeMeasurement<T>(records:T[],reading:T,matches:(row:T)=>boolean):T[] {
+  return canWriteMeasurement(records,matches)?[reading,...records.filter(r=>!matches(r))]:records;
+}
+
 interface CircuitReading { isClosed:boolean; rOhm:number; currentA:number; voltageV:number }
 export const CIRCUIT_CURRENT_SPACING_A=.10;
 export function circuitMeasuredSeries(records:readonly CircuitReading[]) {

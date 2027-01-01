@@ -1,3 +1,4 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { capacitor as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useEffect, useRef, useState } from 'react';
@@ -7,9 +8,10 @@ import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { computeCapacitor } from '../../physics/capacitor';
-import { capacitorReadingPf, instrumentReading } from '../../physics/electrothermoMeasurements';
+import { canWriteMeasurement, capacitorReadingPf, instrumentReading, MEASUREMENT_JOURNAL_LIMIT, writeMeasurement } from '../../physics/electrothermoMeasurements';
 import { labAudio } from '../../utils/sound';
 import { drawCapacitor3D } from '../electrical/scene3d';
+import { useSwitchTapGesture } from '../electrical/useSwitchTapGesture';
 import { ViewSwitch } from '../electrical/ViewSwitch';
 import { bench, casing, digitalMeter, fastener, groundedShadow, knife, path, poly, roundBox, shade, terminal, text, wire } from '../electrical/bench';
 import type { LabMode, LabPreset } from '../types';
@@ -40,6 +42,7 @@ const CAP_PRESETS: LabPreset[] = [
 export const CapacitorLab: React.FC = () => {
   const [mode, setMode] = useSavedLabState<LabMode>('capacitor','mode','free',draftSchemas.mode);
   const [spatial,setSpatial]=useState(true);
+  const [switchRevision,setSwitchRevision]=useState(0);
   const [freeArea, setAreaCm2] = useSavedLabState<number>('capacitor','freeArea',200,draftSchemas.freeArea);
   const [freeGap, setGapMm] = useSavedLabState<number>('capacitor','freeGap',1.0,draftSchemas.freeGap);
   const [freeEpsilon, setEpsilonR] = useSavedLabState<number>('capacitor','freeEpsilon',1.0,draftSchemas.freeEpsilon);
@@ -68,9 +71,18 @@ export const CapacitorLab: React.FC = () => {
     isolatedChargeNc,
   });
 
+  const sameReading=(r:CapRecord)=>r.key===seriesKey&&r.gapMm===gapMm&&r.voltage===instrumentReading(metrics.voltageV,2);
+  const journalFull=!canWriteMeasurement(allRecords,sameReading);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hits=useRef<{x:number,y:number,radius:number}[]>([]);
+
+  const gesture=useSwitchTapGesture(JSON.stringify([mode,switchRevision,spatial,areaCm2,gapMm,epsilonR,isConnected,sourceVoltageV,isolatedChargeNc]));
+  const onSwitch=(e:React.PointerEvent<HTMLCanvasElement>)=>{
+    if(mode==='labwork')return false;
+    const rect=e.currentTarget.getBoundingClientRect();
+    return hits.current.some(hit=>Math.hypot(e.clientX-rect.left-hit.x,e.clientY-rect.top-hit.y)<hit.radius);
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -206,6 +218,7 @@ export const CapacitorLab: React.FC = () => {
   const handleApplyPreset = (presetId: string): void => {
     labAudio.playClick();
     if (mode==='labwork') return;
+    setSwitchRevision(v=>v+1);
     if (presetId === 'air') {
       setAreaCm2(200);
       setGapMm(1.0);
@@ -242,15 +255,15 @@ export const CapacitorLab: React.FC = () => {
               labAudio.playClick();
               setShowField((v) => !v);
             }}
-            onReset={() => {clearSeries(); if (mode==='labwork') setLabGap(1); else handleApplyPreset('air');setShowField(true);}}
+            onReset={() => {clearSeries(); if (mode==='labwork') {setSwitchRevision(v=>v+1);setLabGap(1);} else handleApplyPreset('air');setShowField(true);}}
           />
 
           <ViewSwitch spatial={spatial} onChange={setSpatial} hint="Вертикальные обкладки в 3D; зазор показан увеличенным."/>
           <div ref={containerRef} className="h-[350px] lg:h-[420px]">
-            <canvas ref={canvasRef} aria-label={spatial?'Пространственный стенд с металлическими обкладками, диэлектриком, источником и вольтметром':'Две обкладки конденсатора, поле и вольтметр'} onPointerDown={e=>{
-              if(mode==='labwork')return;const rect=e.currentTarget.getBoundingClientRect();
-              if(hits.current.some(hit=>Math.hypot(e.clientX-rect.left-hit.x,e.clientY-rect.top-hit.y)<hit.radius))handleToggleConnection();
-            }} className="block h-full w-full cursor-pointer touch-pan-y" />
+            <canvas ref={canvasRef} aria-label={spatial?'Пространственный стенд с металлическими обкладками, диэлектриком, источником и вольтметром':'Две обкладки конденсатора, поле и вольтметр'}
+              onPointerDown={e=>gesture.down(e,onSwitch(e))}
+              onPointerMove={gesture.move} onPointerCancel={gesture.cancel} onPointerLeave={gesture.cancel}
+              onPointerUp={e=>{if(gesture.up(e,onSwitch(e)))handleToggleConnection();}} className="block h-full w-full cursor-pointer touch-pan-y" />
           </div>
 
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
@@ -395,8 +408,8 @@ export const CapacitorLab: React.FC = () => {
             items={[
               {
                 label: '1. Электроёмкость',
-                symbolic: 'C = ε₀ · εᵣ · S / d',
-                substituted: `8.85·10⁻¹² · ${epsilonR} · ${(areaCm2 * 1e-4).toFixed(5)} / ${(gapMm * 1e-3).toFixed(4)}`,
+                symbolic: 'C = ε₀ · εᵣ · S / d (Ф); 1 Ф = 10¹² пФ',
+                substituted: `10¹² · 8.854·10⁻¹² · ${epsilonR} · ${(areaCm2 * 1e-4).toFixed(5)} / ${(gapMm * 1e-3).toFixed(4)}`,
                 result: `${metrics.capacitancePf.toFixed(1)} пФ`,
                 accentClass: 'text-sky-700',
               },
@@ -417,7 +430,7 @@ export const CapacitorLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[isConnected&&sourceVoltageV===12&&areaCm2===200&&epsilonR===1,labReference!==null,false]} automaticAnswerStep
             goal="Измерить электроёмкость плоского конденсатора C = q / U при разных зазорах d."
             steps={[
               'В работе заранее установлены U=12 В, S=200 см², εᵣ=1.',
@@ -440,9 +453,9 @@ export const CapacitorLab: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
+                  if(journalFull)return;
                   labAudio.playRecord();
-                  setRecords((prev) => [
-                    {
+                  setRecords(prev=>writeMeasurement(prev,{
                       id: Math.max(Date.now(),...prev.map(r=>r.id+1)),
                       key: seriesKey,
                       voltage: instrumentReading(metrics.voltageV,2),
@@ -450,12 +463,10 @@ export const CapacitorLab: React.FC = () => {
                       gapMm,
                       invGap: 1 / gapMm,
                       capPf: metrics.capacitancePf,
-                    },
-                    ...prev.filter(r=>r.key!==seriesKey),
-                    ...prev.filter(r=>r.key===seriesKey).filter(r=>r.gapMm!==gapMm || r.voltage!==instrumentReading(metrics.voltageV,2)).slice(0,29),
-                  ]);
+                    },sameReading));
                 }}
-                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+                disabled={journalFull}
+                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-600"
               >
                 <Plus className="h-3.5 w-3.5" />
                 В таблицу
@@ -474,11 +485,12 @@ export const CapacitorLab: React.FC = () => {
               )}
             </div>
           </div>
-          <div className="overflow-x-auto"><table className="w-full text-left text-xs tabular-nums">
+          {journalFull&&<p role="status" className="mb-2 text-xs text-slate-700">Журнал заполнен ({MEASUREMENT_JOURNAL_LIMIT} замеров). Удалите ненужную запись в текущей или другой серии измерений, чтобы добавить новую.</p>}
+          <div className="overflow-x-auto"><MeasurementTable labId="capacitor" mode={mode} recordCount={records.length} contextLabel={`Площадь пластин S = ${areaCm2} см²; относительная диэлектрическая проницаемость εᵣ = ${epsilonR}`} className="w-full text-left text-xs tabular-nums">
             <thead>
               <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                 <th className="py-1">d, мм</th>
-                <th className="py-1">1/d</th>
+                <th className="py-1">1/d, мм⁻¹</th>
                 <th className="py-1">U, В</th>
                 <th className="py-1">q, нКл</th>
                 {mode==='free' && <th className="py-1">C, пФ</th>}
@@ -487,7 +499,7 @@ export const CapacitorLab: React.FC = () => {
             </thead>
             <tbody className="font-mono-tech divide-y divide-slate-100">
               {records.map((r) => (
-                <tr key={r.id}>
+                <tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}>
                   <td className="py-1">{r.gapMm.toFixed(1)}</td>
                   <td className="py-1 text-emerald-600">{r.invGap.toFixed(2)}</td>
                   <td className="py-1">{r.voltage.toFixed(2)}</td>
@@ -508,7 +520,7 @@ export const CapacitorLab: React.FC = () => {
                 </tr>
               ))}
             </tbody>
-          </table></div>
+          </MeasurementTable></div>
         </div>
       </aside>
     </div>

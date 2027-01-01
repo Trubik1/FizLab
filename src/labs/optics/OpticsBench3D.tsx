@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
-import { computeOptics, type OpticsParams } from '../../physics/optics';
+import { computeOptics, benchFocus, screenProjection, OPTICS_LENS_RADIUS_CM, OPTICS_SCREEN_HALF_HEIGHT_CM, type OpticsParams } from '../../physics/optics';
 import { labAudio } from '../../utils/sound';
+import { draggedOpticsDistance, pickOpticsHolder, type HolderSegment, type OpticsHolder } from './opticsDrag';
 
 type V3 = [number, number, number];
 type RGB = [number, number, number];
@@ -22,7 +23,7 @@ const black=M([36,49,60],.42);
 const silver=M([185,202,209],.72);
 const warm=M([227,231,221],.05);
 const glass=M([150,217,229],.7,.12);
-const AXIS=23, APERTURE=12.5, SCREEN_H=16;
+const AXIS=23, APERTURE=OPTICS_LENS_RADIUS_CM, SCREEN_H=OPTICS_SCREEN_HALF_HEIGHT_CM;
 const light=unit([-0.48,.86,.31]);
 const secondary=unit([.55,.35,-.75]);
 
@@ -135,7 +136,7 @@ function addHolder(scene:Scene,x:number,bottom:number) {
   scene.box([x,4.5,4.65],[1.5,1.5,.8],steel);
 }
 
-function drawArrow(ctx:CanvasRenderingContext2D,project:(v:V3)=>P2,x:number,h:number,color:string, dashed=false,blur=0) {
+function drawArrow(ctx:CanvasRenderingContext2D,project:(v:V3)=>P2,x:number,h:number,color:string, dashed=false,blur=0,clipped=false) {
   const from=project([x,AXIS,0]),to=project([x,AXIS+h,0]);
   const head= Math.min(2.4,Math.abs(h)*.32);
   const tip=project([x,AXIS+h,0]),left=project([x,AXIS+h-Math.sign(h)*head,-head*.55]),right=project([x,AXIS+h-Math.sign(h)*head,head*.55]);
@@ -143,7 +144,7 @@ function drawArrow(ctx:CanvasRenderingContext2D,project:(v:V3)=>P2,x:number,h:nu
   ctx.strokeStyle=color;ctx.lineWidth=2.4;ctx.lineCap='round';
   if(dashed)ctx.setLineDash([4,4]);
   ctx.beginPath();ctx.moveTo(from.x,from.y);ctx.lineTo(to.x,to.y);ctx.stroke();ctx.setLineDash([]);
-  ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(tip.x,tip.y);ctx.lineTo(left.x,left.y);ctx.lineTo(right.x,right.y);ctx.closePath();ctx.fill();ctx.restore();
+  if(!clipped){ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(tip.x,tip.y);ctx.lineTo(left.x,left.y);ctx.lineTo(right.x,right.y);ctx.closePath();ctx.fill();}ctx.restore();
 }
 
 interface Props {
@@ -151,13 +152,13 @@ interface Props {
   onChangeObjectDist:(d:number)=>void;onChangeScreenDist:(d:number)=>void;
 }
 interface Drag {
-  id:number;target:'object'|'screen';px:number;start:number;axisPixels:number;
+  id:number;target:OpticsHolder;px:number;start:number;axisPixels:number;
 }
 
 export const OpticsBench3D: React.FC<Props> = ({params,showRays,hideFocalMarkers,flipped,onChangeObjectDist,onChangeScreenDist}) => {
   const containerRef=useRef<HTMLDivElement>(null);
   const canvasRef=useRef<HTMLCanvasElement>(null);
-  const hit=useRef<{object:P2;screen:P2;axisPixels:number}|null>(null);
+  const hit=useRef<{segments:Record<OpticsHolder,HolderSegment>;axisPixels:number;radius:number}|null>(null);
   const drag=useRef<Drag|null>(null);
   const frameRef=useRef<[number,number]|null>(null);
   const redraw=useRef<(()=>void)|null>(null);
@@ -182,6 +183,10 @@ export const OpticsBench3D: React.FC<Props> = ({params,showRays,hideFocalMarkers
       const railLo=Math.floor((obj-11)/10)*10,railHi=Math.ceil((scr+11)/10)*10;
       const currentFrame:[number,number]=[Math.min(railLo,imageCanShow?b!-8:railLo),Math.max(railHi,imageCanShow?b!+8:railHi)];
       if(!drag.current||!frameRef.current)frameRef.current=currentFrame;
+      // Do not chase the computed image or shrink the camera while someone
+      // drags. Expand only if an instrument reaches the edge, so neither
+      // carriage disappears off the bench during a long gesture.
+      else frameRef.current=[Math.min(frameRef.current[0],railLo),Math.max(frameRef.current[1],railHi)];
       const [minX,maxX]=frameRef.current;
       const {project,dir,scale,axisPixels}=camera(width,height,minX,maxX,flipped);
       const scene=new Scene();
@@ -290,15 +295,12 @@ export const OpticsBench3D: React.FC<Props> = ({params,showRays,hideFocalMarkers
           line(center,tip,'rgba(116,232,194,.92)',1.2,true);
         }
       }
-      if(res.isReal){
-        const p1=h+slope1*scr,p2=slope2*scr;
-        const screenHeight=clamp((p1+p2)/2,-SCREEN_H,SCREEN_H);
-        if(Math.abs(p1)<=SCREEN_H||Math.abs(p2)<=SCREEN_H) {
-          const blur=res.isFocusedOnScreen?0:clamp(Math.abs(p1-p2)*scale*.32,1.5,9);
-          const v=res.isFocusedOnScreen?clamp(res.imageHeightCm!,-SCREEN_H,SCREEN_H):screenHeight;
-          // A translucent reverse-side view keeps the screen usable after flipping camera.
-          drawArrow(ctx,project,scr+(dir[0]<0?-.14:1.12),v,res.isFocusedOnScreen?'#9D2723':'rgba(186,61,49,.74)',false,blur);
-        }
+      const projection=screenProjection(params,res);
+      if(projection){
+        const blur=res.isFocusedOnScreen?0:clamp(projection.raySeparationCm*scale*.32,1.5,9);
+        // The base of the arrow is still visible when the projected tip is
+        // outside the finite screen. Do not invent a tip at the frame.
+        drawArrow(ctx,project,scr+(dir[0]<0?-.14:1.12),projection.visibleTipCm,res.isFocusedOnScreen?'#9D2723':'rgba(186,61,49,.74)',false,blur,projection.clipped);
       }
       if(imageCanShow&&(!res.isReal||!res.isFocusedOnScreen)){
         drawArrow(ctx,project,b!,res.imageHeightCm!,res.isReal?'#83E8BE':'#7ADAC9',true);
@@ -323,14 +325,25 @@ export const OpticsBench3D: React.FC<Props> = ({params,showRays,hideFocalMarkers
       label('ЛИНЗА',hideFocalMarkers?'F = ?':`F = ${Number(f.toFixed(1))} см`,Math.round(width*.36));
       label('ЭКРАН',`${scr.toFixed(1)} см`,Math.round(width*.69),res.isFocusedOnScreen?'#A3F1C6':'#D6E5E7');
       ctx.textBaseline='middle';ctx.textAlign='center';ctx.font='700 12px system-ui,sans-serif';
+      const focus=benchFocus(res);
+      const labHint:Record<typeof focus,string>={
+        infinity:'Предмет в фокусе: лучи параллельны',
+        virtual:'Изображение мнимое: отодвиньте предмет',
+        'past-end':'Экран не достаёт: отодвиньте предмет от линзы',
+        'before-start':'Изображение до начала рейки: приблизьте предмет',
+        sharp:projection?.clipped?'Резкое, но края изображения за экраном':'Изображение резкое — снимите замер', adjust:'Переместите экран до резкого изображения',
+      };
       const message=res.isAtFocus?'Предмет в фокусе: лучи параллельны'
-        : hideFocalMarkers?(res.isFocusedOnScreen?'Изображение резкое — снимите замер':'Переместите экран до резкого изображения')
-          : res.isFocusedOnScreen?'Резкое перевёрнутое изображение на экране'
+        : hideFocalMarkers?labHint[focus]
+          : res.isFocusedOnScreen?(projection?.clipped?'Изображение резкое, но обрезано экраном':'Резкое перевёрнутое изображение на экране')
             : imageCanShow?(res.isReal?`Действительное: b = ${b!.toFixed(1)} см`:`Мнимое: b = ${b!.toFixed(1)} см`)
               : 'Изображение за границей стенда';
       ctx.fillStyle=res.isFocusedOnScreen?'#A3F1C6':'#D7E6EB';
       ctx.fillText(message,width/2,height-20,width-18);
-      hit.current={object:project([obj,AXIS+h/2,0]),screen:project([scr,AXIS,0]),axisPixels};
+      hit.current={segments:{
+        object:[project([obj,targetHi,0]),project([obj,1.5,0])],
+        screen:[project([scr,AXIS+SCREEN_H,0]),project([scr,1.5,0])],
+      },axisPixels,radius:Math.max(24,Math.min(54,scale*12.5+5))};
     };
     redraw.current=draw;draw();
     const obs=new ResizeObserver(draw);obs.observe(container);
@@ -338,27 +351,27 @@ export const OpticsBench3D: React.FC<Props> = ({params,showRays,hideFocalMarkers
   },[params,showRays,hideFocalMarkers,flipped]);
 
   const pointerDown=(e:React.PointerEvent<HTMLCanvasElement>)=>{
-    const h=hit.current;if(!h||drag.current)return;
+    const h=hit.current;if(!h||drag.current||!e.isPrimary||e.button!==0)return;
     const rect=e.currentTarget.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
     if(y<52||y>rect.height-20)return;
-    const near=(p:P2)=>Math.hypot(x-p.x,(y-p.y)*.5);
-    const target=near(h.object)<=near(h.screen)?'object':'screen';
-    if(near(h[target])>Math.max(28,Math.min(54,rect.width*.1)))return;
+    const target=pickOpticsHolder({x,y},h.segments,h.radius);
+    if(!target)return;
     drag.current={id:e.pointerId,target,px:e.clientX,start:target==='object'?params.objectDistanceCm:params.screenDistanceCm,axisPixels:h.axisPixels};
     e.currentTarget.setPointerCapture(e.pointerId);labAudio.playClick();
   };
   const pointerMove=(e:React.PointerEvent<HTMLCanvasElement>)=>{
     const d=drag.current;if(!d||d.id!==e.pointerId)return;
-    const delta=(e.clientX-d.px)/d.axisPixels*(d.target==='object'?-1:1);
-    const value=Math.round(clamp(d.start+delta,d.target==='object'?5:10,150)*10)/10;
+    const value=draggedOpticsDistance(d.target,d.start,e.clientX-d.px,d.axisPixels);
     if(d.target==='object')onChangeObjectDist(value);else onChangeScreenDist(value);
   };
   const pointerUp=(e:React.PointerEvent<HTMLCanvasElement>)=>{
     if(drag.current?.id!==e.pointerId)return;
-    drag.current=null;redraw.current?.();
+    drag.current=null;
+    if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
+    redraw.current?.();
   };
   return <div ref={containerRef} className="relative h-full min-h-[340px] w-full select-none overflow-hidden bg-slate-900 lg:min-h-[430px]">
-    <canvas ref={canvasRef} role="img" aria-label="Трёхмерная оптическая скамья, предмет, стеклянная линза в оправе и экран. Расстояния изменяются ползунками или перетаскиванием держателей." className="block h-full w-full cursor-ew-resize touch-none"
-      onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp} />
+    <canvas ref={canvasRef} role="img" aria-label="Трёхмерная оптическая скамья, предмет, стеклянная линза в оправе и экран. Расстояния изменяются ползунками или перетаскиванием держателей." className="block h-full w-full cursor-ew-resize touch-pan-y"
+      onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp} onLostPointerCapture={pointerUp} />
   </div>;
 };

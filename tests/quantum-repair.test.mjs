@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computePhotoelectric } from '../src/physics/photoelectric.ts';
-import { computeHydrogenTransition } from '../src/physics/spectra.ts';
+import { computeHydrogenTransition, prominentBalmerLines } from '../src/physics/spectra.ts';
 import { decayConstant, expectedRemaining, expectedActivity, generateDecayTimes } from '../src/physics/radioactiveDecay.ts';
 import { computeOrbitSummary, evaluateKeplerOrbit } from '../src/physics/astronomy.ts';
 import { computeEclipse } from '../src/physics/eclipses.ts';
@@ -77,4 +77,11 @@ test('solar overlap uses BOTH phase and transverse offset; period wrap is contin
   assert.equal(computeEclipse({...p,phaseDeg:359.99}).eclipseType,'total');
   approx(computeEclipse({...p,phaseDeg:90}).illuminatedFraction,.5);
   approx(computeEclipse({...p,phaseDeg:180}).illuminatedFraction,1);
+});
+
+test('school hydrogen lamp preview uses four computed prominent visible Balmer lines',()=>{
+ const lines=prominentBalmerLines();
+ assert.deepEqual(lines.map(l=>l.nUpper),[6,5,4,3]);
+ assert.ok(lines.every(l=>l.nLower===2 && l.process==='emission'));
+ for(const [i,nm] of [410,434,486,656].entries()) approx(lines[i].wavelengthNm,nm,1);
 });

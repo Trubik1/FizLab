@@ -3,6 +3,9 @@
 class LabAudioEngine {
   private ctx: AudioContext | null = null;
   private enabled = true;
+  private voices = new Map<AudioScheduledSourceNode, () => void>();
+  private idleTimer: number | null = null;
+  private suspension: Promise<void> | null = null;
 
   public isEnabled(): boolean {
     return this.enabled;
@@ -10,6 +13,54 @@ class LabAudioEngine {
 
   public setEnabled(value: boolean): void {
     this.enabled = value;
+    if (value) return;
+    this.cancelIdle();
+    // Stop the remainder of an already scheduled effect too (for example
+    // the next notes of a success chime). Unmuting must not replay it.
+    for (const [source, dispose] of this.voices) {
+      dispose();
+      try { source.stop(); } catch { /* source already ended */ }
+    }
+    this.voices.clear();
+    this.suspend();
+  }
+
+  private cancelIdle(): void {
+    if (this.idleTimer === null) return;
+    window.clearTimeout(this.idleTimer);
+    this.idleTimer = null;
+  }
+
+  private suspend(): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'closed') return;
+    const pending = ctx.suspend().catch(() => { /* audio is optional */ });
+    this.suspension = pending;
+    void pending.then(() => {
+      if (this.suspension === pending) this.suspension = null;
+    });
+  }
+
+  private track(source: AudioScheduledSourceNode, ...nodes: AudioNode[]): void {
+    const dispose = () => {
+      source.onended = null;
+      source.disconnect();
+      for (const node of nodes) node.disconnect();
+    };
+    this.voices.set(source, dispose);
+    source.onended = () => {
+      if (!this.voices.delete(source)) return;
+      dispose();
+      if (this.voices.size === 0 && this.enabled) {
+        this.cancelIdle();
+        // Avoid keeping the audio device active indefinitely between clicks.
+        // Leave short gaps (e.g. pendulum ticks) uninterrupted.
+        this.idleTimer = window.setTimeout(() => {
+          this.idleTimer = null;
+          if (!this.voices.size) this.suspend();
+        }, 1000);
+      }
+    };
   }
 
   private getContext(): AudioContext | null {
@@ -21,8 +72,11 @@ class LabAudioEngine {
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
     }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+    this.cancelIdle();
+    // A previous suspend may still be queued. Resume behind it rather than
+    // scheduling audio on a context that is about to be suspended.
+    if (this.ctx.state !== 'running' || this.suspension) {
+      void this.ctx.resume().catch(() => { /* browser denied playback */ });
     }
     return this.ctx;
   }
@@ -40,6 +94,7 @@ class LabAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
     osc.connect(gain);
     gain.connect(ctx.destination);
+    this.track(osc, gain);
     osc.start(now);
     osc.stop(now + 0.05);
   }
@@ -57,6 +112,7 @@ class LabAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
     osc.connect(gain);
     gain.connect(ctx.destination);
+    this.track(osc, gain);
     osc.start(now);
     osc.stop(now + 0.15);
   }
@@ -74,6 +130,7 @@ class LabAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
     osc.connect(gain);
     gain.connect(ctx.destination);
+    this.track(osc, gain);
     osc.start(now);
     osc.stop(now + 0.17);
   }
@@ -103,6 +160,7 @@ class LabAudioEngine {
     noise.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
+    this.track(noise, filter, gain);
     noise.start(now);
   }
 
@@ -120,6 +178,7 @@ class LabAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
     osc.connect(gain);
     gain.connect(ctx.destination);
+    this.track(osc, gain);
     osc.start(now);
     osc.stop(now + 0.24);
   }
@@ -136,6 +195,7 @@ class LabAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
     osc.connect(gain);
     gain.connect(ctx.destination);
+    this.track(osc, gain);
     osc.start(now);
     osc.stop(now + 0.035);
   }
@@ -155,6 +215,7 @@ class LabAudioEngine {
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
       osc.connect(gain);
       gain.connect(ctx.destination);
+      this.track(osc, gain);
       osc.start(t);
       osc.stop(t + 0.17);
     });

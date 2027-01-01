@@ -30,12 +30,12 @@ function line2(ctx:CanvasRenderingContext2D,x1:number,y1:number,x2:number,y2:num
 /** Observed angular image looking through the grating. The pattern is not
  * incident illumination on the physical black plate — it appears in the
  * observer's sightline, referenced to the plate's transverse ruler. */
-export function drawEyeView(ctx:CanvasRenderingContext2D,w:number,h:number,distance:number,density:number,reticles:Reticles,showReticles:boolean,order:number):EyeGeometry{
-  const mobile=w<500;
+export function drawEyeView(ctx:CanvasRenderingContext2D,w:number,h:number,distance:number,density:number,reticles:Reticles,showReticles:boolean,order:number,magnified=false):EyeGeometry{
+  const mobile=w<500,half=magnified?HALF/2:HALF;
   const back=ctx.createRadialGradient(w/2,h*.45,8,w/2,h*.48,Math.max(w,h)*.68);
   back.addColorStop(0,'#22343e');back.addColorStop(.55,'#101e28');back.addColorStop(1,'#050b10');ctx.fillStyle=back;ctx.fillRect(0,0,w,h);
   const plateW=Math.min(w-18,850),plateH=Math.min(h-99,mobile?252:294),left=(w-plateW)/2,right=left+plateW,top=Math.max(45,(h-plateH)/2-7),bottom=top+plateH;
-  const cx=w/2,scale=plateW/(HALF*2),toPx=(cm:number)=>cx+cm*scale,toCm=(x:number)=>(x-cx)/scale;
+  const cx=w/2,scale=plateW/(half*2),toPx=(cm:number)=>cx+cm*scale,toCm=(x:number)=>(x-cx)/scale;
 
   // The view is frontal, to read the scale without perspective distortion.
   // Thin blackened-metal board, real fasteners and the central slit.
@@ -60,7 +60,7 @@ export function drawEyeView(ctx:CanvasRenderingContext2D,w:number,h:number,dista
     const edge0=apparentSpectralPositionCm(VIOLET,density,distance,k),edge1=apparentSpectralPositionCm(RED,density,distance,k);
     if(edge0===null||edge1===null)continue;
     const lo=Math.min(sign*edge0,sign*edge1),hi=Math.max(sign*edge0,sign*edge1);
-    const x1=toPx(Math.max(-HALF,lo)),x2=toPx(Math.min(HALF,hi));if(x2<=x1)continue;
+    const x1=toPx(Math.max(-half,lo)),x2=toPx(Math.min(half,hi));if(x2<=x1)continue;
     const gradient=ctx.createLinearGradient(toPx(sign*edge0),0,toPx(sign*edge1),0);
     for(let nm=VIOLET;nm<=RED;nm+=4){
       const at=apparentSpectralPositionCm(nm,density,distance,k);if(at===null)continue;
@@ -90,15 +90,15 @@ export function drawEyeView(ctx:CanvasRenderingContext2D,w:number,h:number,dista
   // Millimetre graduations, each centred on the same virtual coordinate x.
   // On a phone preserve the physical scale and show only legible fine marks.
   const tickStep=scale>=24?.1:scale>=12?.2:.5;
-  for(let i=0;i<=Math.round(HALF*2/tickStep);i++){
-    const cm=-HALF+i*tickStep,dist=Math.abs(cm-Math.round(cm)),major=dist<.02,half=Math.abs(cm*2-Math.round(cm*2))<.02;
-    line2(ctx,toPx(cm),scaleY,toPx(cm),scaleY-(major?12:half?8:4),major?'#c1d3d9':'#657b87',major?.85:.55);
+  for(let i=0;i<=Math.round(half*2/tickStep);i++){
+    const cm=-half+i*tickStep,dist=Math.abs(cm-Math.round(cm)),major=dist<.02,halfTick=Math.abs(cm*2-Math.round(cm*2))<.02;
+    line2(ctx,toPx(cm),scaleY,toPx(cm),scaleY-(major?12:halfTick?8:4),major?'#c1d3d9':'#657b87',major?.85:.55);
   }
-  const every=mobile?3:1;
-  for(let cm=-HALF;cm<=HALF;cm+=every){
+  const every=mobile?(magnified?2:3):1;
+  for(let cm=-half;cm<=half;cm+=every){
     const px=toPx(cm);
-    if(cm===-HALF)text(ctx,'−'+HALF,px+2,scaleY+14,'#d2dfe5',9,'left');
-    else if(cm===HALF)text(ctx,'+'+HALF,px-2,scaleY+14,'#d2dfe5',9,'right');
+    if(cm===-half)text(ctx,'−'+half,px+2,scaleY+14,'#d2dfe5',9,'left');
+    else if(cm===half)text(ctx,'+'+half,px-2,scaleY+14,'#d2dfe5',9,'right');
     else text(ctx,cm<0?'−'+Math.abs(cm):cm>0?'+'+cm:'0',px,scaleY+14,'#b8cdd5',mobile?9:10);
   }
   text(ctx,'см',cx,bottom-4,'#9cb1bc',9);
@@ -108,13 +108,14 @@ export function drawEyeView(ctx:CanvasRenderingContext2D,w:number,h:number,dista
   const labelsPlaced:number[]=[cx];
   for(const k of [1,2])for(const sign of [-1,1]){
     const y1=apparentSpectralPositionCm(VIOLET,density,distance,k),y2=apparentSpectralPositionCm(RED,density,distance,k);
-    if(y1===null||y2===null||y1>HALF)continue;
-    const x=toPx(sign*(y1+Math.min(HALF,y2))/2);
+    if(y1===null||y2===null||y1>half)continue;
+    const x=toPx(sign*(y1+Math.min(half,y2))/2);
     if(labelsPlaced.some(p=>Math.abs(p-x)<(mobile?18:24)))continue;
     labelsPlaced.push(x);text(ctx,(sign<0?'−':'+')+k,x,top+22,k===order?'#e5eff2':'#9daeb8',10);
   }
   if(showReticles){
     for(const [x,side] of [[-reticles.left,'left'],[reticles.right,'right']] as const){
+      if(Math.abs(x)>half)continue;
       const px=toPx(x),color='#d9faff';
       line2(ctx,px,barTop-6,px,scaleY+1,color,1.25,true);
       ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(px,scaleY+1);ctx.lineTo(px-5,scaleY-7);ctx.lineTo(px+5,scaleY-7);ctx.closePath();ctx.fill();
@@ -126,8 +127,8 @@ export function drawEyeView(ctx:CanvasRenderingContext2D,w:number,h:number,dista
       line2(ctx,px,top-1,px,barTop-6,'#91bdc9',.85,true);
     }
   }
-  text(ctx,mobile?'Вид через решётку':'Вид через решётку · наблюдаемые изображения щели',w/2,18,'#e0edf2',mobile?11:12);
-  text(ctx,`L = ${distance.toFixed(0)} см   ·   N = ${density} штр/мм`,w/2,h-18,'#aac2ce',11);
+  text(ctx,magnified?'Увеличенная шкала ×2':mobile?'Вид через решётку':'Вид через решётку · наблюдаемые изображения щели',w/2,18,'#e0edf2',mobile?11:12);
+  text(ctx,`L = ${distance.toFixed(0)} см   ·   N = ${Number(density.toFixed(4))} штр/мм`,w/2,h-18,'#aac2ce',11);
   return {left,right,top,bottom,toPx,toCm};
 }
 
@@ -138,7 +139,7 @@ export function drawSchoolBench(ctx:CanvasRenderingContext2D,w:number,h:number,d
   background(ctx,w,h);
   const L=distance,Z=8,mid=28,axis=(x:number,y=0,z=Z):V3=>[x,y,z];
   const c=camera([mid-58,-72,51],[mid,0,5],[
-    ...corners([-5,-16,-1],[66,16,0]),...corners([L-.3,-12,2],[L+.3,12,14]),...corners([L+7,-4,1],[L+16,4,13]),...corners([-2,-3,1],[2,3,13])
+    ...corners([-5,-16,-1],[66,16,0]),...corners([19.5,-12.2,2],[50.5,12.2,14.4]),...corners([57,-4,1],[66,4,13]),...corners([-2,-3,1],[2,3,13])
   ],w,h,w<500?5:16,35);
   const steel:[number,number,number]=[164,184,191],dark:[number,number,number]=[46,63,73],black:[number,number,number]=[25,29,32];
   mesh(ctx,c,box([-5,-16,-1],[66,16,-.15],[69,87,98],1,'#83959f'));
@@ -165,11 +166,11 @@ export function drawSchoolBench(ctx:CanvasRenderingContext2D,w:number,h:number,d
   // Lamp is behind the slit plate and is a separate light source. A real
   // opaque plate blocks most light in the apparatus view.
   mesh(ctx,c,[
-    ...box([L+8,-3.3,0],[L+15,3.3,1.1],dark),
-    ...cylinder([L+11.8,0,1.1],[L+11.8,0,Z-2.5],.8,steel,16),
-    ...cylinder(axis(L+14.7),axis(L+9.4),2.8,[134,153,163],28),
-    ...cylinder(axis(L+9.4),axis(L+9.2),2.36,[240,239,212],28),
-    ...cylinder(axis(L+14.7),axis(L+15.6),2.4,dark,24)
+    ...box([58,-3.3,0],[65,3.3,1.1],dark),
+    ...cylinder([61.8,0,1.1],[61.8,0,Z-2.5],.8,steel,16),
+    ...cylinder(axis(64.7),axis(59.4),2.8,[134,153,163],28),
+    ...cylinder(axis(59.4),axis(59.2),2.36,[240,239,212],28),
+    ...cylinder(axis(64.7),axis(65.6),2.4,dark,24)
   ]);
   // Slider gripping the ruler and two matte leaves with a true open slit.
   mesh(ctx,c,[
@@ -190,17 +191,19 @@ export function drawSchoolBench(ctx:CanvasRenderingContext2D,w:number,h:number,d
   if(showLight){
     // One straight central transmitted path only. Diffraction spectra are
     // apparent off-axis images visible when looking through the grating.
+    beam(ctx,c,axis(59.2),axis(L+.19),'#fff7db',1.2);
     beam(ctx,c,axis(L-.19),axis(0),'#fff7db',1.2);
     beam(ctx,c,axis(-.25),axis(-3.5),'#fff7db',.85,true);
   }
   line(ctx,c,[axis(0,-5.2,.6),axis(L,-5.2,.6)],'#95c6db',1,true);
   for(const x of [0,L])line(ctx,c,[axis(x,-6,.6),axis(x,-4.4,.6)],'#f0f6f8',1.1);
-  const dist=c.project(axis(L/2,-5.2,.6)),g=c.project(axis(0,0,12.4)),s=c.project(axis(L,0,14.5)),lamp=c.project(axis(L+12,0,11.5));
+  const dist=c.project(axis(L/2,-5.2,.6)),g=c.project(axis(0,0,12.4)),s=c.project(axis(L,0,14.5)),lamp=c.project(axis(62,0,11.5));
   label(ctx,w,`L = ${distance.toFixed(0)} см`,dist.x,dist.y+14,{size:11,back:true});
   label(ctx,w,'Решётка',g.x,g.y-7,{size:10,back:true});
   label(ctx,w,'Пластинка со щелью',s.x,s.y-8,{size:w<500?9:10,back:true});
   label(ctx,w,'Лампа',lamp.x+9,lamp.y+9,{size:10,back:true});
   const eye=c.project(axis(-3.5,0,Z));label(ctx,w,'Глаз',eye.x-5,eye.y+17,{size:10,back:true});
   label(ctx,w,'Школьный прибор с линейкой 0–50 см',w/2,19,{size:12});
-  label(ctx,w,w<500?'Цвета видны через решётку':`N = ${density} штр/мм · Цветные изображения видны через решётку`,w/2,h-16,{size:w<500?10:11});
+  label(ctx,w,w<500?'Цвета видны через решётку':`N = ${Number(density.toFixed(4))} штр/мм · Цветные изображения видны через решётку`,w/2,h-16,{size:w<500?10:11});
+  return c;
 }

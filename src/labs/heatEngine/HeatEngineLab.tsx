@@ -1,7 +1,10 @@
+import { freshObservationId } from '../classical/observationId';
+import type { DraftSchema } from '../../utils/savedLabStorage';
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { heatEngine as draftSchemas } from '../../utils/generatedDraftSchemas';
 import { PistonRig3D,thermoBackground,gradient,round } from '../thermoVisual';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Activity, Flame, Plus, Trash2 } from 'lucide-react';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
 import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar';
@@ -12,6 +15,8 @@ import { measuredCycleEfficiency, type CycleReading } from '../../physics/electr
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 
+type CycleObservation=CycleReading & {id?:string};
+const recordsSchema:DraftSchema={array:{object:{...draftSchemas.recordedStates.array.object,id:'string'},optional:['id']}};
 const ENGINE_PRESETS: LabPreset[] = [
   {
     id: 'cycle',
@@ -38,7 +43,8 @@ export const HeatEngineLab: React.FC = () => {
 
   const metrics = computeHeatEngine({ moles, pMinKpa, pMaxKpa, vMinL, vMaxL });
   const inLabWork = mode === 'labwork';
-  const [recordedStates,setRecordedStates]=useSavedLabState<CycleReading[]>('heat-engine','recordedStates',[],draftSchemas.recordedStates);
+  const [recordedStates,setRecordedStates]=useSavedLabState<CycleObservation[]>('heat-engine','recordedStates',[],recordsSchema);
+  useLayoutEffect(()=>{if(recordedStates.some(r=>!r.id))setRecordedStates(prev=>prev.map(r=>r.id?r:{...r,id:freshObservationId()}));},[recordedStates,setRecordedStates]);
   const [activeCorner,setActiveCorner]=useState<number|null>(null);
   const measuredEfficiency=measuredCycleEfficiency(recordedStates);
   const eta = metrics.efficiencyPct;
@@ -254,9 +260,12 @@ export const HeatEngineLab: React.FC = () => {
     const corner=cycleStates.find(st=>st.number===activeCorner);
     if(!corner)return;
     labAudio.playRecord();
-    setRecordedStates(prev=>[...prev.filter(r=>r.number!==corner.number),corner].sort((a,b)=>a.number-b.number));
+    setRecordedStates(prev=>{
+      if(prev.some(r=>r.number===corner.number&&r.p===corner.p&&r.v===corner.v))return prev;
+      return [...prev.filter(r=>r.number!==corner.number),{...corner,id:freshObservationId()}].sort((a,b)=>a.number-b.number);
+    });
   };
-  const visibleStates=inLabWork?recordedStates:cycleStates;
+  const visibleStates:CycleObservation[]=inLabWork?recordedStates:cycleStates;
   const handleApplyPreset = (presetId: string): void => {
     labAudio.playClick();
     if (presetId === 'cycle') {
@@ -415,15 +424,15 @@ export const HeatEngineLab: React.FC = () => {
               <button type="button" aria-label="Очистить показания" onClick={()=>setRecordedStates([])} disabled={recordedStates.length===0} className="min-h-10 rounded border border-slate-300 px-2 text-slate-600 disabled:opacity-50"><Trash2 className="h-4 w-4"/></button>
             </div>
           </div>}
-          <table className="w-full text-left text-xs tabular-nums">
+          <MeasurementTable labId="heat-engine" mode={mode} recordCount={recordedStates.length} omitLastColumn={false} allowExport={inLabWork} className="w-full text-left text-xs tabular-nums">
             <thead><tr className="border-b border-slate-200 text-slate-600">
               <th className="py-1">№</th><th className="py-1">p, кПа</th><th className="py-1">V, л</th>
               <th className="py-1">T, K</th>
             </tr></thead>
-            <tbody>{visibleStates.map(st => <tr key={st.number} className="border-b border-slate-100">
+            <tbody>{visibleStates.map(st => <tr data-measurement-row={inLabWork} data-measurement-id={st.id} key={st.id??st.number} className="border-b border-slate-100">
               <td className="py-1">{st.number}</td><td>{st.p}</td><td>{st.v.toFixed(1)}</td><td>{(st.p * st.v / (moles * 8.314)).toFixed(1)}</td>
             </tr>)}</tbody>
-          </table>
+          </MeasurementTable>
           {inLabWork&&<p className="mt-2 text-xs text-slate-600" aria-live="polite">Записано: {recordedStates.length}/4.</p>}
           <p className="mt-3 text-xs leading-relaxed text-slate-700">
             Q = ΔU + A, U = 3pV/2. Изохора: A = 0, Q = 3VΔp/2. Изобара: Q = 5pΔV/2. При нагреве подводится Q₁₂ + Q₂₃; на обратных ветвях Q отрицательна.
@@ -450,12 +459,11 @@ export const HeatEngineLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[measuredEfficiency!==null,false]} automaticAnswerStep
             goal="Вычислить работу цикла A и КПД η тепловой машины по площади p–V диаграммы."
             steps={[
               'Цикл задан. Остановите прибор в каждой точке 1–4 и запишите измеренные p и V.',
-              'По диаграмме и таблице найдите A = Δp·ΔV, затем Qподв = 3VₘᵢₙΔp/2 + 5pₘₐₓΔV/2.',
-              'Вычислите КПД η = (A / Qподв) · 100% и проверьте ответ.',
+              'По таблице найдите A = Δp·ΔV, Qподв = 3VₘᵢₙΔp/2 + 5pₘₐₓΔV/2 и КПД η = (A / Qподв) · 100%. Проверьте ответ.',
             ]}
             targetLabel="КПД цикла η"
             targetUnit="%"

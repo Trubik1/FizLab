@@ -1,3 +1,5 @@
+import { InstrumentNumber } from '../classical/InstrumentNumber';
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { circuits as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useState } from 'react';
@@ -7,7 +9,7 @@ import { LabWorkspaceToolbar } from '../../components/common/LabWorkspaceToolbar
 import { LiveChartCanvas } from '../../components/common/LiveChartCanvas';
 import { LiveFormulaCard } from '../../components/common/LiveFormulaCard';
 import { type CircuitParams, computeCircuit } from '../../physics/circuits';
-import { circuitMeasuredSeries, instrumentReading } from '../../physics/electrothermoMeasurements';
+import { canWriteMeasurement, circuitMeasuredSeries, instrumentReading, MEASUREMENT_JOURNAL_LIMIT, writeMeasurement } from '../../physics/electrothermoMeasurements';
 import { labAudio } from '../../utils/sound';
 import type { LabMode, LabPreset } from '../types';
 import { CircuitsCanvas } from './CircuitsCanvas';
@@ -40,33 +42,20 @@ const HIDDEN_EMF_V = 9.0;
 const HIDDEN_R_OHM = 1.5;
 interface NumberRangeProps { label: string; unit: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void; }
 const NumberRange: React.FC<NumberRangeProps> = ({label, unit, value, min, max, step, onChange}) => {
-  const [draft, setDraft] = useState<string | null>(null);
-  const commit = () => {
-    if (draft !== null && draft.trim() && Number.isFinite(Number(draft))) {
-      const clamped = Math.max(min, Math.min(max, Number(draft)));
-      const quantized = Math.max(min, Math.min(max, min + Math.round((clamped-min)/step)*step));
-      onChange(Number(quantized.toFixed(2)));
-    }
-    setDraft(null);
-  };
   return <div>
     <label className="mb-1 flex items-center justify-between gap-2 font-semibold">
       <span>{label} ({unit})</span>
-      <input aria-label={label+' — число, '+unit} type="number" min={min} max={max} step={step}
-        value={draft ?? value} onChange={e=>{
-          setDraft(e.target.value);
-          const v = Number(e.target.value);
-          if (e.target.value.trim() && Number.isFinite(v) && v >= min && v <= max && e.target.validity.stepMismatch === false) onChange(v);
-        }} onBlur={commit} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}
+      <InstrumentNumber label={label+' — число, '+unit} value={value} min={min} max={max} step={step} onCommit={onChange}
         className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-right font-bold text-sky-700"/>
     </label>
-    <input aria-label={label+', '+unit} type="range" min={min} max={max} step={step} value={value} onChange={e=>{setDraft(null);onChange(Number(e.target.value));}} className="h-2 w-full cursor-pointer accent-sky-600" />
+    <input aria-label={label+', '+unit} type="range" min={min} max={max} step={step} value={value} onChange={e=>onChange(Number(e.target.value))} className="h-2 w-full cursor-pointer accent-sky-600" />
   </div>;
 };
 
 export const CircuitsLab: React.FC = () => {
   const [mode, setMode] = useSavedLabState<LabMode>('circuits','mode','free',draftSchemas.mode);
   const [spatial,setSpatial]=useState(true);
+  const [inputRevision,setInputRevision]=useState(0);
   const [emfV, setEmfV] = useSavedLabState<number>('circuits','emfV',6.0,draftSchemas.emfV);
   const [internalR, setInternalR] = useSavedLabState<number>('circuits','internalR',1.0,draftSchemas.internalR);
   const [loadR, setLoadR] = useSavedLabState<number>('circuits','loadR',5.0,draftSchemas.loadR);
@@ -96,6 +85,7 @@ export const CircuitsLab: React.FC = () => {
 
   const handleApplyPreset = (presetId: string): void => {
     if (mode==='labwork') return;
+    setInputRevision(n=>n+1);
     setIsClosed(true);
     setEmfV(6.0);
     setInternalR(1.0);
@@ -108,10 +98,13 @@ export const CircuitsLab: React.FC = () => {
     }
   };
 
+  const sameReading=(r:CircuitRecord)=>r.sourceKey===seriesKey&&r.rOhm===activeR&&r.isClosed===activeClosed;
+  const journalFull=!canWriteMeasurement(allRecords,sameReading);
   const handleAddRecord = (): void => {
+    if(journalFull)return;
     labAudio.playRecord();
-    setRecords((prev) => [
-      {
+    setRecords(prev=>writeMeasurement(prev,{
+
         id: Math.max(Date.now(),...prev.map(r=>r.id+1)),
         sourceKey: seriesKey,
         isClosed: activeClosed,
@@ -119,10 +112,7 @@ export const CircuitsLab: React.FC = () => {
         currentA: instrumentReading(metrics.currentA,3),
         voltageV: instrumentReading(metrics.terminalVoltageV,3),
         powerW: metrics.loadPowerW,
-      },
-      ...prev.filter(r=>r.sourceKey!==seriesKey),
-      ...prev.filter(r=>r.sourceKey===seriesKey).filter(r=>r.rOhm!==activeR || r.isClosed!==activeClosed).slice(0, 29),
-    ]);
+      },sameReading));
   };
 
   return (
@@ -149,6 +139,7 @@ export const CircuitsLab: React.FC = () => {
             onReset={() => {
               labAudio.playClick();
               clearSeries();
+              setInputRevision(n=>n+1);
               setCurrentR(mode==='labwork'?4.5:5);
               setCurrentClosed(true);
               if(mode==='free') { setEmfV(6); setInternalR(1); }
@@ -179,6 +170,7 @@ export const CircuitsLab: React.FC = () => {
           <div className="h-[340px] lg:h-[430px]">
             <CircuitsCanvas
               spatial={spatial}
+              interactionKey={JSON.stringify([mode,inputRevision,spatial,params])}
               params={params}
               metrics={metrics}
               showVectors={showVectors}
@@ -262,7 +254,7 @@ export const CircuitsLab: React.FC = () => {
             </button>
           </div>
 
-          <div className="space-y-3 text-xs">
+          <div key={mode+":"+inputRevision} className="space-y-3 text-xs">
             {mode==='free' && <>
               <NumberRange label="ЭДС источника ℰ" unit="В" value={emfV} min={1} max={12} step={.5} onChange={setEmfV}/>
               <NumberRange label="Внутреннее сопротивление r" unit="Ом" value={internalR} min={.1} max={5} step={.1} onChange={setInternalR}/>
@@ -299,7 +291,7 @@ export const CircuitsLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[series.openMeasured,series.reference!==null,false]} automaticAnswerStep
             goal="Определить ЭДС (ℰ) и внутреннее сопротивление (r) источника тока по показаниям амперметра и вольтметра."
             steps={[
               'Разомкните ключ и снимите ЭДС источника ℰ по вольтметру.',
@@ -322,7 +314,8 @@ export const CircuitsLab: React.FC = () => {
               <button
                 type="button"
                 onClick={handleAddRecord}
-                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+                disabled={journalFull}
+                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-600"
               >
                 <Plus className="h-3.5 w-3.5" />
                 В таблицу
@@ -343,15 +336,16 @@ export const CircuitsLab: React.FC = () => {
             </div>
           </div>
 
+          {journalFull&&<p role="status" className="mb-2 text-xs text-slate-700">Журнал заполнен ({MEASUREMENT_JOURNAL_LIMIT} замеров). Удалите ненужную запись в текущей или другой серии измерений, чтобы добавить новую.</p>}
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="circuits" mode={mode} recordCount={records.length} contextLabel={mode==='free' ? `Источник: ℰ = ${params.emfV} В; r = ${params.internalResistanceOhm} Ом. Вольтметр на клеммах источника.` : 'Неизвестный источник: U измерено на клеммах, I — в цепи.'} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">Ключ</th>
                   <th className="py-1 pr-2">R, Ом</th>
                   <th className="py-1 pr-2">I, А</th>
                   <th className="py-1 pr-2">U, В</th>
-                  <th className="py-1 pr-2">P, Вт</th>
+                  <th className="py-1 pr-2">P нагрузки, Вт</th>
                   <th className="py-1 text-right">×</th>
                 </tr>
               </thead>
@@ -364,7 +358,7 @@ export const CircuitsLab: React.FC = () => {
                   </tr>
                 ) : (
                   records.map((r) => (
-                    <tr key={r.id}>
+                    <tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}>
                       <td className="py-1 pr-2">{r.isClosed ? 'Замкн.' : 'Разомкн.'}</td>
                       <td className="py-1 pr-2">{r.rOhm.toFixed(1)}</td>
                       <td className="py-1 pr-2 font-semibold text-sky-700">
@@ -389,7 +383,7 @@ export const CircuitsLab: React.FC = () => {
                   ))
                 )}
               </tbody>
-            </table>
+            </MeasurementTable>
           </div>
         </div>
       </aside>

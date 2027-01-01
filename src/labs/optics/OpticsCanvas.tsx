@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
-import { computeOptics, type OpticsParams } from '../../physics/optics';
+import { computeOptics, diagramVerticalPixelsPerCm, screenProjection, OPTICS_LENS_RADIUS_CM, OPTICS_SCREEN_HALF_HEIGHT_CM, type OpticsParams } from '../../physics/optics';
 import { labAudio } from '../../utils/sound';
+import { draggedOpticsDistance, pickOpticsHolder, type HolderSegment, type OpticsHolder } from './opticsDrag';
 
 interface OpticsCanvasProps {
   params: OpticsParams;
@@ -34,21 +35,8 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
     onScreenRef.current = onChangeScreenDist;
   }, [params, showRays, hideFocalMarkers, onChangeObjectDist, onChangeScreenDist]);
 
-  const dragRef = useRef<{
-    target: 'object' | 'screen' | null;
-    pointerId: number | null;
-    lensX: number;
-    pxPerCm: number;
-    objX: number;
-    screenX: number;
-  }>({
-    target: null,
-    pointerId: null,
-    lensX: 0,
-    pxPerCm: 2.5,
-    objX: 0,
-    screenX: 0,
-  });
+  const hitRef = useRef<{ segments: Record<OpticsHolder, HolderSegment>; pixelsPerCm: number } | null>(null);
+  const dragRef = useRef<{ target: OpticsHolder; pointerId: number; startX: number; startCm: number; pixelsPerCm: number } | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -93,11 +81,8 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       const axisY = Math.round(height * 0.52);
       const maxSpanCm = 165; // Full ±150 cm operating range with margins.
       const pxPerCm = (width * 0.45) / maxSpanCm;
-      const imageHeight = Math.min(Math.abs(res.imageHeightCm ?? 0), 50);
-      const pxPerCmY = Math.min(9, height * .27 / Math.max(12, cur.objectHeightCm, imageHeight));
+      const pxPerCmY = diagramVerticalPixelsPerCm(height);
 
-      dragRef.current.lensX = lensX;
-      dragRef.current.pxPerCm = pxPerCm;
 
       // 2. Optical Bench & Ruler
       const benchY = height - 34;
@@ -141,7 +126,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
         ctx.lineTo(x, benchY + (isMajor ? 8 : 5));
         ctx.stroke();
         if (isMajor) {
-          ctx.fillText(`${Math.abs(cm)}`, x, benchY + 9);
+          ctx.fillText(cm<0?`−${Math.abs(cm)}`:String(cm), x, benchY + 9);
         }
       }
       ctx.restore();
@@ -160,7 +145,7 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
 
       // Optical components sit on sliding holders; the glass centre is
       // exactly the thin-lens plane used in the construction.
-      const lensHalfH = Math.min(118, height * 0.31);
+      const lensHalfH = OPTICS_LENS_RADIUS_CM*pxPerCmY;
       const drawStand = (x: number, startY: number, halfWidth: number) => {
         ctx.save();
         const post = ctx.createLinearGradient(x-3,0,x+3,0);
@@ -217,7 +202,6 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       // 6. Object Arrow
       const objX = lensX - cur.objectDistanceCm * pxPerCm;
       const objTipY = axisY - cur.objectHeightCm * pxPerCmY;
-      dragRef.current.objX = objX;
 
       // Illuminated arrow target mounted on its sliding carriage.
       const targetHalfW = Math.max(2,Math.min(10,(lensX-objX)*.32));
@@ -249,8 +233,14 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
 
       // 7. Screen (draggable)
       const screenX = lensX + cur.screenDistanceCm * pxPerCm;
-      dragRef.current.screenX = screenX;
-      const screenTop=axisY-lensHalfH*.88, screenBottom=axisY+lensHalfH*.88;
+      const screenTop=axisY-OPTICS_SCREEN_HALF_HEIGHT_CM*pxPerCmY, screenBottom=axisY+OPTICS_SCREEN_HALF_HEIGHT_CM*pxPerCmY;
+      hitRef.current = {
+        pixelsPerCm: pxPerCm,
+        segments: {
+          object: [{ x: objX, y: objTipY - 5 }, { x: objX, y: benchY }],
+          screen: [{ x: screenX, y: screenTop }, { x: screenX, y: benchY }],
+        },
+      };
       drawStand(screenX,screenBottom,Math.min(14,Math.max(4,screenSpacing*.33)));
       ctx.save();
       const plateW=Math.max(3,Math.min(13,screenSpacing*.42));
@@ -389,16 +379,23 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
           // defocused real projections are blurred, no theoretical b marker.
           if (res.isReal) {
             ctx.save();
-            const ray1Y = objTipY + (axisY - objTipY) / (cur.focalLengthAbsCm * pxPerCm) * (screenX - lensX);
-            const ray2Y = axisY + (axisY - objTipY) / (lensX - objX) * (screenX - lensX);
-            const projectionY = Math.min(axisY + lensHalfH * .83, (ray1Y + ray2Y) / 2);
-            ctx.strokeStyle = res.isFocusedOnScreen ? '#059669' : 'rgba(5,150,105,.6)';
-            ctx.lineWidth = res.isFocusedOnScreen ? 5 : 8;
-            ctx.filter = res.isFocusedOnScreen ? 'none' : 'blur(3px)';
-            ctx.beginPath();
-            ctx.moveTo(screenX, axisY);
-            ctx.lineTo(screenX, projectionY);
-            ctx.stroke();
+            const projection = screenProjection(cur,res);
+            if(projection){
+              const projectionY=axisY-projection.visibleTipCm*pxPerCmY;
+              ctx.strokeStyle = res.isFocusedOnScreen ? '#059669' : 'rgba(5,150,105,.6)';
+              ctx.lineWidth = res.isFocusedOnScreen ? 5 : 8;
+              ctx.filter = res.isFocusedOnScreen ? 'none' : 'blur(3px)';
+              ctx.beginPath();
+              ctx.moveTo(screenX, axisY);
+              ctx.lineTo(screenX, projectionY);
+              ctx.stroke();
+              // No arrowhead when the projected tip is outside the screen.
+              if(!projection.clipped){
+                const dir=Math.sign(projection.visibleTipCm);
+                ctx.fillStyle=ctx.strokeStyle;
+                ctx.beginPath();ctx.moveTo(screenX,projectionY);ctx.lineTo(screenX-5,projectionY+dir*8);ctx.lineTo(screenX+5,projectionY+dir*8);ctx.closePath();ctx.fill();
+              }
+            }
             ctx.restore();
           }
         } else if (isOffScreen) {
@@ -448,7 +445,12 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
       ctx.font = '500 11px system-ui, sans-serif';
       ctx.textAlign = 'left';
       ctx.font = '500 10px system-ui, sans-serif';
-      ctx.fillText('Вертикальный масштаб отдельный', 14, 15);
+      ctx.fillText('Рейка: см · масштаб по вертикали отдельный', 14, 15,width-22);
+      // A fixed 5 cm height marker makes the independent vertical scale readable.
+      ctx.strokeStyle='#475569';ctx.lineWidth=1.15;
+      ctx.beginPath();ctx.moveTo(12,axisY);ctx.lineTo(12,axisY-5*pxPerCmY);
+      ctx.moveTo(9,axisY);ctx.lineTo(15,axisY);ctx.moveTo(9,axisY-5*pxPerCmY);ctx.lineTo(15,axisY-5*pxPerCmY);ctx.stroke();
+      ctx.fillText('5 см',8,axisY-5*pxPerCmY-5);
       ctx.restore();
     };
 
@@ -459,44 +461,31 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
   }, [params, showRays, hideFocalMarkers]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>): void => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    if (Math.abs(x - dragRef.current.objX) < 28 && Math.abs(x - dragRef.current.objX) <= Math.abs(x - dragRef.current.screenX)) {
-      dragRef.current.target = 'object';
-      dragRef.current.pointerId = e.pointerId;
-      canvas.setPointerCapture(e.pointerId);
-      labAudio.playClick();
-    } else if (Math.abs(x - dragRef.current.screenX) < 28) {
-      dragRef.current.target = 'screen';
-      dragRef.current.pointerId = e.pointerId;
-      canvas.setPointerCapture(e.pointerId);
-      labAudio.playClick();
-    }
+    const hit = hitRef.current;
+    if (!hit || dragRef.current || !e.isPrimary || e.button !== 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const target = pickOpticsHolder({ x: e.clientX - rect.left, y: e.clientY - rect.top }, hit.segments, 24);
+    if (!target) return;
+    // Capture the initial grasp, not the centre of the holder: a finger
+    // near the side of the object must not make it jump on the first move.
+    const cur = paramsRef.current;
+    dragRef.current = { target, pointerId: e.pointerId, startX: e.clientX, startCm: target === 'object' ? cur.objectDistanceCm : cur.screenDistanceCm, pixelsPerCm: hit.pixelsPerCm };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    labAudio.playClick();
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>): void => {
-    if (!dragRef.current.target || dragRef.current.pointerId !== e.pointerId) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const { lensX, pxPerCm } = dragRef.current;
-
-    if (dragRef.current.target === 'object') {
-      const d = Math.round(Math.min(150, Math.max(5, (lensX - x) / pxPerCm)));
-      onObjRef.current(d);
-    } else {
-      const s = Math.round(Math.min(150, Math.max(10, (x - lensX) / pxPerCm)));
-      onScreenRef.current(s);
-    }
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const value = draggedOpticsDistance(drag.target, drag.startCm, e.clientX - drag.startX, drag.pixelsPerCm);
+    if (drag.target === 'object') onObjRef.current(value);
+    else onScreenRef.current(value);
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>): void => {
-    if (!dragRef.current.target || dragRef.current.pointerId !== e.pointerId) return;
-    dragRef.current.target = null;
-    dragRef.current.pointerId = null;
+    if (dragRef.current?.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
   };
 
   return (
@@ -509,7 +498,8 @@ export const OpticsCanvas: React.FC<OpticsCanvasProps> = ({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className="block h-full w-full cursor-ew-resize touch-none"
+        onLostPointerCapture={handlePointerUp}
+        className="block h-full w-full cursor-ew-resize touch-pan-y"
       />
     </div>
   );

@@ -223,6 +223,7 @@ export class PistonRig3D {
       const p=view.project([cx,bottom-.27,.8]);ctx.fillText(`V = ${opts.volumeL.toFixed(2)} л`,Math.max(55,Math.min(w-55,p.x)),Math.min(h-8,p.y+9));
       ctx.restore();
     }
+    if (!this.thermal) return {center:view.project([cx,y+.08,.45]), min:view.project([cx,bottom+.08,.45]), max:view.project([cx,bottom+span+.08,.45])};
   }
 }
 

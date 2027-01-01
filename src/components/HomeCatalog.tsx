@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ArrowDown,
   X,
@@ -21,6 +21,7 @@ import { matchesCatalogSearch } from './catalogSearch';
 
 interface HomeCatalogProps {
   onSelectLab: (labId: string) => void;
+  onShowTopics: () => void;
 }
 
 const CATEGORIES: {
@@ -69,12 +70,19 @@ const CATEGORIES: {
 
 type GradeFilter = 'Все' | '9 класс' | '10 класс' | '11 класс';
 
-export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
+export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab, onShowTopics }) => {
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [gradeFilter, setGradeFilter] = useState<GradeFilter>('Все');
   const [search, setSearch] = useState<string>('');
 
   const [category, setCategory] = useState<LabCategory | 'Все'>('Все');
   const clearFilters = () => { setGradeFilter('Все'); setSearch(''); setCategory('Все'); };
+  const hasFilters = Boolean(search || gradeFilter !== 'Все' || category !== 'Все');
+  const resetFromResults = () => {
+    clearFilters();
+    // The reset button unmounts. Leave keyboard users at the newly restored filters.
+    headingRef.current?.focus();
+  };
   const filteredLabs = LAB_REGISTRY.filter(lab =>
     lab.component && (gradeFilter === 'Все' || lab.grade === gradeFilter) &&
     (category === 'Все' || lab.category === category) &&
@@ -94,16 +102,21 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
           <div className="home-copy">
             <h1>Виртуальная<br/>лаборатория<br/><em>по физике</em></h1>
             <p>Меняйте условия опыта и сразу смотрите, как меняются движение, силы и свет. Сверяйте расчёты с показаниями приборов.</p>
-            <a href="#topics" onClick={clearFilters}>Выбрать опыт <ArrowDown size={19}/></a>
+            <a href="#topics" onClick={event=>{
+              if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+              event.preventDefault();
+              clearFilters();
+              onShowTopics();
+            }}>Выбрать опыт <ArrowDown size={19}/></a>
           </div>
           <PrismScene/>
         </div>
       </section>
-      <div id="topics" className="catalog-content mx-auto max-w-[1440px] space-y-8 px-[6%] pt-12 pb-16">
+      <div className="catalog-content mx-auto max-w-[1440px] space-y-8 px-[6%] pt-12 pb-16">
         <section>
-          <h2 data-catalog-heading tabIndex={-1} className="text-3xl font-extrabold tracking-tight">Опыты по темам</h2>
+          <h2 id="topics" data-catalog-heading ref={headingRef} tabIndex={-1} className="text-3xl font-extrabold tracking-tight">Опыты по темам</h2>
           {/* Filter & Search Bar */}
-          <div className="relative z-10 mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
+          <div className="catalog-filters relative z-10 mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
             <div className="flex flex-wrap gap-2">
               {(['Все', '9 класс', '10 класс', '11 класс'] as GradeFilter[]).map((g) => (
                 <button
@@ -140,10 +153,10 @@ export const HomeCatalog: React.FC<HomeCatalogProps> = ({ onSelectLab }) => {
           </div>
         </section>
 
-        {(search || gradeFilter !== 'Все' || category !== 'Все') && <div className="flex items-center justify-between text-sm">
+        <div className={hasFilters ? 'flex items-center justify-between gap-2 text-sm' : 'sr-only'}>
           <span role="status">Найдено опытов — {filteredLabs.length}</span>
-          <button className="flex items-center gap-2 cursor-pointer text-indigo-700" onClick={clearFilters}><X size={15}/>Сбросить фильтры</button>
-        </div>}
+          {hasFilters && <button type="button" className="flex min-h-11 items-center gap-2 cursor-pointer text-indigo-700" onClick={resetFromResults}><X size={15} aria-hidden="true"/>Сбросить фильтры</button>}
+        </div>
         {/* Grouped Sections by Physics Topic */}
         {CATEGORIES.map((cat) => {
           const items = filteredLabs.filter((lab) => lab.category === cat.name);

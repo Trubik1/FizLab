@@ -9,6 +9,19 @@ export interface InclineParams {
   pullForceN: number;
 }
 
+/** The force instrument and its slider resolve hundredths of a newton.
+ * A preset must use that same reading, not an inaccessible internal value.
+ * Older records can retain their previously calculated exact force. */
+export function inclinePullReadingN(forceN: number): number {
+  return Number(forceN.toFixed(2));
+}
+
+export function sameInclineSetup(a: Omit<InclineParams,'lengthM'>, b: Omit<InclineParams,'lengthM'>): boolean {
+  return a.angleDeg === b.angleDeg && a.massKg === b.massKg &&
+    a.muKinetic === b.muKinetic && a.muStatic === b.muStatic &&
+    inclinePullReadingN(a.pullForceN) === inclinePullReadingN(b.pullForceN);
+}
+
 export interface InclineMetrics {
   normalN: number;
   gravityParallelN: number;

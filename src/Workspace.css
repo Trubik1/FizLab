@@ -213,13 +213,19 @@ body:has(.workspace-sidebar[open]) { overflow: hidden; }
 .workspace-examples{grid-column:1/-1;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .workspace-preset{min-height:34px;padding:5px 9px}
 .workspace-short-label{display:none}
-.workspace-guidance-row,.workspace-measure-row{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;color:#cad5e6;font-size:12px;line-height:1.4;border-top:1px solid var(--border);padding-top:6px}
-.workspace-guidance-row>div{min-width:0}
-.workspace-guidance-row strong{color:#f1f5fb}
-.workspace-guidance-row p + p{margin-top:3px}
+.workspace-bench-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:#cad5e6;font-size:12px;line-height:1.4;border-top:1px solid var(--border);padding-top:5px;min-width:0}
+.workspace-guidance-toggle{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:40px;padding:5px 8px;border:1px solid var(--border);border-radius:7px;color:var(--accent);font-weight:650;cursor:pointer}
+.workspace-guidance-toggle[aria-expanded=true]{background:#293344}
+.workspace-guidance-toggle[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.workspace-guidance-content{flex:1 0 100%;display:flex;align-items:flex-start;justify-content:space-between;gap:8px;border-top:1px solid var(--border);padding:7px 4px 3px}
+.workspace-guidance-content[hidden]{display:none}
+.workspace-guidance-content>div{min-width:0}
+.workspace-guidance-content strong{color:#f1f5fb}
+.workspace-guidance-content p + p{margin-top:3px}
 .workspace-task-link{color:var(--accent);font-weight:650;font-size:12px;min-height:38px;flex-shrink:0;padding:5px 6px}
-.workspace-measure-row>button:first-child{min-height:36px;border-radius:7px;background:#365e9e;color:#fff;flex:1;font-weight:650;padding:5px 9px}
-.workspace-measure-row>button:first-child:disabled{background:#363a43;color:#b1b8c5}
+.workspace-record-action{display:flex;flex-direction:column;justify-content:center;align-items:center;min-height:40px;line-height:1.15;border-radius:7px;background:#365e9e;color:#fff;flex:1;min-width:0;font-weight:650;padding:5px 9px}
+.workspace-record-action:disabled{background:#363a43;color:#b1b8c5}
+.workspace-record-action small{display:block;font-size:10px;font-weight:550;line-height:1.1;margin-top:2px;color:#dce7f8}
 .workspace-main [data-workspace-task] button[aria-pressed]{min-height:38px}
 .workspace-main .workspace-experience :is(.text-slate-400,.text-slate-500){color:#bfc7d5}
 .workspace-main .workspace-experience :is(section,article)>div.tabular-nums .font-mono-tech{font-size:clamp(14px,1.3vw,17px)}
@@ -262,8 +268,10 @@ body:has(.workspace-sidebar[open]) { overflow: hidden; }
   .workspace .fizlab-mobile-nav>div{gap:0;padding:3px 4px}
   .workspace .fizlab-mobile-nav button{font-size:10.5px;padding-inline:1px}
   .workspace .fizlab-mobile-nav button:last-child{color:#eef5ff}
-  .workspace-guidance-row{align-items:flex-start;font-size:12px;}
-  .workspace-guidance-row .workspace-task-link{max-width:70px;white-space:normal;line-height:1.2}
+  .workspace-bench-actions{gap:4px;padding-top:4px}
+  .workspace-bench-actions>button{min-height:42px}
+  .workspace-guidance-toggle{padding-inline:6px}
+  .workspace-guidance-content .workspace-task-link{max-width:70px;white-space:normal;line-height:1.2}
   .workspace-main [data-lab=eclipses] .workspace-examples .workspace-preset{font-size:11px}
   .workspace-main [data-lab=spectra] .workspace-toolbar+div[aria-label="Представление спектра водорода"]{padding:4px;gap:4px}
 }
@@ -276,6 +284,138 @@ body:has(.workspace-sidebar[open]) { overflow: hidden; }
   .workspace-main [data-lab=lever] .workspace-experience[data-experiment-mode=free] section:has(>.workspace-toolbar)>div:has(>canvas[aria-label^="Рычаг"]){height:255px}
 }
 
-.workspace-measure-notice{grid-column:1/-1;color:#c6e8d9;font-size:12px;line-height:1.35;min-height:0}
+.workspace-measure-notice{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 
-.workspace-measure-notice:empty{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+/* Keep the ripple tank and its sources together on a mobile first screen. */
+.wave-bench-toolbar{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px;align-items:center;padding:10px 12px;}
+.wave-bench-size{margin-top:3px;white-space:nowrap;}
+.wave-bench-actions{display:flex;align-items:center;gap:5px;}
+.wave-bench-action{display:inline-flex;min-height:44px;align-items:center;justify-content:center;gap:6px;padding:7px 10px;}
+.wave-bench-modes{grid-column:1/-1;}
+.wave-basin{aspect-ratio:1.72;}
+@media (min-width:760px){.wave-basin[data-portrait=false]{max-height:max(288px,calc(100svh - 365px));}}
+.wave-basin[data-portrait=true]{aspect-ratio:.8;max-height:max(300px,calc(100svh - 345px));}
+@media (max-width:520px){
+ .wave-bench-toolbar{padding:5px 7px;gap:5px;}
+ .wave-bench-action{width:44px;padding:0;}
+ .wave-bench-action>span{display:none;}
+ .wave-bench-title h2{font-size:13px;gap:5px;}
+ .wave-bench-size{font-size:10px;margin-top:1px;}
+ .wave-overlay-controls{padding-block:3px;}
+}
+
+@media (max-width:350px){
+ .guided-spectrum{padding-top:9px;}
+ .guided-spectrum>div:first-child h3{font-size:18px;}
+ .guided-spectrum>div:first-child>p:last-child{font-size:13px;line-height:1.4;margin-top:5px;}
+}
+
+/* These three stands have a dedicated, real recording action in the same
+   viewport as the interactive scene. Keep the detailed task and table below. */
+.wave-measure-strip,.lever-measure-strip,.diffraction-measure-strip {
+  background:var(--raised);border-bottom:1px solid var(--border);padding:8px 10px;
+  color:#e7edf7;font-size:12px;line-height:1.35;
+}
+.wave-measure-strip {display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:4px 10px;align-items:center;}
+.wave-measure-info{min-width:0}
+.wave-measure-progress{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--muted)}
+.wave-measure-progress strong{color:var(--accent);font-variant-numeric:tabular-nums}
+.wave-measure-reading{display:flex;flex-wrap:wrap;gap:3px 12px;color:#cdd8e8;font-size:11px}
+.wave-measure-reading strong{font-size:14px;font-variant-numeric:tabular-nums;color:#f1f6ff}
+.wave-measure-reading small{font-size:10px}
+.wave-record,.lever-record,.diffraction-record{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:44px;white-space:nowrap;font-size:12px}
+.wave-measure-message{grid-column:1/-1;color:#c0e8d8;font-size:11px;margin:0}
+.lever-fixed-readings,.diffraction-readings{display:flex;flex-wrap:wrap;gap:3px 12px;align-items:center;color:#bdc9d9}
+.lever-fixed-readings strong,.diffraction-readings strong,.lever-arm-control strong,.diffraction-distance strong{color:#f0f5ff;font-variant-numeric:tabular-nums}
+.lever-live-state{font-weight:650;color:#9be2ca}
+.lever-arm-control,.diffraction-distance{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:10px;margin-top:5px}
+.lever-record-row,.diffraction-record-status{display:flex;justify-content:space-between;align-items:center;gap:7px;margin-top:5px}
+.lever-record-row>div{flex:1}
+.lever-record-instruction,.diffraction-record-status{font-size:11px;color:var(--muted)}
+.lever-record-row .workspace-task-link,.diffraction-record-status .workspace-task-link{min-height:36px}
+.lever-record:disabled,.diffraction-record:disabled{background:#363a43;color:#b1b8c5}
+.diffraction-measure-row{display:flex;align-items:center;gap:6px;justify-content:space-between}
+.diffraction-edge-group{display:flex;gap:3px;min-width:0}
+.diffraction-edge-group button{border:1px solid var(--border);padding:6px 8px;min-height:42px;border-radius:6px;font-weight:650;font-size:11px;white-space:nowrap}
+.diffraction-edge-group button[aria-pressed=true]{border-color:#7188b1;background:#344362;color:#f4f7ff}
+.spectral-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px}
+.diffraction-readings{margin-top:5px;font-size:11px}
+.lever-basin{height:clamp(280px,42svh,360px);min-height:0;flex:none}
+.diffraction-basin{height:clamp(252px,42svh,340px)}
+/* Two-source experiment only: reserve space for its live meter without
+   shrinking the other modes. The full scene remains accessible by scrolling. */
+.wave-measure-host+.wave-basin[data-portrait=true]{max-height:max(280px,calc(100svh - 398px))}
+.wave-measure-host+.wave-basin[data-portrait=false]{max-height:max(280px,calc(100svh - 405px))}
+@media (max-width:750px){
+  .workspace-main [data-lab=lever] .lever-basin{height:clamp(230px,37svh,310px);min-height:0}
+  .workspace-main [data-lab=diffraction] .diffraction-basin{height:clamp(250px,33svh,305px)}
+  .workspace-main [data-lab=lever] .workspace-experience[data-experiment-mode=labwork] #lever-drag-help{padding-block:3px}
+  .workspace-main [data-lab=lever] .lever-task-button,.workspace-main [data-lab=diffraction] .diffraction-task-button{display:none}
+  .wave-measure-strip,.lever-measure-strip,.diffraction-measure-strip{padding:5px 7px;gap:3px 6px}
+  .wave-measure-reading{gap:2px 6px}
+  .wave-record,.lever-record,.diffraction-record{padding-inline:7px;min-height:42px;font-size:11px}
+  .lever-fixed-readings,.diffraction-readings{gap:2px 7px;font-size:11px}
+  .diffraction-edge-group button{padding-inline:5px}
+  .diffraction-record svg{display:none}
+  .diffraction-views{padding:4px 6px;gap:4px}
+  .diffraction-view-help{font-size:11px}
+  .diffraction-record-status{font-size:11px;margin-top:4px}
+}
+.wave-measure-message{min-height:1.35em}
+.wave-measure-host+.wave-basin[data-portrait=true]{max-height:max(260px,calc(100svh - 424px))}
+.wave-measure-host+.wave-basin[data-portrait=false]{max-height:max(270px,calc(100svh - 437px))}
+.diffraction-fine-button{color:var(--accent);border:1px solid var(--border);border-radius:6px;min-height:32px;padding:4px 8px;flex-shrink:0;font-weight:650}
+.diffraction-fine-controls{margin-top:5px;border-top:1px solid var(--border);padding-top:6px}
+@media (max-width:750px){
+ .diffraction-fine-button{min-height:36px;padding:4px 6px}
+ .workspace-main [data-lab=diffraction] .diffraction-basin{height:clamp(235px,32svh,305px)}
+}
+
+/* Keep renderer minimum heights intact: their own responsive drawing code
+   relies on these dimensions. On short phones, reclaim toolbar space instead. */
+@media(max-width:750px) and (max-height:800px){
+ .workspace-main [data-lab=optics] .workspace-experience[data-experiment-mode=labwork] section:has(>.workspace-toolbar)>div:has(>[aria-label="Вид оптической скамьи"]){
+   display:flex;flex-wrap:nowrap;gap:4px;padding:4px 6px;
+ }
+ .workspace-main [data-lab=optics] .workspace-experience[data-experiment-mode=labwork] [aria-label="Вид оптической скамьи"] button{
+   min-height:32px;padding:4px 6px;font-size:11px;white-space:nowrap;
+ }
+ .workspace-main [data-lab=optics] .workspace-experience[data-experiment-mode=labwork] section:has(>.workspace-toolbar)>div:has(>[aria-label="Вид оптической скамьи"])>button{
+   min-height:36px;padding:4px 6px;font-size:11px;white-space:nowrap;
+ }
+ .workspace-main :is([data-lab=capacitor],[data-lab=generator]) .workspace-experience[data-experiment-mode=labwork] section:has(>.workspace-toolbar)>div:has(>[aria-label="Режим изображения"]){
+   display:grid;grid-template-columns:max-content minmax(0,1fr);gap:5px;padding:2px 6px;align-items:center;
+ }
+ .workspace-main :is([data-lab=capacitor],[data-lab=generator]) .workspace-experience[data-experiment-mode=labwork] [aria-label="Режим изображения"] button{
+   min-height:32px;padding:4px 6px;font-size:11px;
+ }
+ .workspace-main :is([data-lab=capacitor],[data-lab=generator]) .workspace-experience[data-experiment-mode=labwork] section:has(>.workspace-toolbar)>div:has(>[aria-label="Режим изображения"])>span{
+   font-size:11px;line-height:1.2;
+ }
+ .workspace-main [data-lab=optics] .workspace-experience[data-experiment-mode=labwork] section:has(>.workspace-toolbar)>div:has(canvas){height:340px;min-height:0;flex:none}
+ .workspace-main [data-lab=optics] .workspace-experience[data-experiment-mode=labwork] section:has(>.workspace-toolbar)>div:has(canvas)>div:has(canvas){height:100%;min-height:0;flex:none}
+ .workspace-main [data-lab=collisions] .workspace-experience[data-experiment-mode=labwork] section:has(>.workspace-toolbar)>div:has(canvas){height:320px;min-height:0;flex:none}
+ .workspace-main [data-lab=collisions] .workspace-experience[data-experiment-mode=labwork] section:has(>.workspace-toolbar)>div:has(canvas)>div:has(canvas){height:100%;min-height:0;flex:none}
+ .workspace-main [data-lab=generator] .workspace-experience[data-experiment-mode=labwork] section:has(>.workspace-toolbar)>div:has(canvas){height:clamp(280px,calc(100svh - 400px),340px);min-height:0;flex:none}
+ .workspace-main [data-lab=astronomy] .workspace-experience[data-experiment-mode=labwork] section:has(>.workspace-toolbar)>div:has(canvas){height:auto;min-height:0;flex:none}
+ .workspace-main [data-lab=astronomy] .workspace-experience[data-experiment-mode=labwork] section:has(>.workspace-toolbar) div:has(>canvas){height:340px;min-height:0;flex:none}
+}
+@media(min-width:1024px) and (max-height:800px){
+ .workspace-main:has(>[data-active=true]:is([data-lab=optics],[data-lab=collisions],[data-lab=capacitor],[data-lab=generator],[data-lab=astronomy],[data-lab=young]) .workspace-experience[data-experiment-mode=labwork]){padding-top:12px}
+ .workspace-main>[data-active=true]:is([data-lab=optics],[data-lab=collisions],[data-lab=capacitor],[data-lab=generator],[data-lab=astronomy],[data-lab=young]):has(.workspace-experience[data-experiment-mode=labwork])>.workspace-title{margin-bottom:8px}
+}
+@media(max-width:350px){
+ .workspace-guidance-toggle{gap:3px;padding-inline:5px}
+ .workspace-guidance-toggle svg:first-child{display:none}
+ .workspace-bench-actions>.workspace-task-link{font-size:11px;padding-inline:4px}
+ .workspace-record-action{font-size:11px;padding-inline:5px}
+}
+
+/* Give the back arrow an actual touch target, not just a 17 px icon. */
+@media (max-width: 750px) {
+  .workspace-header > button { min-width: 44px; min-height: 44px; justify-content: center; }
+}
+@media (max-width: 360px) {
+  .workspace-header { padding-inline: 8px; gap: 4px; }
+  .workspace-header .workspace-menu-button { gap: 5px; padding-inline: 6px; }
+}

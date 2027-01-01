@@ -48,13 +48,19 @@ export const LEVER_LAB_SETUP: LeverParams = { m1Kg:2, l1M:.6, m2Kg:3, l2M:.3 };
 export interface LeverObservation extends LeverParams {
   state: 'left' | 'balance' | 'right';
 }
+const sameLabSetup = (p: LeverParams) => p.m1Kg === LEVER_LAB_SETUP.m1Kg && p.l1M === LEVER_LAB_SETUP.l1M && p.m2Kg === LEVER_LAB_SETUP.m2Kg;
+const requiredArms = [.3,.4,.5] as const;
+const expectedStates: LeverObservation['state'][] = ['left','balance','right'];
+/** Progress is reconstructed from the actual settings and recorded observations,
+ * never from manually checked or restored completion flags. */
+export function leverLabProgress(records: readonly LeverObservation[], current: LeverParams): readonly [boolean, boolean, boolean] {
+  const setupReady = sameLabSetup(current);
+  const observationsReady = setupReady && requiredArms.every((arm,i) => records.some(r =>
+    sameLabSetup(r) && Math.abs(r.l2M - arm) < 1e-8 && r.state === expectedStates[i]));
+  return [setupReady, observationsReady, observationsReady && computeLever(current).isBalanced];
+}
 export function leverLabReference(records: readonly LeverObservation[], current: LeverParams): number | null {
-  const sameSetup = (p: LeverParams) => p.m1Kg === 2 && p.l1M === .6 && p.m2Kg === 3;
-  if (!sameSetup(current) || !computeLever(current).isBalanced) return null;
-  const expected: LeverObservation['state'][] = ['left','balance','right'];
-  for (const [i, arm] of [.3,.4,.5].entries()) {
-    if (!records.some(r => sameSetup(r) && Math.abs(r.l2M - arm) < 1e-8 && r.state === expected[i])) return null;
-  }
-  const equilibrium = records.find(r => sameSetup(r) && r.state === 'balance' && Math.abs(r.l2M - .4) < 1e-8)!;
+  if (!leverLabProgress(records,current)[2]) return null;
+  const equilibrium = records.find(r => sameLabSetup(r) && r.state === 'balance' && Math.abs(r.l2M - .4) < 1e-8)!;
   return computeLever(equilibrium).moment2Nm;
 }

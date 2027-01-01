@@ -1,6 +1,7 @@
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { radioactiveDecay as draftSchemas } from '../../utils/generatedDraftSchemas';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Activity, Atom, Plus, Trash2, X, RotateCw } from 'lucide-react';
 import { DecayChamberView, sampleGrid } from './DecayChamber';
 import { LabWorkPanel } from '../../components/common/LabWorkPanel';
@@ -14,6 +15,7 @@ import {
   generateDecayTimes,
 } from '../../physics/radioactiveDecay';
 import { labAudio } from '../../utils/sound';
+import { journalHasRoom, recordModernMeasurement } from '../modernMeasurements';
 import type { LabMode, LabPreset } from '../types';
 
 interface DecaySample { x: number; y: number }
@@ -42,7 +44,8 @@ const HIDDEN_HALF_LIFE_S = 6.0;
 
 export const RadioactiveDecayLab: React.FC = () => {
   const [mode, setMode] = useSavedLabState<LabMode>('radioactive-decay','mode','free',draftSchemas.mode);
-  const [initialCount, setInitialCount] = useSavedLabState<number>('radioactive-decay','initialCount',1024,draftSchemas.initialCount);
+  const [freeInitialCount, setInitialCount] = useSavedLabState<number>('radioactive-decay','initialCount',1024,draftSchemas.initialCount);
+  const initialCount=mode==='labwork'?1024:freeInitialCount;
   const [halfLifeS, setHalfLifeS] = useSavedLabState<number>('radioactive-decay','halfLifeS',4.0,draftSchemas.halfLifeS);
   const [seed, setSeed] = useSavedLabState<number>('radioactive-decay','seed',42,draftSchemas.seed);
   const [showVectors, setShowVectors] = useState<boolean>(true);
@@ -51,7 +54,7 @@ export const RadioactiveDecayLab: React.FC = () => {
   const layers=sampleGrid(initialCount).ny;
   const selectedLayer=Math.min(viewLayer,layers);
   const [timeScale, setTimeScale] = useState<number>(1);
-  const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [isPaused, setIsPaused] = useState<boolean>(mode==='labwork');
 
   const [simTimeS, setSimTimeS] = useState<number>(0);
   const [remainingCount, setRemainingCount] = useState<number>(initialCount);
@@ -60,14 +63,21 @@ export const RadioactiveDecayLab: React.FC = () => {
   const [halfObservation,setHalfObservation]=useSavedLabState<number|null>('radioactive-decay','halfObservation',null,draftSchemas.halfObservation);
   const [records, setRecords] = useSavedLabState<DecayRecord[]>('radioactive-decay','records',[],draftSchemas.records);
 
+  const capacityReached=!journalHasRoom(records);
   const effectiveT = mode === 'labwork' ? HIDDEN_HALF_LIFE_S : halfLifeS;
+  const sampleKey=[mode,initialCount,effectiveT,seed].join('|');
+  const liveSampleKey=useRef(sampleKey);
   const [firstDecayTimes] = useState(() => generateDecayTimes(initialCount, effectiveT, seed));
   const decayTimesRef = useRef<Float32Array>(firstDecayTimes);
   const timeRef = useRef<number>(0);
   const lastSampleRef = useRef(0);
   const halfReachedRef = useRef(false);
 
-  const resetSample = (count: number, tHalf: number, nextSeed: number): void => {
+  const confirmNewSample=()=>records.length===0&&halfObservation===null ||
+    window.confirm('Изменение параметров начнёт новую серию и очистит её текущие записи. Продолжить?');
+
+  const restartClock = useCallback((count: number, tHalf: number, nextSeed: number, nextMode:LabMode): void => {
+    liveSampleKey.current=[nextMode,count,tHalf,nextSeed].join('|');
     decayTimesRef.current = generateDecayTimes(count, tHalf, nextSeed);
     timeRef.current = 0;
     setSimTimeS(0);
@@ -76,6 +86,19 @@ export const RadioactiveDecayLab: React.FC = () => {
     lastSampleRef.current = 0;
     halfReachedRef.current = false;
     setHalfTime(null);
+  },[]);
+
+  // The saved controls can be refreshed by a second browser tab (or by
+  // reactivating a hidden lab). Rebind the *model*, not just its labels.
+  // This resets local animation/clock only; the journal belongs to storage.
+  useLayoutEffect(()=>{
+    if(liveSampleKey.current===sampleKey)return;
+    restartClock(initialCount,effectiveT,seed,mode);
+    setIsPaused(true);
+  },[sampleKey,initialCount,effectiveT,seed,mode,restartClock]);
+
+  const resetSample = (count: number, tHalf: number, nextSeed: number, nextMode:LabMode=mode):void=>{
+    restartClock(count,tHalf,nextSeed,nextMode);
     setHalfObservation(null);
     setRecords([]);
   };
@@ -116,6 +139,7 @@ export const RadioactiveDecayLab: React.FC = () => {
     let animId = 0;
     let last = performance.now();
     let lastUi = 0;
+    let wasPaused = stateRef.current.isPaused;
 
     const render = (now: number): void => {
       const realDt = Math.min((now - last) / 1000, 0.033);
@@ -133,7 +157,11 @@ export const RadioactiveDecayLab: React.FC = () => {
         if (times[i] > t) alive++;
       }
 
-      if (!cur.isPaused && now - lastUi > 100) {
+      // Publish the exact final simulation frame when Pause is pressed,
+      // rather than leaving the instrument one UI tick behind the chamber.
+      const newlyPaused=cur.isPaused&&!wasPaused;
+      wasPaused=cur.isPaused;
+      if (newlyPaused || (!cur.isPaused && now - lastUi > 100)) {
         lastUi = now;
         setSimTimeS(t);
         setRemainingCount(alive);
@@ -173,7 +201,7 @@ export const RadioactiveDecayLab: React.FC = () => {
     setInitialCount(nextCnt);
     const nextSeed = seed + 1;
     setSeed(nextSeed);
-    resetSample(nextCnt, 4.0, nextSeed);
+    resetSample(nextCnt, 4.0, nextSeed,'free');
   };
 
   const lambda = decayConstant(effectiveT);
@@ -192,11 +220,10 @@ export const RadioactiveDecayLab: React.FC = () => {
               labAudio.playClick();
               setMode(m);
               if (m === 'labwork') {
-                setInitialCount(1024);
                 setIsPaused(true);
-                resetSample(1024, HIDDEN_HALF_LIFE_S, seed);
+                resetSample(1024, HIDDEN_HALF_LIFE_S, seed,'labwork');
               } else {
-                resetSample(initialCount, halfLifeS, seed);
+                resetSample(freeInitialCount, halfLifeS, seed,'free');
               }
             }}
             presets={DECAY_PRESETS}
@@ -280,7 +307,7 @@ export const RadioactiveDecayLab: React.FC = () => {
             xLabel="t, с"
             unitLabel="N, ядер"
           />
-          <p className="mt-2 text-xs text-slate-600">Пунктир — N₀/2. {halfTime !== null ? `Первый отсчёт ниже половины: t ≈ ${halfTime.toFixed(1)} с.` : 'Начни наблюдение и найди пересечение кривой с половиной.'}</p>
+          <p className="mt-2 text-xs text-slate-600">Пунктир — N₀/2. {halfTime !== null ? `Первый отсчёт при N ≤ N₀/2: t ≈ ${halfTime.toFixed(1)} с.` : 'Начни наблюдение и найди пересечение кривой с половиной.'}</p>
         </section>
       </div>
 
@@ -305,6 +332,7 @@ export const RadioactiveDecayLab: React.FC = () => {
                     aria-label={`Начальное число ядер: ${cnt}`}
                     aria-pressed={initialCount === cnt}
                     onClick={() => {
+                      if(cnt===initialCount||!confirmNewSample())return;
                       labAudio.playClick();
                       setInitialCount(cnt);
                       resetSample(cnt, effectiveT, seed);
@@ -335,6 +363,8 @@ export const RadioactiveDecayLab: React.FC = () => {
                   value={halfLifeS}
                   onChange={(e) => {
                     const nextT = Number(e.target.value);
+                    if(nextT===halfLifeS)return;
+                    if(!confirmNewSample()){e.currentTarget.value=String(halfLifeS);return;}
                     setHalfLifeS(nextT);
                     resetSample(initialCount, nextT, seed);
                   }}
@@ -356,8 +386,8 @@ export const RadioactiveDecayLab: React.FC = () => {
                 accentClass: 'text-sky-700',
               },
               {
-                label: '2. Закон распада',
-                symbolic: 'N(t) = N₀ · 2^(−t/T½)',
+                label: '2. Среднее число оставшихся ядер',
+                symbolic: 'E[N(t)] = N₀ · 2^(−t/T½)',
                 substituted: `${initialCount} · 2^(−${simTimeS.toFixed(1)}/${effectiveT.toFixed(1)})`,
                 result: `${expN.toFixed(0)} ядер`,
                 accentClass: 'text-emerald-600',
@@ -365,7 +395,7 @@ export const RadioactiveDecayLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[halfTime!==null||halfObservation!==null,halfObservation!==null,false]} automaticAnswerStep
             goal="Оценить период полураспада по случайной серии и сравнить с теоретическим периодом ансамбля."
             steps={[
               'Нажмите «Продолжить» и следите за первым отсчётом N(t) ≤ 512 из 1024 ядер.',
@@ -392,18 +422,16 @@ export const RadioactiveDecayLab: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
+                  if(capacityReached)return;
                   labAudio.playRecord();
-                  setRecords((prev) => [
-                    {
-                      id: Date.now(),
-                      timeS: simTimeS,
-                      remaining: remainingCount,
-                      expected: expN,
-                    },
-                    ...prev.slice(0, 9),
-                  ]);
+                  setRecords((prev) => recordModernMeasurement(prev,{
+                    timeS: simTimeS,
+                    remaining: remainingCount,
+                    expected: expN,
+                  }));
                 }}
-                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+                disabled={capacityReached}
+                className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" />
                 В таблицу
@@ -423,7 +451,10 @@ export const RadioactiveDecayLab: React.FC = () => {
               )}
             </div>
           </div>
-          <table className="w-full text-left text-xs tabular-nums">
+          {capacityReached&&<p className="mb-2 text-xs text-amber-800">Журнал заполнен. Скачайте таблицу в CSV и удалите лишний замер, чтобы продолжить.</p>}
+          <MeasurementTable labId="radioactive-decay" mode={mode} recordCount={records.length} contextLabel={
+            `N₀ = ${initialCount} ядер; ${mode === 'labwork' ? 'период полураспада неизвестен' : `T½ = ${halfLifeS} с`}; одна виртуальная случайная серия № ${seed}`
+          } className="w-full text-left text-xs tabular-nums">
             <thead>
               <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                 <th className="py-1">t, с</th>
@@ -434,7 +465,7 @@ export const RadioactiveDecayLab: React.FC = () => {
             </thead>
             <tbody className="font-mono-tech divide-y divide-slate-100">
               {records.map((r) => (
-                <tr key={r.id}>
+                <tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}>
                   <td className="py-1">{r.timeS.toFixed(1)}</td>
                   <td className="py-1 font-semibold text-sky-700">{r.remaining}</td>
                   <td className="py-1 text-emerald-600">{mode === 'labwork' ? '—' : r.expected.toFixed(0)}</td>
@@ -454,7 +485,7 @@ export const RadioactiveDecayLab: React.FC = () => {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </MeasurementTable>
         </div>
       </aside>
     </div>

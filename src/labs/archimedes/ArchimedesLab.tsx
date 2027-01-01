@@ -1,3 +1,5 @@
+import { InstrumentNumber } from '../classical/InstrumentNumber';
+import { MeasurementTable } from '../../components/common/MeasurementTable';
 import { useSavedLabState } from '../../utils/useSavedLabState';
 import { archimedes as draftSchemas } from '../../utils/generatedDraftSchemas';
 import React, { useCallback, useState } from 'react';
@@ -118,8 +120,13 @@ export const ArchimedesLab: React.FC = () => {
     setResetSignal((n) => n + 1);
   };
 
-  const canRecord = telemetry.stable && telemetry.runId === archimedesRunId(params);
+  const recordReason = mode === 'labwork' && !isSuspended
+    ? 'Для этой работы подвесьте тело на динамометр: нужны показания его шкалы.'
+    : !telemetry.stable || telemetry.runId !== archimedesRunId(params)
+      ? 'Дождитесь установившегося показания.' : undefined;
+  const canRecord = recordReason === undefined;
   const matchingRecords = records.filter(r => r.suspended && r.liquidName === liquid.name && r.densityBody === effectiveDensity && r.bodyVolumeCm3 === bodyVolumeCm3);
+  const displayedRecords=mode==='labwork'?matchingRecords:records;
   const air=matchingRecords.find(r=>r.fraction<.005);
   const half=matchingRecords.find(r=>Math.abs(r.fraction-.5)<.005);
   const full=matchingRecords.find(r=>r.fraction>.995);
@@ -183,6 +190,7 @@ export const ArchimedesLab: React.FC = () => {
             onReset={() => {
               labAudio.playClick();
               setIsPaused(false);
+              if(mode==='labwork')setRecords([]);
               setResetSignal((n) => n + 1);
             }}
           />
@@ -202,6 +210,7 @@ export const ArchimedesLab: React.FC = () => {
             />
           </div>
 
+          <p className="border-t border-slate-100 px-3 py-1.5 text-xs leading-snug text-slate-600">Красная стрелка — сила тяжести, зелёная — сила Архимеда, фиолетовая — натяжение нити T или реакция дна N. В равновесии сумма сил равна нулю; при свободном движении сопротивление жидкости учитывается условно и отдельной стрелкой не показано. Подвес моделируется квазистатически.</p>
           <div className="grid grid-cols-2 divide-x divide-slate-100 border-t border-slate-100 bg-slate-50/90 px-4 py-2.5 text-center tabular-nums sm:grid-cols-4">
             <div>
               <div className="text-[11px] font-medium text-slate-500">Сила тяжести Fтяж</div>
@@ -348,25 +357,15 @@ export const ArchimedesLab: React.FC = () => {
             <div className="mb-3">
               <div className="mb-1 flex justify-between text-xs">
                 <span className="font-semibold text-slate-700">Плотность тела (кг/м³)</span>
-                <input aria-label="Плотность тела, кг/м³"
-                  type="number"
-                  min={100}
-                  max={15000}
-                  step={50}
-                  value={customDensity}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 50) setCustomDensity(Math.min(v, 20000));
-                  }}
-                  className="font-mono-tech w-24 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right text-xs font-bold text-sky-700"
-                />
+                <InstrumentNumber label="Плотность тела, кг/м³" min={100} max={15000}
+                  step={1} value={customDensity} onCommit={setCustomDensity} />
               </div>
               <input aria-label="Плотность тела, кг/м³"
                 type="range"
                 min={100}
-                max={14000}
-                step={50}
-                value={Math.min(customDensity, 14000)}
+                max={15000}
+                step={1}
+                value={customDensity}
                 onChange={(e) => setCustomDensity(Number(e.target.value))}
                 className="h-2 w-full cursor-pointer accent-sky-600"
               />
@@ -377,24 +376,14 @@ export const ArchimedesLab: React.FC = () => {
           <div className="mb-3">
             <div className="mb-1 flex justify-between text-xs">
               <span className="font-semibold text-slate-700">Объём тела V (см³)</span>
-              <input aria-label="Объём тела, см³"
-                type="number"
-                min={20}
-                max={350}
-                step={10}
-                value={bodyVolumeCm3}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  if (Number.isFinite(v) && v >= 10) setBodyVolumeCm3(Math.min(v, 350));
-                }}
-                className="font-mono-tech w-20 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-right text-xs font-bold text-sky-700"
-              />
+              <InstrumentNumber label="Объём тела, см³" min={20} max={350}
+                step={1} value={bodyVolumeCm3} onCommit={setBodyVolumeCm3} />
             </div>
             <input
               type="range"
               min={20}
               max={350}
-              step={10}
+              step={1}
               aria-label="Объём тела, см³"
               value={bodyVolumeCm3}
               onChange={(e) => setBodyVolumeCm3(Number(e.target.value))}
@@ -454,7 +443,7 @@ export const ArchimedesLab: React.FC = () => {
             ]}
           />
         ) : (
-          <LabWorkPanel
+          <LabWorkPanel automaticSteps={[effectiveDensity>=liquid.densityKgM3&&!!air,canCheck,false]} automaticAnswerStep
             goal="Определить выталкивающую силу (силу Архимеда), действующую на погружённое в жидкость тело, и проверить её зависимость от объёма."
             steps={[
               'Выберите тело плотнее жидкости (например, железо в воде). Поднимите его из жидкости (0%) и запишите вес Fтяж.',
@@ -479,20 +468,20 @@ export const ArchimedesLab: React.FC = () => {
                 type="button"
                 onClick={handleAddRecord}
                 disabled={!canRecord}
-                title={canRecord ? undefined : "Дождитесь установившегося показания"}
+                title={recordReason}
                 className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
               >
                 <Plus className="h-3.5 w-3.5" />
                 В таблицу
               </button>
-              {records.length > 0 && (
+              {displayedRecords.length > 0 && (
                 <button
-                   aria-label="Очистить таблицу" type="button"
+                   aria-label={mode === 'labwork' ? 'Очистить текущую серию' : 'Очистить таблицу'} type="button"
                   onClick={() => {
                     labAudio.playClick();
-                    setRecords([]);
+                    const shown = new Set(displayedRecords.map(r => r.id));
+                    setRecords(previous => previous.filter(r => !shown.has(r.id)));
                   }}
-                  title="Очистить всё"
                   className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-red-600"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -501,28 +490,28 @@ export const ArchimedesLab: React.FC = () => {
             </div>
           </div>
 
-          {!canRecord && <p className="mb-2 text-xs text-slate-600">Дождитесь установившегося показания.</p>}
+          {recordReason && <p className="mb-2 text-xs text-slate-600">{recordReason}</p>}
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs tabular-nums">
+            <MeasurementTable labId="archimedes" mode={mode} data-retained-measurements={records.length > 0} recordCount={displayedRecords.length} contextLabel={mode==='labwork'?`Жидкость: ${liquid.name}; плотность тела ${effectiveDensity} кг/м³; объём тела ${bodyVolumeCm3} см³`:undefined} className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] text-slate-500">
                   <th className="py-1 pr-2">Жидкость</th>
-                  <th className="py-1 pr-2">Vпогр</th>
+                  <th className="py-1 pr-2">Vпогр, см³</th>
                   <th className="py-1 pr-2">Fₐ, Н</th>
                   <th className="py-1 pr-2">P, Н</th>
                   <th className="py-1 text-right">×</th>
                 </tr>
               </thead>
               <tbody className="font-mono-tech divide-y divide-slate-100">
-                {records.length === 0 ? (
+                {displayedRecords.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-4 text-center font-sans text-slate-400">
                       Нажмите «В таблицу», чтобы зафиксировать замер
                     </td>
                   </tr>
                 ) : (
-                  records.map((r) => (
-                    <tr key={r.id}>
+                  displayedRecords.map((r) => (
+                    <tr data-measurement-row="true" data-measurement-id={r.id} key={r.id}>
                       <td className="py-1 pr-2 font-sans text-slate-700">{r.liquidName}</td>
                       <td className="py-1 pr-2">{r.volumeCm3.toFixed(1)}</td>
                       <td className="py-1 pr-2 font-semibold text-emerald-600">
@@ -545,7 +534,7 @@ export const ArchimedesLab: React.FC = () => {
                   ))
                 )}
               </tbody>
-            </table>
+            </MeasurementTable>
           </div>
         </div>
       </aside>

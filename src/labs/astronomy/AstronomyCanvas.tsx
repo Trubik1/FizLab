@@ -116,7 +116,7 @@ export const AstronomyCanvas: React.FC<AstronomyCanvasProps> = ({
     impacted: false,
   });
 
-  const resetKey = `${resetSignal}|${isRadialFall}|${params.starMassSolar}|${params.semiMajorAu}|${params.eccentricity}`;
+  const resetKey = `${resetSignal}|${measureOrbit}|${isRadialFall}|${params.starMassSolar}|${params.semiMajorAu}|${params.eccentricity}`;
   const lastResetKey = useRef(resetKey);
   const previousMarkerSample=useRef<{xAu:number;yAu:number;timeYears:number}|null>(null);
   const measuredPeriod=useRef<number|null>(null);
